@@ -1,0 +1,5308 @@
+@font-face {
+  font-family: 'Public Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./assets/fonts/public-sans-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* One mono face everywhere, so a numeric column does not change shape with the
+   operating system. JetBrains Mono, SIL Open Font License 1.1. */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./assets/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* The colour scheme drives every light-dark() pair below. It follows the
+     operating system until the user picks Light or Dark, which sets
+     data-theme (and color-scheme) on the root; print forces light. */
+  color-scheme: light dark;
+  --ground: light-dark(#e5eae4, #141715);
+  --paper: light-dark(#fbfcf8, #1b201d);
+  --panel: light-dark(#f2f5f0, #212724);
+  --panel-deep: light-dark(#edf1ec, #181c1a);
+  --ink: light-dark(#17261f, #e9eeea);
+  --ink-soft: light-dark(#3a4c43, #c6cec8);
+  /* The secondary tone. It reads at 5.04:1 on the lightest ground it is used
+     on (the accent tint), which clears WCAG AA for body text with a margin;
+     6.2:1 on --panel in the dark theme. */
+  --muted: light-dark(#526358, #a3b0a7);
+  /* Three text roles and nothing else: --ink, --ink-soft, --muted. A new grey
+     needs a reason, and the reason is never "it looked slightly better". */
+  --line: light-dark(#c9d2ca, #3e4842);
+  --line-strong: light-dark(#a9b8ae, #566159);
+  /* The edge of an interactive control (input, select, textarea, button,
+     segment, checkbox). WCAG 1.4.11 asks a control's boundary to clear 3:1
+     against the surface behind it; the decorative hairlines above deliberately
+     do not. Measured 3.82:1 on --paper and 3.58:1 on --panel in light,
+     3.57:1 and 3.29:1 in dark. */
+  --line-control: light-dark(#71857a, #6b786f);
+  --accent: light-dark(#0d5f4c, #74d7b8);
+  --accent-soft: light-dark(#d8e8e0, #1f3a32);
+  --accent-line: light-dark(#a8c6ba, #35604f);
+  --accent-deep: light-dark(#0b5243, #95e4c9);
+  --alert: light-dark(#a51b33, #ff9daa);
+  --alert-soft: light-dark(#f4dfe2, #3b2026);
+  --alert-line: light-dark(#e3bcc3, #5f333c);
+  /* Text and glyphs drawn on a solid --alert fill. The fill flips from a dark
+     red in light to a light pink in dark, so the readable ink flips with it. */
+  --on-alert: light-dark(#fbfcf8, #141715);
+  --warn: light-dark(#8a5a00, #e6b96a);
+  --warn-soft: light-dark(#f3e8cf, #3a2f19);
+  --warn-line: light-dark(#dcc79c, #5e4b23);
+  --warn-deep: light-dark(#5c3e00, #f2d297);
+  --ok: light-dark(#146b4f, #86dab0);
+  --ok-soft: light-dark(#d7e9df, #1d3529);
+  /* One radius scale. Inner corners are outer minus the padding between them,
+     so a 4px control inside a 12px panel needs no extra rule. */
+  --r-xs: 4px; /* controls, badges, keycaps, segments */
+  --r-sm: 8px; /* cards, popovers, menus */
+  --r-lg: 12px; /* panels and sheets */
+  /* The tool row over the canvas used to be a full pill. Corners now come from
+     the same scale as everything else, so one control shape exists. */
+  /* One type ramp. Roles map onto it: body is --fs-md, a panel or section
+     heading --fs-lg, a case or dialog title --fs-xl; micro-labels take the
+     steps below body. A heading never gets a larger step than the heading
+     above it. Data values that happen to sit at a step (a 17px posterior)
+     keep their size: they are numbers, not headings. */
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  /* Spacing, 4px base. Use the step nearest the intent, not the exact old
+     value: the point is one rhythm, not pixel archaeology. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  /* Stacking order, low to high. One list, so a new layer has an obvious place:
+       1  sticky table heads
+       2  sticky panel heads inside the Inspector
+       3  the Inspector rail switcher above them
+      10  zoom controls over the canvas
+      20  the zoom-mode prompt over the canvas
+      30  the top bar
+      40  the export menu, the picker scrim, the genomic overlay bar
+      50  the teaching-case menu
+      60  the toast
+      80  the portalled library context menu
+    1000  modal backdrops (family, notebook, wizard)
+     A rule that needs a new layer adds a step here instead of a magic number. */
+  --z-table-head: 1;
+  --z-panel-head: 2;
+  --z-rail-head: 3;
+  --z-canvas: 10;
+  --z-canvas-prompt: 20;
+  --z-topbar: 30;
+  --z-menu: 40;
+  --z-popover: 50;
+  --z-toast: 60;
+  --z-context: 80;
+  --z-modal: 1000;
+  /* Breakpoints, documented because a custom property cannot be used in an
+     @media condition: 460 (phone), 680, 720 (teaching-case menu docks),
+     780, 840 (single column), 900, 1120, 1180, 1320 (shell tightens), plus
+     max-height 800 and print. Adding one means adding it to this list. */
+  /* The self-hosted faces are Latin subsets: they have no ᵃ ᴬ φ ≥ ≤. The
+     fallbacks after them are symbol-capable system families (DejaVu and Noto
+     ship the scientific glyphs on Linux), so a missing glyph is borrowed from
+     the next family instead of rendering as tofu. The subsets themselves are
+     not rebuilt here: their source fonts are not in the repository. */
+  --sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "DejaVu Sans", "Noto Sans", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* The saved-chart rail. One value, so a workspace that hides the Inspector
+     does not make the rail jump 8px sideways. The breakpoints below tighten
+     it with the rest of the shell. */
+  --rail-w: 240px;
+}
+
+/* An explicit choice overrides the operating system. `system` removes the
+   attribute, so the media query keeps deciding and an OS change needs no JS. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background-color: var(--ground);
+  font-family: var(--sans);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--paper);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input {
+  caret-color: var(--accent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: var(--r-sm);
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.app {
+  height: 100%;
+  display: grid;
+  /* topbar, the scrolling shell, and the footer. Saved charts sit directly
+     under the logo, and the active tabs begin to the right of that rail. */
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+/* ---------- Top bar ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: 58px;
+  padding: 0 var(--sp-4);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line-strong);
+  position: relative;
+  z-index: var(--z-topbar);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.brand-text .brand-name {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.1;
+}
+
+.brand-text span {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+
+
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.icon-button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--r-xs);
+  color: var(--ink-soft);
+}
+
+.icon-button:hover:not(:disabled) {
+  border-color: var(--line-control);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  margin: 0 8px;
+}
+
+.text-button {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+}
+
+.text-button:hover {
+  color: var(--ink);
+  border-color: var(--line-control);
+  background: var(--panel);
+}
+
+.text-button.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The command palette's trigger. It is a way in, not an action, so it sits at
+   the quiet end of the button language: no border at rest, the same hover
+   surface as the text buttons, and the shared focus ring. The 24px floor is
+   the WCAG target size, not a look. */
+.palette-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  transition: background 120ms var(--ease), color 120ms var(--ease),
+    border-color 120ms var(--ease), transform 120ms var(--ease);
+}
+
+.palette-trigger svg {
+  flex: 0 0 auto;
+}
+
+.palette-trigger:hover {
+  color: var(--ink);
+  border-color: var(--line-control);
+  background: var(--panel);
+}
+
+.palette-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.palette-trigger:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.export-wrap {
+  position: relative;
+}
+
+.export-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--sp-2));
+  min-width: 246px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--ink) 50%, transparent), 0 1px 0 var(--paper) inset;
+  padding: var(--sp-1);
+  z-index: var(--z-menu);
+  display: grid;
+  gap: 2px;
+  animation: menu-in 180ms var(--ease);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.export-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.export-menu button span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.export-menu button:hover {
+  background: var(--accent-soft);
+}
+
+/* ---------- Shell ---------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr) 340px;
+  /* DOM order is chart-first (main, inspector, library) for keyboard and
+     screen-reader users; the named areas keep the desktop layout
+     library | main | inspector regardless of DOM order, and let a phone
+     stack main -> inspector -> library. */
+  grid-template-areas: 'library main inspector';
+  min-height: 0;
+  /* A grid item's default minimum size is its content size. Without this the
+     horizontally scrolling preset row would widen the whole page instead of
+     scrolling inside the library. */
+  min-width: 0;
+}
+
+.main-column {
+  grid-area: main;
+  display: grid;
+  /* Workspace navigation, the chart tabs, then the active workspace. */
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The open-chart tab's panel: it holds all three workspaces, so switching
+   workspace never hides the panel of the selected chart tab. */
+.workspace-host {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-host > .workspace {
+  grid-area: 1 / 1;
+}
+
+/* ---------- Case library ---------- */
+
+.library {
+  grid-area: library;
+  background: var(--panel-deep);
+  border-right: 1px solid var(--line-strong);
+  padding: 16px 12px 24px;
+  overflow-y: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.library-head,
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.library-head h2 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+}
+
+.library-head span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+
+.preset-tag {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  text-align: center;
+  padding: 4px 0;
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+  background: var(--panel);
+  margin-top: 2px;
+}
+
+.preset-menu-item.is-active .preset-tag {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.preset-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.preset-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.preset-blurb {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+
+/* The (i) beside a workbench heading.
+   One bright element per screen is the rule, so this stays quiet: a hairline
+   circle that only takes the accent while it is open. */
+.info-tip {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.gx-workspace-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.info-button {
+  /* The pointer target, not the ring: it stays 24x24 everywhere, including in
+     workspaces whose generic control floor would otherwise stretch it. */
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The visible ring is smaller than its target, so the glyph reads as a
+   micro-label instead of a pill. A control, not a divider: the ring clears
+   3:1 against the page in both themes, which a hairline token does not. */
+.info-glyph {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  /* Its own ground, so the cursive i does not sit on the dotted canvas. */
+  background: var(--paper);
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  font-family: ui-serif, Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1;
+  transition: border-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.info-button:hover .info-glyph,
+.info-button[aria-expanded='true'] .info-glyph {
+  border-color: var(--accent-line);
+  color: var(--accent-line);
+}
+
+.info-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The panel sits 8px below its button. Crossing that gap would fire mouseleave
+   and close the panel before anyone could read or scroll it, so while the panel
+   is open an invisible strip of the tip covers the gap and keeps the pointer
+   inside the tip's subtree. */
+.info-tip:has(.info-panel)::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  height: 10px;
+}
+
+.info-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: var(--z-popover);
+  width: min(360px, 86vw);
+  /* The tip sits at the top of a page, so the budget below it is about half the
+     viewport; past that it scrolls rather than running off the bottom. */
+  max-height: 46vh;
+  overflow: auto;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.info-panel p {
+  margin: 0 0 8px;
+}
+
+.info-panel h5 {
+  margin: 12px 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.info-panel ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.info-panel li + li {
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .info-glyph {
+    transition: none;
+  }
+}
+
+/* ---------- Workspace ---------- */
+
+.workspace {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.inspector,
+.library,
+.workspace {
+  min-width: 0;
+}
+
+
+.case-index {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+
+.case-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+}
+
+.small-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  padding: 8px 12px;
+  /* WCAG 2.2 target size: this button is used everywhere, so it never dips
+     below the 24px minimum, actions in dense panels included. */
+  min-height: 24px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--ink-soft);
+  border-radius: var(--r-xs);
+  white-space: nowrap;
+}
+
+.small-button:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+/* Presses answer back everywhere, so a click is never silent. */
+.small-button,
+.icon-button,
+.text-button {
+  transition: transform 120ms var(--ease), background 120ms var(--ease), color 120ms var(--ease),
+    border-color 120ms var(--ease);
+}
+
+.small-button:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.text-button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grow-btn,
+  .small-button,
+  .icon-button,
+  .text-button {
+    transition: none;
+  }
+
+  .grow-btn:active,
+  .small-button:active:not(:disabled),
+  .icon-button:active:not(:disabled),
+  .text-button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+.small-button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.small-button.is-active:hover {
+  background: var(--accent);
+  color: var(--paper);
+  border-color: var(--accent);
+}
+
+.small-button.danger {
+  color: var(--alert);
+  border-color: var(--alert-line);
+}
+
+.small-button.danger:hover {
+  background: var(--alert-soft);
+  border-color: var(--alert-line);
+}
+
+.verdict-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--sp-3);
+  padding: 4px 0;
+  min-height: 28px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+
+/* A failed re-solve keeps the last answer on screen, but it is no longer the
+   answer for this chart. Persistent and alerting; Retry drops every cache. */
+.stale-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  /* A full border and a tint, not a side tab: the banner is a block, not a
+     card with an accent edge. */
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-sm);
+  background: var(--warn-soft);
+  color: var(--warn-deep);
+  font-size: 13px;
+}
+
+.stale-banner p {
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.stale-banner svg {
+  flex: none;
+}
+
+.stale-note {
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn-deep);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* Three counts, read as one line of text. A tinted pill per count made every
+   number shout, including the zeros, and colour has to mean something. */
+.verdict-counts {
+  display: flex;
+  align-items: baseline;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: var(--sp-2);
+  margin: 0;
+  white-space: nowrap;
+}
+
+.verdict-sep {
+  color: var(--muted);
+}
+
+.summary-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chip-count {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* The count that leads the screen is the one number that matters here, so it is
+   the one that gets the ink and a size step. */
+.summary-chip.is-lead .chip-count {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* A ruled-out count only turns red once it is above zero. */
+.chip-bad {
+  color: var(--alert);
+}
+
+.chip-bad .chip-count {
+  color: var(--alert);
+}
+
+.chip-warn {
+  color: var(--warn);
+}
+
+.chip-warn .chip-count {
+  color: var(--warn);
+}
+
+.verdict-mode {
+  margin-left: auto;
+  /* A fixed basis keeps the line from reflowing as the focused model changes;
+     it ellipsizes rather than pushing the counts off a 1024 screen. */
+  flex: 0 1 200px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+  padding-right: 2px;
+}
+
+.verdict-mode strong {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.link-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.link-banner p {
+  margin: 0;
+  flex: 1;
+}
+
+.link-banner .text-button {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* ---------- Chart head ---------------------------------------------------- */
+.chart-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0;
+  /* The help popover below positions against the header, not its button. */
+  position: relative;
+}
+
+/* The header's (i) is a help popover, not a tooltip on a 24px anchor. Anchored
+   to the button it ran ~300px under the Inspector (which clipped the text) and
+   it covered the Save button in the name row. Instead it opens below the whole
+   header, right-aligned to the workspace edge and never wider than the column,
+   so it stays inside the main column at every width. */
+.chart-head .info-tip {
+  position: static;
+}
+
+.chart-head .info-tip:has(.info-panel)::after {
+  /* The old bridge kept hover alive across the 8px gap under the button; at the
+     header's foot it would only be a click-eating strip over the row below. */
+  display: none;
+}
+
+.chart-head .info-panel {
+  top: calc(100% + 8px);
+  right: 0;
+  /* The component clamps the panel to the viewport with an inline `left`; here
+     the workspace edge is the boundary that matters. */
+  left: auto !important;
+  /* 400px keeps the pedigree help short enough to read without scrolling on a
+     1024-wide screen; 100% stops it leaving a narrow main column. */
+  width: min(400px, 100%);
+  /* The component budgets by the space under the button; from the header's
+     foot there is about half a screen, so cap by the viewport instead. */
+  max-height: 60vh !important;
+}
+
+.chart-owner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+}
+
+/* The case blurb used to be its own row under the name. It is a caption, so
+   it rides on the owner line and ellipsizes instead of costing the chart 40px.
+   It shrinks before it grows: at its natural width the owner row clusters
+   left at the 8px gap and the autosave note's auto margin alone carries the
+   status group right — a growing blurb would blast the status group off the
+   blurb's end and read as the row spreading items across the full width. */
+.case-blurb {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.case-blurb:empty {
+  display: none;
+}
+
+.chart-owner {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.notes-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--line-control);
+  border-radius: var(--r-xs);
+}
+
+.notes-chip:hover {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.notes-chip.has-notes {
+  color: var(--accent);
+  border-style: solid;
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.chart-owner-row .autosave-note {
+  margin-left: auto;
+}
+
+.chart-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* The name is a plain underlined line, not a white input. Long names scroll
+   sideways under the wheel instead of pushing the Save button around. It is a
+   real button: the rename action is clickable and keyboard-reachable without a
+   hand-written role. */
+.chart-name-scroll {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(100%, 620px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  margin: 0;
+  padding: 2px 0 4px;
+  font-family: inherit;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-control);
+  border-radius: 0;
+  cursor: text;
+}
+
+.chart-name-pencil {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.chart-name-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chart-name-scroll:hover,
+.chart-name-scroll:focus-visible {
+  border-bottom-color: var(--accent);
+}
+
+.chart-name-text {
+  white-space: nowrap;
+}
+
+.chart-name-input {
+  flex: 0 1 540px;
+  min-width: 120px;
+  padding: 2px 0 4px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  outline: none;
+}
+
+.chart-name-input:focus-visible {
+  border-bottom-color: var(--accent);
+}
+
+.chart-name-row .case-actions {
+  margin-left: auto;
+}
+
+.chart-name-row .save-button {
+  flex: 0 0 auto;
+  /* Save is anchored to the right edge, under the saved/unsaved status, so a
+     longer or shorter chart name never shifts it. */
+  margin-left: 0;
+}
+
+
+
+
+
+
+
+
+
+.autosave-note {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 180ms var(--ease);
+}
+
+.autosave-note.is-dirty {
+  color: var(--warn);
+}
+
+/* The save button is always present, so it needs a resting state: quiet
+   until there is something to save, filled when there is. */
+.save-button {
+  background: var(--paper);
+  border-color: var(--line-control);
+  color: var(--ink-soft);
+}
+
+.save-button:hover:not(:disabled) {
+  background: var(--panel);
+  border-color: var(--ink-soft);
+  color: var(--ink);
+}
+
+.save-button.is-dirty {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.save-button.is-dirty:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+/* Shared ancestry: one sentence under the risk table, because it changes how the
+   number above it should be read. */
+.consanguinity-note {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--line-strong);
+  background: var(--panel);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.consanguinity-note strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+
+/* ---------- Pedigree key ---------- */
+
+/* The drawing's own legend, on one line, beside the drawing. Marks are 14px so
+   they match the icon size used everywhere else. */
+.ped-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ped-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ped-key li svg {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ped-key li.ped-key-shapes {
+  color: var(--muted);
+}
+
+/* The shapes sentence is the one item too long for a 320 phone: it wraps there
+   instead of overflowing the footer's 16px gutter. On wider screens the key
+   has room and keeps every item on one line. */
+@media (max-width: 680px) {
+  .ped-key li.ped-key-shapes {
+    white-space: normal;
+  }
+}
+
+/* ---------- Chart footer ---------- */
+.chart-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line);
+  margin-top: 0;
+}
+
+/* The key and the size controls share one line: the key may wrap its own items
+   but it never claims a whole row and pushes the controls down. */
+.chart-footer .ped-key {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+
+/* Zoom and the four chart-size buttons are one control row: same height, one
+   divider between the two jobs, and the corners of the group come from the same
+   radius as everything else. */
+.chart-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-zoom .small-button {
+  min-height: 26px;
+}
+
+
+.grow-controls {
+  display: flex;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+.grow-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--line-control);
+  border-radius: 0;
+  transition: transform 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease),
+    background 120ms var(--ease);
+}
+
+/* A pressed control sinks and darkens, so the press is visibly accepted even
+   before the chart redraws around the new row or column. */
+.grow-btn:active {
+  transform: translateY(1px) scale(0.9);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.grow-btn:hover,
+.grow-btn:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.grow-controls .grow-btn + .grow-btn {
+  border-left: none;
+}
+
+.grow-controls .grow-btn:first-child {
+  border-radius: var(--r-xs) 0 0 var(--r-xs);
+}
+
+.grow-controls .grow-btn:last-child {
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+}
+
+/* ---------- Modal backdrop ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--ink) 45%, transparent);
+  display: grid;
+  /* One constrained track: an auto track would grow to the dialog's 320px
+     min-width and push it past a 320px viewport's padding. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  /* A phone's 320px leaves 304px once the page is padded; the dialog adapts
+     instead of forcing the backdrop to scroll sideways. */
+  padding: clamp(8px, 4vw, 24px);
+  overflow: auto;
+  z-index: var(--z-modal);
+  animation: fadeIn 180ms var(--ease);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.family-modal {
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: 24px 24px 16px;
+  min-width: 320px;
+  max-width: 420px;
+  box-shadow: 0 10px 40px -16px color-mix(in srgb, var(--ink) 50%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--ink) 20%, transparent);
+  animation: slideUp 180ms var(--ease);
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.family-modal h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.family-modal > p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.family-modal .field {
+  margin-bottom: 16px;
+}
+
+.family-modal .field input {
+  width: 100%;
+}
+
+.family-modal .form-error {
+  margin: -8px 0 12px;
+  font-size: 12px;
+  color: var(--alert);
+}
+
+.family-modal .modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+/* --- Link relationship chooser -------------------------------------------- */
+.link-modal {
+  max-width: 520px;
+}
+
+.link-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.link-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  text-align: left;
+}
+
+.link-choice strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.link-choice span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.link-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.link-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.link-single {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.link-single-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.link-single-actions .small-button {
+  background: var(--paper);
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: var(--r-xs);
+}
+
+.primary-button:hover {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+}
+
+.primary-button:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.save-prompt .modal-actions {
+  gap: 8px;
+}
+
+/* ---------- Zoom controls ---------- */
+.zoom-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--ink) 15%, transparent);
+  z-index: var(--z-canvas);
+}
+
+.zoom-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  color: var(--ink-soft);
+  transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.zoom-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.zoom-btn.reset {
+  margin-left: 4px;
+  border-left: 1px solid var(--line-control);
+  padding-left: 4px;
+}
+
+.zoom-level {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  min-width: 42px;
+  text-align: center;
+}
+
+.zoom-mode-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* The prompt must not intercept the click that zooms in. */
+  pointer-events: none;
+  z-index: var(--z-canvas-prompt);
+  animation: fadeIn 180ms var(--ease);
+}
+
+.zoom-mode-prompt {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--ink) 50%, transparent);
+  text-align: center;
+}
+
+.zoom-mode-prompt svg {
+  color: var(--accent);
+}
+
+.zoom-mode-prompt p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.zoom-mode-prompt span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pedigree-svg.is-zoom-mode {
+  cursor: zoom-in;
+}
+
+/* The sheet pans, so the paper says so: open hand at rest, closed while dragging. */
+
+.pedigree-svg.is-panning {
+  cursor: grabbing;
+}
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn-deep);
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.banner p {
+  margin: 0;
+}
+
+.banner p + p {
+  margin-top: 4px;
+}
+
+/* ---------- Canvas ---------- */
+
+.canvas-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 380px;
+  background-color: var(--paper);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px);
+  background-size: 88px 88px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: 0 1px 0 light-dark(var(--paper), transparent) inset;
+}
+
+.pedigree-svg {
+  cursor: grab;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.ped-node {
+  cursor: grab;
+  transition: filter 120ms var(--ease);
+}
+
+.ped-node:active {
+  cursor: grabbing;
+}
+
+/* Evidence roles connect selected predictions to pedigree members. */
+.ped-node.has-evidence-role .node-shape {
+  stroke: var(--accent);
+  stroke-width: 2.8;
+}
+.ped-node.is-target .node-shape {
+  stroke: var(--accent);
+  stroke-width: 3.2;
+}
+.ped-node[data-evidence-role*="conflicting"] .node-shape {
+  stroke: var(--alert);
+}
+
+.ped-node:hover {
+  filter: brightness(0.97);
+}
+
+/* A section title inside a panel. It sits one level below the panel's own h2
+   (--fs-md), so it takes the next step down: a heading never grows with depth. */
+.analysis-layer-title {
+  margin: var(--sp-6) 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.top-ranked-mode .mode-row {
+  /* A rank marker that costs no layout: the row keeps the same width as the
+     other five, so its bar starts and ends with theirs. */
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.individual-selector {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.individual-options {
+  display: flex;
+  /* One scrollable row at every width: 119 people must not become ten lines
+     of chips, and the gap must not change with the viewport. */
+  flex-wrap: nowrap;
+  gap: var(--sp-1);
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.evidence-expansion {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.evidence-expansion summary {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.evidence-expansion p { margin: var(--sp-2) 0 0; line-height: 1.5; }
+.genotype-name, .posterior-value { white-space: nowrap; }
+
+.ped-node:hover .node-shape {
+  stroke-width: 2.3;
+}
+
+.ped-node:focus-visible {
+  outline: none;
+}
+
+/* The focus ring is drawn around the symbol itself, so it reads as the same
+   shape rather than a glow around it. */
+/* The symbol's stroke is an inline presentation attribute, so the focus rule
+   needs to outrank it. */
+.ped-node:focus-visible .node-shape,
+.ped-node:focus-visible .node-shape.node-shape {
+  stroke: var(--accent) !important;
+  stroke-width: 3 !important;
+}
+
+.ped-node text {
+  user-select: none;
+}
+
+.canvas-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 9px;
+  /* The chart's own bottom margin holds the last row's labels, so the hint
+     sits in that margin rather than over the drawing. It stops short of the
+     bottom edge handle, which owns the centre of that margin. */
+  max-width: 38%;
+  line-height: 1.4;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  pointer-events: none;
+}
+
+.case-note {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-top: 1px solid var(--line-strong);
+  padding-top: 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.note-label {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+
+.case-note p {
+  margin: 0;
+  flex: 1 1 420px;
+  line-height: 1.45;
+}
+
+/* Processing indicator shown while the solver enumerates on large pedigrees. */
+.processing-note {
+  border-top-color: var(--accent);
+}
+
+.processing-note .note-label {
+  color: var(--accent);
+}
+
+.processing-note p {
+  /* The pulsing opacity is decoration; the text itself must stay readable.
+     --accent-soft is a surface tint (1.04:1 light, 1.47:1 dark on paper). */
+  color: var(--accent);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+/* Sits at the end of the note, right-aligned, and drops to its own line rather
+   than landing mid-sentence when the paragraph wraps. */
+.note-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+/* ---------- Inspector ---------- */
+
+/* The analysis column: the scrolling inspector above, the chart's note pinned
+   at its foot. */
+.inspector-column {
+  grid-area: inspector;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+}
+
+.inspector {
+  flex: 1 1 auto;
+  background: var(--paper);
+  overflow-y: auto;
+  /* The last panel ends flush against the footer without this. */
+  padding-bottom: 24px;
+  min-height: 0;
+  scrollbar-color: var(--line-strong) transparent;
+  /* Absolutely positioned helpers inside (the visually-hidden file input)
+     otherwise resolve against the initial containing block, add their
+     overflow to the document, and let the whole shell scroll. */
+  position: relative;
+}
+
+.inspector-case-note {
+  flex: 0 0 auto;
+  padding: 8px 16px 12px;
+  background: var(--paper);
+}
+
+.panel {
+  padding: var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.panel-head {
+  margin-bottom: var(--sp-3);
+  /* Heads ride along inside the scrolling inspector, so a heading never
+     scrolls away from the rows it labels. They stick BELOW the sticky
+     rail-head (82px measured), not at top:0 where it would slide under it
+     and be occluded whole while scrolling. */
+  position: sticky;
+  top: 82px;
+  z-index: var(--z-panel-head);
+  padding: 2px 0 8px;
+  background: var(--paper);
+}
+
+/* A section head is a heading, not a tracked micro-label. It takes the
+   section step of the ramp (--fs-lg), one below a case or dialog title. */
+.panel-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.panel-note {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.mode-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* One column set for all six rows: code, name, verdict column. The bar spans
+   the whole row on its own line, so the six bars share one scale and a long
+   status chip can never shorten one of them. */
+.mode-row {
+  display: grid;
+  grid-template-columns: 24px minmax(120px, 1fr) 112px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 0;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+}
+
+
+/* The verdict and the posterior share the third column, stacked, so the name
+   keeps a wide column even in the 340px inspector. */
+.mode-tail {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.mode-tail .status {
+  justify-self: end;
+}
+
+.mode-posterior {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.mode-posterior-label {
+  font-family: var(--sans);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mode-posterior-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: var(--r-xs);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.mode-posterior-bar > span {
+  display: block;
+  border-radius: inherit;
+  height: 100%;
+  background: var(--accent);
+  transition: width 180ms var(--ease);
+}
+
+.mode-row:hover {
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+}
+
+.mode-row.is-focused {
+  background: var(--paper);
+  border-color: var(--line-control);
+}
+
+.mode-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.mode-row.is-focused .mode-code {
+  color: var(--accent);
+}
+
+.mode-body {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mode-name {
+  font-size: var(--fs-sm);
+  letter-spacing: 0;
+  color: var(--ink);
+  min-width: 0;
+  /* A long model name wraps rather than ellipsizing: it is the row's content,
+     and a professor should not have to hover to read it. */
+  overflow-wrap: break-word;
+}
+
+.mode-example {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  letter-spacing: 0.005em;
+  min-width: 0;
+  /* One line per row: the disease examples are a hover/focus reveal, not a
+     third of the panel's height. The full string is in the row's title. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mode-person {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.mode-person-name {
+  color: var(--accent);
+  font-weight: 600;
+  flex: none;
+}
+
+/* The per-person genotype line belongs to the row being read, not to all six
+   at once: showing it everywhere doubled the matrix height and buried the
+   panels below it. */
+.mode-row:not(.is-focused) .mode-person {
+  display: none;
+}
+
+/* Same for the disease examples: one line on the focused row (or on hover),
+   nothing on the five others. Full text stays in the row's title. */
+.mode-row:not(.is-focused):not(:hover) .mode-example {
+  display: none;
+}
+
+.mode-person-genotype {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mode-person.is-conflict .mode-person-genotype {
+  color: var(--alert);
+}
+
+.mode-person .tag {
+  flex: none;
+}
+
+.person-readout {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.person-readout-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.person-genotypes {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  text-align: right;
+}
+
+.person-genotypes.is-empty {
+  color: var(--alert);
+}
+
+.person-risk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.person-risk-grid > span {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.person-risk-grid strong {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  padding: 2px 4px;
+  border: 1px solid;
+  border-radius: var(--r-xs);
+  white-space: nowrap;
+}
+
+.status-Compatible {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--accent-line);
+}
+
+.status-RuledOut {
+  color: var(--alert);
+  background: var(--alert-soft);
+  border-color: var(--alert-line);
+}
+
+.status-PossibleWithIncompletePenetranceOrDeNovo {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+}
+
+/* No verdict was reached, so this is deliberately neutral: neither good news
+   nor a rule-out. The dotted border says the answer is incomplete. */
+.status-TooComplex {
+  color: var(--ink-soft);
+  background: var(--panel);
+  border-color: var(--line);
+  border-style: dashed;
+}
+
+.mode-detail {
+  margin-top: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 16px;
+}
+
+.status-border-Compatible {
+  border-top-color: var(--ok);
+}
+
+.status-border-RuledOut {
+  border-top-color: var(--alert);
+}
+
+.status-border-PossibleWithIncompletePenetranceOrDeNovo {
+  border-top-color: var(--warn);
+}
+
+.status-border-TooComplex {
+  border-top-color: var(--muted);
+}
+
+.mode-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.mode-detail-head h3 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.mode-explanation {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.posterior-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.posterior-readout strong {
+  font-family: var(--mono);
+  /* A data value, not a heading: it keeps its 17px even though the section
+     heading above it is now smaller. */
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-lede {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.individual-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.individual-list-head,
+.individual-row {
+  display: grid;
+  /* Two columns that can actually shrink: the person name and the genotype
+     text. The probability bar used to be a third fixed column, but in the
+     340px rail (308px of content after padding) the 96px floor + 64px floor
+     + gaps left the fr track at 15px: the genotype text spilled over the
+     bar, and the bar read as a rule struck through it. The bar now spans
+     line two under the text, so no track has a floor to defend. */
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+}
+
+.individual-list-head {
+  padding-bottom: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+.individual-list-head .individual-head-probability {
+  grid-column: 1 / -1;
+}
+
+.individual-row {
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--line);
+  transition: background-color 120ms var(--ease);
+}
+
+.individual-row:last-child {
+  border-bottom: none;
+}
+
+.individual-row .tag {
+  padding: 0 4px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.individual-row .individual-genotype {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.genotype-fact {
+  white-space: nowrap;
+}
+
+.genotype-fact + .genotype-fact::before {
+  content: '·';
+  margin: 0 8px;
+  color: var(--muted);
+}
+
+.genotype-fact .genotype-allele {
+  margin-right: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.individual-row .individual-prob {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.individual-bar {
+  display: flex;
+  height: 4px;
+  border-radius: var(--r-xs);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.individual-bar .bar-fill {
+  display: block;
+  height: 100%;
+}
+
+.individual-bar .bar-fill.is-plain {
+  background: var(--ink-soft);
+}
+
+.individual-bar .bar-fill.is-carrier {
+  background: var(--warn);
+}
+
+.individual-bar .bar-fill.is-risk {
+  background: var(--alert);
+}
+
+.individual-bar .bar-fill.is-none {
+  background: var(--line);
+}
+
+.individual-row:hover {
+  background: var(--panel);
+}
+
+.individual-row.is-selected {
+  background: var(--accent-soft);
+}
+
+.individual-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-size: 13px;
+}
+
+.individual-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
+.individual-label {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--ink);
+  flex: 0 0 auto;
+}
+
+.evidence-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.individual-row .evidence-strip {
+  grid-column: 1 / -1;
+}
+
+.evidence-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 14px;
+  padding: 0 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.evidence-chip.is-plain {
+  border-color: var(--line-control);
+  color: var(--ink-soft);
+}
+
+.evidence-chip.is-carrier {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.evidence-chip.is-risk {
+  border-color: var(--alert);
+  background: var(--alert-soft);
+  color: var(--alert);
+}
+
+.evidence-chip.is-none {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.genotype-fact.is-none {
+  color: var(--muted);
+}
+
+@media (max-width: 460px) {
+  .individual-list-head,
+  .individual-row {
+    grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .individual-bar {
+    height: 3px;
+  }
+}
+
+.partner-select {
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: 12px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.conflict-line {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.conflict-label {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--alert);
+  margin-bottom: 4px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.conflict-chip {
+  font-family: var(--mono);
+  font-size: 12px;
+  border: 1px solid var(--alert-line);
+  background: var(--alert-soft);
+  color: var(--alert);
+  padding: 2px 8px;
+  border-radius: var(--r-xs);
+}
+
+.conflict-chip:hover {
+  background: var(--alert);
+  color: var(--paper);
+  border-color: var(--alert);
+}
+
+.inline-warn {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warn);
+}
+
+.empty-note {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--line-strong);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.genotype-block {
+  margin-top: 12px;
+}
+
+.person-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.person-chip {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  padding: 2px 8px;
+}
+
+.posterior-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.posterior-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.genotype-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.posterior-value {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.tag {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  padding: 2px 4px;
+  border: 1px solid;
+}
+
+.tag-risk {
+  color: var(--alert);
+  border-color: var(--alert-line);
+  background: var(--alert-soft);
+}
+
+.tag-carrier {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.bar {
+  height: 8px;
+  margin-top: 8px;
+  border-radius: var(--r-xs);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 180ms var(--ease);
+}
+
+.bar-fill.is-risk {
+  background: var(--alert);
+}
+
+.bar-fill.is-carrier {
+  background: var(--ok);
+}
+
+.risk-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.risk-readout strong {
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.offspring-block {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.offspring-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.offspring-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.risk-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.risk-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 4px 0;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.risk-table thead th {
+  border-bottom: 1px solid var(--line);
+}
+
+.risk-table td {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  padding: 4px 0;
+  color: var(--ink);
+}
+
+.footnote {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--muted);
+}
+
+.slider-row {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.slider-head output {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-row input[type="range"] {
+  width: 100%;
+  /* A 24px track, so the slider is a real target rather than a hairline. */
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  background: transparent;
+}
+
+.slider-row input[type="number"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.slider-hint {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.editor {
+  margin-top: 12px;
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.field > span {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: 13px;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 92px;
+  font-family: var(--mono);
+  line-height: 1.5;
+}
+
+.field select {
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.field input:hover,
+.field select:hover,
+.field textarea:hover {
+  border-color: var(--ink-soft);
+}
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  overflow: hidden;
+}
+
+.segmented button {
+  flex: 1;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  padding: 8px 4px;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.segmented button:last-child {
+  border-right: 0;
+}
+
+.segmented button:hover {
+  background: var(--accent-soft);
+}
+
+/* Selection, not a primary action: a solid accent fill reads as "click me to
+   submit". Soft fill plus an inset rule says "this one is chosen". */
+.segmented button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.toggle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  user-select: none;
+}
+
+.check:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.check input {
+  accent-color: var(--accent);
+  margin: 0;
+  /* The label around it is the real hit target, but the box itself should
+     still be grabbable rather than a 13px speck. */
+  width: 16px;
+  height: 16px;
+}
+
+.relationship-block {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.relationship-title {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.relation-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.partner-field {
+  gap: 4px;
+}
+
+.relation-empty {
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px dashed var(--line-strong);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.partner-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.partner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.partner-sex {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.partner-remove {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.partner-remove:hover {
+  background: var(--alert-soft);
+  color: var(--alert);
+}
+
+.link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+}
+
+.link-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.relation-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* ---------- Footer + toast ---------- */
+
+/* The safety notice is the one string on the page that must not be fine print. */
+.app-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-strong);
+  background: var(--panel-deep);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.app-footer p {
+  margin: 0;
+  max-width: 100ch;
+}
+
+.app-footer strong {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.footer-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.toast {
+  position: fixed;
+  left: 20px;
+  bottom: 54px;
+  max-width: 380px;
+  /* Ink on paper in the light theme; a raised panel in the dark one, where an
+     inverted card would glare. One rule, so a dark override cannot go dead by
+     losing the cascade to the base rule below it. */
+  background: light-dark(var(--ink), var(--panel));
+  color: light-dark(var(--paper), var(--ink));
+  border: 1px solid light-dark(var(--ink), var(--line-strong));
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+  pointer-events: none;
+  z-index: var(--z-toast);
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: none;
+  /* A visible error carries a Dismiss button, so the toast must accept the
+     click; the hidden one stays out of the way. */
+  pointer-events: auto;
+}
+
+.toast.is-error {
+  background: var(--alert);
+  color: var(--on-alert);
+}
+
+.toast .text-button {
+  margin-left: 10px;
+  padding: 2px 6px;
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.toast .text-button:hover {
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 100%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* ---------- Fatal error ---------- */
+
+.fatal-error {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
+  background: var(--ground);
+}
+
+.fatal-error-inner {
+  max-width: 560px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-top: 2px solid var(--alert);
+  padding: 24px 32px 24px;
+}
+
+.fatal-error-inner h1 {
+  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.fatal-error-inner p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.fatal-error-detail {
+  margin: 0 0 16px;
+  padding: 12px;
+  background: var(--alert-soft);
+  border: 1px solid var(--alert-line);
+  color: var(--alert);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fatal-error-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1320px) {
+  :root {
+    --rail-w: 226px;
+  }
+
+  .shell {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 320px;
+  }
+
+  .workspace {
+    padding: 16px 16px 12px;
+  }
+
+  /* The name is the content; the verdict chip is a repeat of the icon's
+     colour and the row's tooltip. Below 1320 the chip collapses to its 24px
+     icon so the six model names keep their room, and the posterior column
+     keeps a fixed 36px so the six numbers still align. */
+  .mode-row {
+    grid-template-columns: 24px minmax(120px, 1fr) 24px 40px;
+  }
+
+  .mode-tail {
+    display: grid;
+    grid-template-columns: 24px 40px;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mode-posterior-label {
+    display: none;
+  }
+
+  .mode-tail .status {
+    /* The visually-hidden label below is absolute, so the chip must be its
+       containing block; `position: relative` with no offsets is inert in
+       layout and only gives the 1px label somewhere local to anchor. */
+    position: relative;
+    width: 24px;
+    justify-content: center;
+    padding: 2px 4px;
+  }
+
+  .mode-tail .status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (max-width: 1120px) {
+  :root {
+    --rail-w: 208px;
+  }
+
+  /* Keep the saved-chart rail as a column under the logo. The three columns
+     simply tighten instead of turning the rail into a full-width row. */
+  .shell {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 288px;
+  }
+
+
+  /* One row left (the context line is gone), so the bar takes its compact
+     height as a width decision, not a height one. */
+  .topbar {
+    min-height: 48px;
+  }
+
+  .brand-text .brand-name {
+    font-size: var(--fs-md);
+  }
+
+  .brand-text span {
+    font-size: 12px;
+  }
+
+  .case-index {
+    display: none;
+  }
+
+  /* The owner line runs out of width before the chart does. Down to 841 the
+     blurb takes a line of its own; from 841 the three-column shell still
+     holds, so the blurb ellipsizes inline instead of costing a row. */
+  .chart-owner-row {
+    flex-wrap: wrap;
+  }
+
+  .case-blurb {
+    flex: 1 1 100%;
+    order: 9;
+  }
+
+  @media (min-width: 841px) {
+    .chart-owner-row {
+      flex-wrap: nowrap;
+    }
+
+    .case-blurb {
+      flex: 0 1 auto;
+      order: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* 841–1120 the main column is squeezed between rail and inspector: at 841 the
+   counts plus the mode floor (120px against 170px of mode text) overhung the
+   strip by ~104px while the text ellipsized. So the strip wraps through this
+   band, as it already does below 841: counts keep their line(s), the mode
+   drops to its own right-aligned line instead of clipping. Two guards keep
+   the wrapped rows visible: flex:none stops the workspace column (a definite
+   height with overflow:auto) from shrinking the strip back to its 28px floor
+   — a specified min-height replaces the flex item's automatic minimum, so
+   without this the strip clipped its second row vertically — and
+   overflow:visible lets the mode's own line paint even if a row still packs
+   tight. The 28px reservation survives as min-height. */
+@media (min-width: 841px) and (max-width: 1120px) {
+  .verdict-strip {
+    flex: none;
+    flex-wrap: wrap;
+    min-height: 28px;
+    height: auto;
+    overflow: visible;
+  }
+
+  .verdict-mode {
+    margin-left: auto;
+    flex: 1 1 100%;
+    min-width: 0;
+    text-align: right;
+  }
+
+  /* A four-segment summary (353px) is wider than this band's main column at
+     its narrowest; let its chips wrap rather than clip. */
+  .verdict-counts {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 840px) {
+  html,
+  body,
+  #root {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .app {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 12px;
+  }
+
+  .topbar-actions {
+    margin-left: auto;
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    /* The chart is the reason the page is open; the inspector (the analysis of
+       what was drawn) follows it, and the saved-chart library comes last. */
+    grid-template-areas:
+      'main'
+      'inspector'
+      'library';
+    min-height: 0;
+  }
+
+  /* An empty library still renders as a slim bar: the head stays reachable
+     (a focusable landmark with its count) without the apology sentence taking
+     a row between the analysis and the footer. */
+  .library.is-empty {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--sp-3);
+    padding: 8px 12px;
+    border-right: 0;
+    border-top: 1px solid var(--line-strong);
+    overflow: hidden;
+  }
+
+  .library.is-empty .library-empty {
+    display: none;
+  }
+
+  .workspace {
+    overflow: visible;
+    padding: 16px 12px 12px;
+  }
+
+
+  .case-actions {
+    justify-content: flex-start;
+  }
+
+  .canvas-frame {
+    flex: none;
+    height: 56vh;
+    min-height: 340px;
+  }
+
+  .canvas-hint {
+    display: none;
+  }
+
+  /* Below 841 the strip wraps: counts keep their line, the mode drops to its
+     own right-aligned line instead of ellipsizing to nothing. The counts may
+     also wrap their own chips (a four-segment line is 353px) so a long
+     summary wraps inside its line instead of clipping at the strip edge. */
+  .verdict-strip {
+    flex-wrap: wrap;
+  }
+
+  .verdict-counts {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .verdict-mode {
+    margin-left: auto;
+    flex: 1 1 100%;
+    text-align: right;
+  }
+
+  .inspector-column {
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+  }
+
+  .inspector {
+    border-top: 0;
+    overflow: visible;
+  }
+
+  .app-footer {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+
+
+
+
+  .autosave-note {
+    margin-left: 0;
+    text-align: center;
+  }
+
+  .chart-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+
+}
+
+/* The phone, 460px and below (390 is the design width). The layout is already
+   one column here; what is left to do is stop the furniture above the drawing
+   from eating the first screen. Nothing is hidden that carries an action: the
+   brand loses its decorative subtitle, the teaching-case blurb keeps two lines
+   at the small size, and the action row is tightened until its four controls
+   share one line. Every target keeps its 24px floor. */
+@media (max-width: 460px) {
+  .topbar {
+    gap: 8px;
+  }
+
+  /* The blurb is a caption; on a 320px line the teaching-case menu already
+     carries it, and the owner row keeps its status and actions instead. */
+  .case-blurb {
+    display: none;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
+  /* The mark and the name are the identity; the subtitle is decoration. */
+  .brand-text span {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 4px;
+  }
+
+  .topbar-actions .text-button {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
+  .topbar-actions .text-button.with-icon {
+    gap: 4px;
+  }
+
+  /* The command palette collapses to its icon on a phone. The label stays in
+     the accessibility tree (the same recipe as .visually-hidden), so the
+     button still announces itself as "Commands"; it only stops taking width. */
+  .topbar-actions .palette-trigger {
+    width: 24px;
+    min-width: 24px;
+    padding: 4px;
+  }
+
+  .topbar-actions .palette-trigger span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .toolbar-divider {
+    margin: 0 4px;
+  }
+
+  .workspace {
+    padding: 8px 12px 12px;
+    gap: 8px;
+  }
+
+  .chart-head {
+    gap: 4px;
+    padding-bottom: 0;
+    margin-bottom: 4px;
+  }
+
+  .chart-owner-row {
+    gap: 4px;
+  }
+
+  .chart-owner-row .autosave-note {
+    font-size: 12px;
+  }
+
+  .chart-name-row {
+    gap: 8px;
+  }
+
+  .chart-name-scroll,
+  .chart-name-input {
+    font-size: var(--fs-lg);
+  }
+
+  .chart-name-row .save-button {
+    padding: 4px 8px;
+  }
+
+  .case-actions {
+    gap: 4px;
+  }
+
+  /* The four chart actions take the full row on a phone and wrap inside it;
+     nowrap buttons must never push the row past the viewport edge. */
+  .chart-name-row .case-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .case-actions .small-button {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .verdict-strip {
+    gap: 4px 8px;
+    padding: 8px 0;
+  }
+
+  .summary-chip,
+  .chip-count {
+    font-size: 12px;
+  }
+
+  .summary-chip {
+    gap: 4px;
+  }
+
+  .summary-chip.is-lead .chip-count {
+    font-size: 13px;
+  }
+
+  .verdict-mode {
+    font-size: 12px;
+  }
+}
+
+/* Reduced motion: spatial movement stops, opacity may still cross-fade
+   briefly. Transitioning only opacity kills transforms and position changes
+   by construction; animations (pulse, spinner, menu entrances) stay off. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.12s !important;
+    transition-property: opacity !important;
+  }
+}
+
+@media print {
+  /* Paper is light. light-dark() resolves from color-scheme, so one
+     declaration flips every token back even when the screen is dark. The
+     attribute selector is repeated to outrank the dark preference rule. */
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+  }
+
+  @page {
+    margin: 12mm;
+  }
+
+  body {
+    background: var(--paper);
+  }
+
+  /* Interactive-only chrome: none of it means anything on paper. */
+  .topbar,
+  .library,
+  .tab-strip,
+  .workspace-nav,
+  .rail-tabs,
+  .case-actions,
+  .chart-owner-row,
+  .save-button,
+  .notes-chip,
+  .chart-zoom,
+  .grow-controls,
+  .canvas-hint,
+  .app-footer,
+  .toast,
+  .banner,
+  .stale-banner,
+  .link-banner,
+  .processing-note,
+  .zoom-controls,
+  .zoom-mode-overlay,
+  .gx-overlay-bar,
+  .picker-scrim,
+  .preset-menu,
+  .export-menu,
+  .theme-menu,
+  .family-context-menu,
+  .modal-backdrop,
+  .gx-dialog-backdrop,
+  .notebook-backdrop {
+    display: none !important;
+  }
+
+  .app,
+  .shell,
+  .workspace {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace {
+    padding: 0;
+  }
+
+  /* The chart name is a title on paper, not a rename control. */
+  .chart-name-row {
+    align-items: baseline;
+  }
+
+  .chart-name-scroll {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    border-bottom: 0;
+    font-size: var(--fs-lg);
+  }
+
+  .chart-name-pencil {
+    display: none;
+  }
+
+  .canvas-frame {
+    height: 60vh;
+    min-height: 320px;
+    border: 0;
+    break-inside: avoid;
+  }
+
+  /* The analysis is the reason the page exists: print the Inspector rail
+     instead of hiding it. Its sticky heads become normal flow. */
+  .inspector {
+    display: block !important;
+    overflow: visible;
+    border: 0;
+    padding: 0;
+    break-before: page;
+  }
+
+  /* The wide genomic shell hides the inspector column on screen only; paper
+     still gets the analysis rail (genomics.css display:none must not win). */
+  .shell.is-wide > .inspector-column {
+    display: block !important;
+  }
+
+  .panel-head {
+    position: static;
+  }
+
+  /* A row and its label stay on one page. */
+  .individual-row,
+  .risk-table tr,
+  .gx-table tr,
+  .mode-row,
+  .offspring-block,
+  .chart-footer {
+    break-inside: avoid;
+  }
+
+  /* Column headings repeat when a long table crosses a page. */
+  .risk-table thead,
+  .gx-table thead {
+    display: table-header-group;
+  }
+}
+
+
+/* ---------- Forced colours / high contrast ----------
+   The palette is replaced by the system's, so the job left is shape and
+   boundary: a state must never be carried by hue alone. Chips that were only
+   colour get an outline, bars get a frame, and the pedigree's affected /
+   unaffected / unknown marks stay distinguishable as filled / open / dashed. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .status,
+  .tag,
+  .evidence-chip,
+  .summary-chip,
+  .notes-chip,
+  .chart-owner,
+  .gx-chip,
+  .status-neutral {
+    border: 1px solid CanvasText;
+  }
+
+  .bar,
+  .individual-bar,
+  .mode-posterior-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .bar-fill,
+  .individual-bar .bar-fill,
+  .mode-posterior-bar > span {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .pedigree-svg text {
+    fill: CanvasText;
+  }
+
+  /* The resting stroke is the foreground colour; a focused node swaps to
+     Highlight so keyboard focus reads without hue. Evidence/target strokes
+     that meant something by colour collapse to the same foreground here.
+     The shape's stroke is an SVG presentation attribute, so these rules must
+     outrank the inline attribute the way the normal focus rule does —
+     a plain author stroke loses to it and Chrome's forced-colours remap
+     leaves the accent green untouched (measured). */
+  .ped-node .node-shape {
+    stroke: CanvasText !important;
+  }
+
+  /* Doubled class to tie the screen focus rule's specificity; later in the
+     file, so Highlight wins the tie. */
+  .ped-node:focus-visible .node-shape.node-shape {
+    stroke: Highlight !important;
+  }
+
+  .ped-node .node-shape[data-phenotype='affected'] {
+    fill: CanvasText !important;
+    stroke: CanvasText !important;
+  }
+
+  .ped-node .node-shape[data-phenotype='unaffected'] {
+    fill: Canvas !important;
+    stroke: CanvasText !important;
+  }
+
+  .ped-node .node-shape[data-phenotype='unknown'] {
+    fill: Canvas !important;
+    stroke: CanvasText !important;
+    stroke-dasharray: 5 3;
+  }
+
+  /* .grow-btn suppresses its outline at :1369-1375 in favour of a tint;
+     forced colours have no tint, so the Highlight outline returns. */
+  .grow-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .individual-row.is-selected,
+  .mode-row.is-focused {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* One slot above the frame for the verdict strip and every banner, all of
+   them in flow. The slot is as tall as its in-flow content (the verdict line,
+   28px, or the wrapped strip below 841px) and never shorter, so the canvas
+   sits at the same place whether or not the strip is showing. Every banner
+   used to overlay this slot absolutely — cheap for layout, but it clipped
+   wrapped warnings to the strip's height at narrow widths and covered the
+   interactive stale/link banners, whose buttons became illegible and
+   unclickable underneath the warning. In flow, each banner takes exactly
+   the height its text needs and nothing is ever covered. The preset-load
+   CLS this overlay was protecting against is handled by the tabId gate on
+   the warnings render (the previous chart's report is EMPTY_REPORT during
+   the load, so the warning never appears and disappears mid-load); the
+   stale and link banners appear only on a failed solve or a link click,
+   never on the preset-load path. */
+.banner-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  min-height: 28px;
+}
+
+.banner-slot > .stale-banner,
+.banner-slot > .link-banner {
+  min-height: 28px;
+  margin: 0;
+}
+
+@media (max-height: 800px) {
+  /* The top bar's height is a width decision (see the 1120 query): keying it
+     on viewport height made the same 1024-wide window 48 or 58 tall depending
+     on how short it was. */
+
+  .workspace {
+    padding: 8px 16px 8px;
+    gap: 8px;
+  }
+
+  .verdict-strip {
+    padding: 4px 0;
+  }
+
+  .canvas-frame {
+    min-height: 300px;
+  }
+
+  .canvas-hint {
+    display: none;
+  }
+
+  .case-note {
+    padding-top: 8px;
+    font-size: 12px;
+  }
+
+  .app-footer {
+    padding: 4px 16px;
+    font-size: 12px;
+  }
+
+  .app-footer .footer-meta {
+    display: none;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .mode-row {
+    padding: 4px 8px;
+  }
+
+  .toast {
+    bottom: 44px;
+  }
+}
+
+/* A short window on a phone: the wrapped bar keeps a real vertical padding
+   (the desktop single row can afford zero) and the workspace keeps the same
+   12px gutter as every other phone width. */
+@media (max-height: 800px) and (max-width: 840px) {
+  .workspace {
+    padding: 8px 12px 12px;
+  }
+}
+
+/* --- The tab strip ---------------------------------------------------------
+   A row of open charts under the title bar, in the desktop app's pattern: the
+   active tab carries an underline, a tab with unsaved edits carries a dot,
+   and the close button appears on hover. */
+
+.tab-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  background: var(--panel-deep);
+  border-bottom: 1px solid var(--line-strong);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.tab-strip::-webkit-scrollbar {
+  height: 7px;
+}
+
+.tab-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tab-strip::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: var(--r-xs);
+}
+
+.tab-strip.is-empty {
+  min-height: 30px;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-width: 210px;
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms var(--ease), color 120ms var(--ease);
+}
+
+.tab:first-of-type {
+  border-left: 1px solid var(--line);
+}
+
+/* The tab itself is the button; the close control is its sibling. */
+.tab-select {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tab:hover {
+  background: var(--panel);
+  color: var(--ink-soft);
+}
+
+.tab.is-active {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The active tab is the only seam on the strip: an underline in its own row,
+   so it costs no layout and cannot shift the tab. */
+.tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The unsaved-changes dot. */
+.tab-dirty {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.tab-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  /* At least 24px, the WCAG 2.2 minimum target size. */
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+  opacity: 0.55;
+  transition: opacity 120ms var(--ease), background 120ms var(--ease);
+}
+
+.tab:hover .tab-close,
+.tab.is-active .tab-close,
+.tab-close:focus-visible {
+  opacity: 1;
+}
+
+.tab-close:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+.tab-new {
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: 28px;
+  height: 24px;
+  margin-left: 4px;
+  padding: 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+}
+
+.tab-new:hover {
+  background: var(--paper);
+  border-color: var(--line-control);
+  color: var(--ink);
+}
+
+/* --- The saved-chart rail --------------------------------------------------- */
+
+.library-empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* An empty library at desktop is a heading over a long blank rail; centre
+   the note in the space that is left instead of leaving it at the top. */
+.library.is-empty .library-empty {
+  margin: auto 0;
+}
+
+/* Collapsed-by-default disclosures inside the inspector (focused-mode detail,
+   Partners, Remove): the summary IS the control — a real tap/keyboard target
+   with no native marker, so it reads as one row of the panel. */
+details.mode-detail > summary.mode-detail-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
+  display: none;
+}
+.mode-detail-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: 1;
+}
+.mode-detail-summary-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.mode-detail-summary-hint {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.mode-detail-posterior {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.partner-summary,
+.remove-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  list-style: none;
+}
+.partner-summary::-webkit-details-marker,
+.remove-summary::-webkit-details-marker {
+  display: none;
+}
+.remove-hint {
+  margin: 8px 0 0;
+}
+
+.library-group {
+  display: grid;
+  gap: 8px;
+}
+
+.library-group-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.family-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.family-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--r-xs);
+}
+
+.family-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.family-row:hover {
+  background: var(--panel);
+}
+
+.family-row.is-active {
+  background: var(--accent-soft);
+}
+
+.family-open {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 4px 8px 8px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+
+.family-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.family-row.is-active .family-name {
+  font-weight: 600;
+}
+
+.family-meta {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Portalled to <body>, so it needs its own stacking and positioning: without
+   `position: fixed` it lands in normal flow at the end of the document and
+   never shows up where the pointer is. */
+.family-context-menu {
+  position: fixed;
+  z-index: var(--z-context);
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 18%, transparent), 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.family-context-menu button {
+  padding: 8px 12px;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.family-context-menu button:hover,
+.family-context-menu button:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.family-context-menu button.is-danger {
+  color: var(--alert);
+}
+
+.family-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.inline-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.danger-button {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--paper);
+  background: var(--alert);
+  border: 0;
+  border-radius: var(--r-xs);
+}
+
+/* --- The theme menu -------------------------------------------------------- */
+
+.theme-menu-wrap {
+  position: relative;
+}
+
+.theme-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--sp-2));
+  min-width: 168px;
+  display: grid;
+  gap: 2px;
+  padding: var(--sp-1);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--ink) 50%, transparent),
+    0 1px 0 var(--paper) inset;
+  z-index: var(--z-menu);
+  animation: menu-in 180ms var(--ease);
+}
+
+.theme-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  text-align: left;
+  font-size: var(--fs-sm);
+}
+
+.theme-menu button:hover {
+  background: var(--accent-soft);
+}
+
+.theme-menu button[aria-checked='true'] {
+  color: var(--accent);
+}
+
+.theme-check {
+  margin-left: auto;
+}
+
+/* Near the left edge of a 320 phone the menu's right anchor pushes it off
+   screen (it measured x=-9.2). Below 380 anchor it to the trigger's left. */
+@media (max-width: 380px) {
+  .theme-menu {
+    right: auto;
+    left: 0;
+  }
+}
+
+/* --- The preset picker ----------------------------------------------------- */
+
+.topbar-center {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.preset-picker {
+  position: relative;
+}
+
+.preset-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+}
+
+.preset-picker-trigger:hover {
+  background: var(--paper);
+  border-color: var(--line-control);
+}
+
+.preset-picker-trigger svg {
+  color: var(--muted);
+}
+
+.picker-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-menu);
+}
+
+.preset-menu {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--ink) 50%, transparent);
+}
+
+.preset-menu-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+}
+
+.preset-menu-item:hover {
+  background: var(--panel);
+}
+
+.preset-menu-item.is-active {
+  background: var(--accent-soft);
+}
+
+/* --- The empty chart -------------------------------------------------------
+   The app opens on an empty chart, so the first screen has to say what to do
+   rather than showing a blank grid with a stray generation numeral. */
+
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--paper);
+}
+
+.canvas-empty-inner {
+  max-width: 380px;
+  text-align: center;
+}
+
+.canvas-empty-inner h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+
+.canvas-empty-inner p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.canvas-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Headings wrap evenly, so a long title does not leave one word on its own
+   line. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+/* The scale tops out at 600: the browser default for strong is 700. */
+strong {
+  font-weight: 600;
+}
+
+/* Avoid a one-word last line in prose; browsers without it ignore the rule. */
+p {
+  text-wrap: pretty;
+}
+
+/* Long words in a label break rather than overflow their column. */
+.family-name,
+.preset-name,
+.mode-name {
+  overflow-wrap: break-word;
+}
+
+/* --- The neutral state ------------------------------------------------------
+   An empty chart carries no evidence about inheritance, so the models read
+   "not screened" rather than six green compatible badges. */
+
+.status-neutral {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  background: var(--panel-deep);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  white-space: nowrap;
+}
+
+.verdict-strip.is-empty {
+  padding: 8px 0;
+}
+
+/* ---------- The per-chart notebook --------------------------------------- */
+.notebook-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 3vw, 34px);
+  background: color-mix(in srgb, var(--ink) 44%, transparent);
+  backdrop-filter: blur(2px);
+}
+
+.notebook {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: min(980px, 100%);
+  height: min(86vh, 800px);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 26px 70px -24px color-mix(in srgb, var(--ink) 60%, transparent);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.notebook-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.notebook-head h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.notebook-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notebook-history {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.notebook-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: 4px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+}
+
+.notebook-close:hover {
+  color: var(--alert);
+  border-color: var(--alert-line);
+  background: var(--alert-soft);
+}
+
+.notebook-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.note-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 8px;
+  border-right: 1px solid var(--line);
+}
+
+.note-tool-group:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.note-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 27px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+}
+
+.note-tool:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--paper);
+  border-color: var(--line-control);
+}
+
+.note-tool:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.note-colour {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 27px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.note-colour:hover {
+  color: var(--accent);
+  background: var(--paper);
+  border-color: var(--line-control);
+}
+
+.note-colour input {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.note-zoom {
+  margin-left: auto;
+  gap: 4px;
+}
+
+.note-zoom-level {
+  min-width: 38px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notebook-scroll {
+  overflow: auto;
+  padding: 24px clamp(18px, 5vw, 58px);
+  background: var(--paper);
+}
+
+.notebook-editor {
+  min-height: 100%;
+  outline: none;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+  overflow-wrap: break-word;
+}
+
+.notebook-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.notebook-editor img {
+  max-width: 100%;
+  height: auto;
+}
+
+.notebook-editor h1 {
+  font-size: var(--fs-xl);
+  margin: 0.4em 0;
+}
+
+.notebook-editor h2 {
+  font-size: var(--fs-lg);
+  margin: 0.5em 0;
+}
+
+.notebook-editor blockquote {
+  margin: 0.6em 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.notebook-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notebook-count {
+  white-space: nowrap;
+}
+
+/* --- Quick add ------------------------------------------------------------ */
+.quick-add-modal {
+  width: min(560px, 100%);
+}
+
+.quick-add-modal code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line);
+}
+
+.quick-add-warnings,
+.quick-add-preview {
+  margin: 12px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  display: grid;
+  gap: 4px;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.quick-add-warnings {
+  color: var(--warn);
+}
+
+.quick-add-preview {
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* --- Gene-informed model suggestions ------------------------------------- */
+.gx-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.gx-suggest-label {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.gx-suggest-chip {
+  cursor: pointer;
+}
+
+.gx-suggest-chip.is-active {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+/* --- Next-observation advisor -------------------------------------------- */
+.advisor {
+  margin-top: 12px;
+}
+
+.advisor summary {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.advisor-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.advisor-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.advisor-person {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* --- Collapsible inspector panels ---------------------------------------- */
+details.panel > summary.panel-head {
+  cursor: pointer;
+  list-style: none;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+details.panel > summary.panel-head::-webkit-details-marker {
+  display: none;
+}
+
+details.panel > summary.panel-head::after {
+  content: '+';
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+details.panel[open] > summary.panel-head::after {
+  content: '\2212';
+}
+
+.panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+
+/* --- Command palette and shortcut sheet ---------------------------------- */
+.command-palette {
+  width: min(620px, 100%);
+  padding-bottom: 12px;
+}
+
+.command-input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  font-size: 14px;
+}
+
+.command-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: min(50vh, 420px);
+  overflow: auto;
+  display: grid;
+  gap: 2px;
+}
+
+.command-list .command-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--r-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.command-list .command-option.is-active {
+  background: var(--accent-soft);
+}
+
+.command-group {
+  margin: 12px 0 2px;
+  padding: 0 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.command-list > .command-group:first-child {
+  margin-top: 0;
+}
+
+.command-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.command-list kbd,
+.shortcuts-sheet kbd {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: var(--r-xs);
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+
+.command-foot {
+  margin: 8px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.shortcuts-sheet {
+  width: min(620px, 100%);
+  max-height: min(80vh, 640px);
+  overflow: auto;
+}
+
+.shortcuts-sheet .gx-table {
+  margin-top: 12px;
+}
+
+.shortcuts-sheet caption {
+  padding-bottom: 8px;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.shortcuts-sheet th {
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.shortcuts-sheet td {
+  padding: 4px 8px;
+  vertical-align: top;
+}
+
+/* --- Inspector rail switcher --------------------------------------------- */
+.rail-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-rail-head);
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px 8px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+
+.rail-tabs {
+  display: flex;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  overflow: hidden;
+}
+
+.rail-tabs button {
+  flex: 1;
+  min-height: 28px;
+  padding: 8px 2px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.rail-tabs button:last-child {
+  border-right: 0;
+}
+
+.rail-tabs button.is-active {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.rail-person {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.rail-person span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* A refused edit prints here, under the controls it came from. */
+.form-error {
+  margin: 0 0 8px;
+  color: var(--alert);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* On a phone the teaching-case menu is wider than the space beside its
+   trigger, so it docks to the bottom of the screen instead. */
+@media (max-width: 720px) {
+  .preset-menu {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+    /* The teaching-case list scrolls; the chart underneath stays visible on a
+       phone instead of being covered by 62% of the screen. */
+    max-height: min(70vh, 420px);
+    transform: none;
+  }
+}
+
+
+/* ---------- Evidence wizard ----------
+   The Inheritance workbench's one declaration path: source, mapping,
+   validation, apply. Same tokens, borders and mono labels as the rest of the
+   data workspaces; nothing here is a second design. */
+
+
+.ev-dialog {
+  width: min(720px, 100%);
+}
+
+.ev-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ev-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ev-step-index {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.ev-step[aria-current='step'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ev-step[aria-current='step'] .ev-step-index {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.ev-step.is-done .ev-step-index {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.ev-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 220px;
+}
+
+.ev-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.ev-chip-remove {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  /* A 13px glyph is not a tap target: keep the visible × small but the
+     button at the 24px minimum on a phone. */
+  min-width: 24px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.ev-chip-remove:hover {
+  color: var(--ink);
+}
+
+.ev-marker {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  /* A coordinate or a disambiguated VCF id is one long token; it must wrap
+     inside the dialog instead of widening it. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev-source-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 34vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+
+.ev-source-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.ev-source-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.ev-source-option .gx-muted {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev-source-option:hover {
+  background: var(--panel);
+}
+
+.ev-config {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+
+.ev-mapping-list,
+.ev-validation-list,
+.ev-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 36vh;
+  overflow: auto;
+}
+
+.ev-mapping,
+.ev-validation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.ev-mapping-head,
+.ev-validation-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ev-mapping-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ev-mapping-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ev-mapping-controls input,
+.ev-mapping-controls select {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ev-mapping p {
+  margin: 0;
+}
+
+.ev-no-usable {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warn-deep);
+  border-left: 2px solid var(--warn-line);
+  padding-left: 8px;
+}
+
+.ev-summary li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.ev-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ev-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ev-declared {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ev-declared-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ev-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ev-review-head h5 {
+  margin: 0;
+}
+
+.ev-review-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* The markers-on-this-page list: a coordinate id is one long token, so the
+   row wraps and the label button may break it instead of widening the page. */
+.ev-page-markers li {
+  flex-wrap: wrap;
+}
+
+.ev-page-markers .text-button {
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ev-page-markers .gx-muted {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev-marker-anchor:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Haplotype group: one merged, phase-based summary beside the per-marker list.
+   Same tokens as the rest of the evidence surface: accent for the merged card,
+   panel tones for the toggle, mono for the likelihood vectors. */
+.ev-haplotype-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-deep);
+}
+
+.ev-haplotype-toggle p {
+  margin: 0;
+}
+
+.ev-haplotype {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  /* Full border plus tint, matching the other evidence cards. */
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+}
+
+.ev-haplotype-people,
+.gx-haplotype-vectors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ev-haplotype-people li,
+.gx-haplotype-vectors li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ev-haplotype-vector,
+.gx-haplotype-vector {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}

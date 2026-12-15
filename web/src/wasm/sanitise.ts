@@ -1,0 +1,241 @@
+/**
+ * The pure transformations applied at the Wasm boundary.
+ *
+ * The Rust deserialiser is strict: one fractional generation or one rate
+ * outside [0, 1] rejects the whole payload, which would retire the fast path
+ * for the session over a single stale stored value. The reference engine
+ * clamps and drops bad fields instead, so the boundary does the same before
+ * the payload is serialised. Kept in its own module because both the main
+ * thread (`engine.ts`) and the worker (`solver.worker.ts`) cross the same
+ * boundary and must sanitise identically.
+ */
+import type { AnalysisReport, InheritanceMode, PedigreeInput } from '../types/genetics';
+import { MODES } from '../types/genetics';
+
+const SEXES: ReadonlySet<unknown> = new Set(['Male', 'Female', 'Unknown']);
+const KNOWN_MODES: ReadonlySet<unknown> = new Set(MODES.map((mode) => mode.id));
+
+/**
+ * Keep a likelihood table's usable entries at their own indices.
+ *
+ * The table is indexed by copies of the disease allele, so a value may never
+ * move to another index. Both engines keep only finite non-negative numbers and
+ * read a missing index as no observation; JSON has no holes, so an unusable
+ * index is sent as -1, which both engines reject as an observation, and
+ * trailing ones are trimmed. Without this a `null`/NaN entry stringified to
+ * `null`, the strict Rust deserialiser rejected the whole payload, and the
+ * Wasm path was retired for the session.
+ *
+ * A declared table whose every entry is unusable still crosses as one -1:
+ * dropping it would make the Rust side fall back to that person's dosage,
+ * while the reference engine treats the declared table as no observation.
+ */
+function sanitiseLikelihoods(values: unknown): number[] {
+  if (!Array.isArray(values)) return [];
+  const kept: number[] = [];
+  const length = Math.min(values.length, 3);
+  for (let index = 0; index < length; index += 1) {
+    const value: unknown = values[index];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) kept[index] = value;
+  }
+  const encoded = Array.from({ length }, (_, index) => kept[index] ?? -1);
+  let end = encoded.length;
+  while (end > 0 && encoded[end - 1] === -1) end -= 1;
+  return encoded.slice(0, Math.max(end, encoded.length > 0 ? 1 : 0));
+}
+
+/**
+ * Make the payload the strict Rust deserialiser accepts.
+ *
+ * Rates are clamped to [0, 1]; a generation that is not an integer becomes
+ * null (the field is optional); a dosage that is not 0, 1 or 2 is dropped, as
+ * is an error rate that is not a finite number. Likelihood tables keep their
+ * indices but only their usable values. Ids are coerced to text (the solver
+ * drops calls for people who are not in the pedigree itself), `persons` and
+ * `marker_evidence` are treated as lists, and `schema_version` is pinned to 1,
+ * the only version the Rust deserialiser knows.
+ *
+ * The strict Rust enums are guarded the same way: an unrecognised `sex`
+ * becomes 'Unknown' (the reference engine reads anything but Male/Female as
+ * unknown, and Rust's `Default` agrees), unknown `target_modes` members are
+ * dropped, and a non-absent `affected` is coerced by truthiness — exactly
+ * how the reference engine reads it (`null` stays "not recorded").
+ */
+export function sanitiseInput(input: PedigreeInput): PedigreeInput {
+  const rate = (value: unknown, fallback: number): number =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(1, Math.max(0, value))
+      : fallback;
+  // A string field the React side reads as text: a number or an object that a
+  // stale store wrote becomes its string form, and absent/null stays null.
+  const text = (value: unknown): string | null =>
+    typeof value === 'string' ? value : value === undefined || value === null ? null : String(value);
+  const id = (value: unknown): string => text(value) ?? '';
+  // An optional id keeps its absence: undefined is "not sent", null is "none".
+  const optionalId = (value: unknown): string | null | undefined =>
+    value === undefined ? undefined : text(value);
+  // The boundary modules index `persons` and `marker_evidence` directly. A
+  // non-array (a stale store or a hand-built payload) used to throw before
+  // the engine fallback could run; an empty list is the safe reading.
+  const persons = Array.isArray(input.persons) ? input.persons : [];
+  return {
+    ...input,
+    // Pinned: the Rust deserialiser only knows version 1, and a stored chart
+    // carrying another number would reject the whole payload.
+    schema_version: 1,
+    persons: persons.map((person) => ({
+      ...person,
+      id: id(person.id),
+      label: id(person.label),
+      // The Rust Sex enum rejects any other spelling ("male", "M") and with
+      // it the whole payload. Anything unrecognised reads as Unknown,
+      // mirroring the reference engine and Rust's Default.
+      sex: SEXES.has(person.sex) ? person.sex : 'Unknown',
+      // `affected: null` is "not recorded" and stays null; the reference
+      // engine treats null as no evidence and reads every other value by
+      // truthiness, so a non-boolean is coerced the same way. Rust's
+      // `Option<bool>` rejects anything else outright.
+      affected:
+        person.affected === null
+          ? null
+          : typeof person.affected === 'boolean'
+            ? person.affected
+            : Boolean(person.affected),
+      obligate_carrier:
+        typeof person.obligate_carrier === 'boolean'
+          ? person.obligate_carrier
+          : Boolean(person.obligate_carrier),
+      deceased:
+        typeof person.deceased === 'boolean' ? person.deceased : Boolean(person.deceased),
+      mother_id: text(person.mother_id),
+      father_id: text(person.father_id),
+      generation:
+        typeof person.generation === 'number' && Number.isInteger(person.generation)
+          ? person.generation
+          : null,
+      // The Rust enum only knows the two zygosities: anything else is no twin
+      // link, and a half-link is cleared rather than rejecting the payload.
+      twin_id: text(person.twin_id) || null,
+      twin_zygosity:
+        person.twin_zygosity === 'MZ' || person.twin_zygosity === 'DZ'
+          ? person.twin_zygosity
+          : null,
+    })),
+    // Unknown mode members reject the payload in Rust. Drop them; when none
+    // survive the list is empty, which both engines read as all six modes.
+    target_modes: Array.isArray(input.target_modes)
+      ? (input.target_modes.filter((mode) => KNOWN_MODES.has(mode)) as InheritanceMode[])
+      : input.target_modes === null
+        ? null
+        : undefined,
+    target_individual_id: optionalId(input.target_individual_id),
+    target_partner_id: optionalId(input.target_partner_id),
+    config: {
+      penetrance: rate(input.config?.penetrance, 1),
+      phenocopy_rate: rate(input.config?.phenocopy_rate, 0),
+      de_novo_rate: rate(input.config?.de_novo_rate, 0),
+      allele_freq_q: rate(input.config?.allele_freq_q, 0.01),
+      // Off stays null (the Rust field is Option); a number is clamped.
+      founder_inbreeding:
+        typeof input.config?.founder_inbreeding === 'number' &&
+        Number.isFinite(input.config.founder_inbreeding)
+          ? rate(input.config.founder_inbreeding, 0)
+          : null,
+    },
+    // A non-array marker_evidence used to make `.map` throw before the engine
+    // fallback could run; absent or null keeps its meaning, anything else is
+    // dropped as the strict deserialiser would refuse it.
+    marker_evidence: Array.isArray(input.marker_evidence)
+      ? input.marker_evidence.map((record) => ({
+          ...record,
+          marker_id: text(record.marker_id),
+          error_rate:
+            record.error_rate === null ||
+            record.error_rate === undefined ||
+            (typeof record.error_rate === 'number' && Number.isFinite(record.error_rate))
+              ? record.error_rate ?? null
+              : null,
+          observed_dosages: Object.fromEntries(
+            Object.entries(record.observed_dosages ?? {}).filter(
+              ([, dosage]) => Number.isInteger(dosage) && dosage >= 0 && dosage <= 2,
+            ),
+          ),
+          error_rates: record.error_rates
+            ? Object.fromEntries(
+                Object.entries(record.error_rates).filter(
+                  ([, value]) => typeof value === 'number' && Number.isFinite(value),
+                ),
+              )
+            : record.error_rates,
+          likelihoods: record.likelihoods
+            ? Object.fromEntries(
+                Object.entries(record.likelihoods)
+                  .map(([key, values]) => [key, sanitiseLikelihoods(values)] as const)
+                  .filter(([, values]) => values.length > 0),
+              )
+            : record.likelihoods,
+        }))
+      : input.marker_evidence === null
+        ? null
+        : undefined,
+  };
+}
+
+/**
+ * Check and normalise a report crossing the boundary.
+ *
+ * JSON cannot carry `-Infinity`: an impossible model's log-likelihood arrives
+ * as `null`. Turn it back before the UI does arithmetic on it. Any other
+ * non-finite value means the report is not trustworthy, so reject it and let
+ * the reference engine answer instead. A worker reply is structured-cloned,
+ * not parsed, so it really can carry NaN or +Infinity here.
+ *
+ * Returns the same report, normalised, or null when it must not be used.
+ */
+export function normaliseReport(report: AnalysisReport): AnalysisReport | null {
+  /** A number the UI can print and compare: NaN and Infinity are not. */
+  const finite = (value: unknown): boolean =>
+    typeof value === 'number' && Number.isFinite(value);
+  const posteriorsFinite = (posteriors: { prob: number }[] | undefined): boolean =>
+    Array.isArray(posteriors) && posteriors.every((entry) => finite(entry?.prob));
+
+  for (const mode of report.modes) {
+    if (mode.logLikelihood === null) {
+      mode.logLikelihood = Number.NEGATIVE_INFINITY;
+    } else if (
+      typeof mode.logLikelihood !== 'number' ||
+      Number.isNaN(mode.logLikelihood) ||
+      mode.logLikelihood === Number.POSITIVE_INFINITY
+    ) {
+      // The TypeScript worker emits -Infinity directly for a ruled-out model;
+      // that is a legitimate value. NaN and +Infinity are not.
+      return null;
+    }
+    // A carrier risk or genotype probability becomes prose ("37%") and is
+    // summed into the posterior total. A NaN would print as "NaN%" and make
+    // every comparison against it false, so the report is refused here and the
+    // reference engine answers instead.
+    for (const individual of mode.individuals ?? []) {
+      if (!finite(individual.carrierRisk) || !posteriorsFinite(individual.posteriors)) {
+        return null;
+      }
+    }
+    if (mode.target) {
+      if (!finite(mode.target.carrierRisk) || !posteriorsFinite(mode.target.posteriors)) {
+        return null;
+      }
+    }
+    if (mode.couple?.childRisk) {
+      const risk = mode.couple.childRisk;
+      if (
+        !finite(risk.son) ||
+        !finite(risk.daughter) ||
+        !finite(risk.carrierSon) ||
+        !finite(risk.carrierDaughter)
+      ) {
+        return null;
+      }
+    }
+  }
+  return report;
+}

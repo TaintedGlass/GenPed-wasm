@@ -1,0 +1,593 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Person, SolverConfig } from '../types/genetics';
+import { downloadText, exportPed, parsePedigreeFile, pedText, pedigreeExportBlockers, slug, toPedigreeFile } from './export';
+import { MAX_STORED_PERSONS } from './families';
+
+const config: SolverConfig = {
+  penetrance: 0.9,
+  phenocopy_rate: 0.01,
+  de_novo_rate: 0.002,
+  allele_freq_q: 0.004,
+  founder_inbreeding: 0.25,
+};
+
+const persons: Person[] = [
+  {
+    id: 'a',
+    label: 'I-1',
+    sex: 'Male',
+    affected: true,
+    obligate_carrier: false,
+    deceased: true,
+    mother_id: null,
+    father_id: null,
+    generation: 0,
+    twin_id: null,
+    twin_zygosity: null,
+  },
+  {
+    id: 'b',
+    label: 'II-1',
+    sex: 'Female',
+    affected: false,
+    obligate_carrier: true,
+    deceased: false,
+    mother_id: null,
+    father_id: 'a',
+    generation: 1,
+    twin_id: null,
+    twin_zygosity: null,
+  },
+];
+
+describe('pedigree file round-trip', () => {
+  it('survives export and import without data loss', () => {
+    const file = toPedigreeFile(persons, config, ['b|a']);
+    const parsed = parsePedigreeFile(JSON.stringify(file));
+    expect(parsed.persons).toEqual(persons);
+    expect(parsed.config).toEqual(config);
+    expect(parsed.schema_version).toBe(1);
+    expect(parsed.couples).toEqual([['a', 'b']]);
+  });
+
+  it('reads an old file without founder inbreeding as off, and clamps a number', () => {
+    const old = parsePedigreeFile(
+      JSON.stringify({
+        schema_version: 1,
+        persons,
+        config: { penetrance: 1, phenocopy_rate: 0, de_novo_rate: 0, allele_freq_q: 0.01 },
+      }),
+    );
+    expect(old.config.founder_inbreeding).toBeNull();
+    const clamped = parsePedigreeFile(
+      JSON.stringify({ schema_version: 1, persons, config: { ...config, founder_inbreeding: 4 } }),
+    );
+    expect(clamped.config.founder_inbreeding).toBe(1);
+  });
+
+  it('drops dangling partner links on export', () => {
+    const file = toPedigreeFile(persons, config, ['a|ghost', 'a|a', 'a|b|c']);
+    expect(file.couples).toEqual([]);
+  });
+
+  it('derives a couple from a shared child, as the PED reader does', () => {
+    // The same pedigree must yield the same `state.couples` (and so the same
+    // imported-chart fingerprint) whether it arrived as JSON or PED.
+    const child = { ...persons[1], id: 'c', label: 'c', mother_id: 'b', father_id: 'a' };
+    const other = { ...persons[1], id: 'd', label: 'd', mother_id: null, father_id: null };
+    const parsed = parsePedigreeFile(
+      JSON.stringify({
+        schema_version: 1,
+        persons: [...persons, child, other],
+        config,
+        // The explicit link comes first; the shared-child pair follows.
+        couples: [['a', 'd']],
+      }),
+    );
+    expect(parsed.couples).toEqual([
+      ['a', 'd'],
+      ['a', 'b'],
+    ]);
+  });
+
+  it('rejects an empty chart the way the PED reader refuses an empty table', () => {
+    expect(() =>
+      parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: [], config })),
+    ).toThrow('The file holds no people.');
+  });
+
+  it('refuses a malformed parent id instead of coercing it to no parent', () => {
+    // `''` and `0` used to become null: a child silently lost a parent.
+    for (const [field, value] of [
+      ['mother_id', ''],
+      ['father_id', 0],
+      ['mother_id', 42],
+    ] as const) {
+      expect(() =>
+        parsePedigreeFile(
+          JSON.stringify({
+            schema_version: 1,
+            persons: [{ ...persons[1], [field]: value }],
+            config,
+          }),
+        ),
+      ).toThrow(new RegExp(`invalid ${field}`));
+    }
+    // An absent parent field is an old file and stays "no parent".
+    const bare = { ...persons[1] } as Record<string, unknown>;
+    delete bare.mother_id;
+    delete bare.father_id;
+    const parsed = parsePedigreeFile(
+      JSON.stringify({ schema_version: 1, persons: [bare], config }),
+    );
+    expect(parsed.persons[0]).toMatchObject({ mother_id: null, father_id: null });
+  });
+
+  it('refuses a non-boolean carrier or deceased flag rather than reading truthiness', () => {
+    // Boolean('false') is true, which inverts what the file says.
+    for (const field of ['obligate_carrier', 'deceased']) {
+      for (const value of ['false', 0, null]) {
+        expect(() =>
+          parsePedigreeFile(
+            JSON.stringify({
+              schema_version: 1,
+              persons: [{ ...persons[0], [field]: value }],
+              config,
+            }),
+          ),
+        ).toThrow(new RegExp(`invalid ${field}`));
+      }
+    }
+  });
+
+  it('refuses a non-array couples field instead of reading it as no couples', () => {
+    expect(() =>
+      parsePedigreeFile(JSON.stringify({ schema_version: 1, persons, config, couples: 'a|b' })),
+    ).toThrow(/must be an array/);
+  });
+
+  it('rejects person ids that cannot form an unambiguous partner key', () => {
+    const bar = { ...persons[0], id: 'x|y' };
+    expect(() =>
+      parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: [bar], config })),
+    ).toThrow(/contains “\|”/);
+    const spaced = { ...persons[0], id: 'two words' };
+    expect(() =>
+      parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: [spaced], config })),
+    ).toThrow(/whitespace/);
+  });
+
+  it('round-trips twin links through JSON, and PED cannot carry them', () => {
+    const twins: Person[] = [
+      { ...persons[0], id: 't1', mother_id: null, father_id: null, twin_id: 't2', twin_zygosity: 'MZ' },
+      { ...persons[1], id: 't2', mother_id: null, father_id: null, twin_id: 't1', twin_zygosity: 'MZ' },
+    ];
+    const parsed = parsePedigreeFile(JSON.stringify(toPedigreeFile(twins, config)));
+    expect(parsed.persons.map((p) => [p.id, p.twin_id, p.twin_zygosity])).toEqual([
+      ['t1', 't2', 'MZ'],
+      ['t2', 't1', 'MZ'],
+    ]);
+    // The six PED columns have no twin field: the relationship is lost there.
+    const rows = pedText(twins, 'FAM').trim().split('\n');
+    expect(rows[0].split('\t')).toHaveLength(6);
+    expect(rows.join('\n')).not.toContain('MZ');
+  });
+
+  it('rejects parent cycles', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [
+            { ...persons[0], id: 'a', father_id: 'b' },
+            { ...persons[0], id: 'b', father_id: 'a' },
+          ],
+          config,
+        }),
+      ),
+    ).toThrow(/cycle/);
+  });
+
+  it('accepts the deepest chain under the cap instead of overflowing the stack (FINAL-FIX-IMPORT 2)', () => {
+    // A 5,000-person file is past the person cap now and refused on size
+    // before the walk, so the stack-safety check uses the largest chain
+    // that still parses: at the cap, youngest person first, so the cycle
+    // check descends the whole chain.
+    const count = MAX_STORED_PERSONS;
+    const chain: Person[] = Array.from({ length: count }, (_, depth) => {
+      const i = count - 1 - depth;
+      return {
+        ...persons[0],
+        id: `c${i}`,
+        label: `c${i}`,
+        sex: 'Unknown' as const,
+        mother_id: null,
+        father_id: i > 0 ? `c${i - 1}` : null,
+        generation: null,
+      };
+    });
+    const parsed = parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: chain, config }));
+    expect(parsed.persons).toHaveLength(count);
+    expect(parsed.persons[0].father_id).toBe(`c${count - 2}`);
+    expect(parsed.persons[count - 1].father_id).toBeNull();
+  });
+
+  it('reports the deepest chain under the cap closed into a cycle instead of crashing (FINAL-FIX-IMPORT 2)', () => {
+    const count = MAX_STORED_PERSONS;
+    const chain: Person[] = Array.from({ length: count }, (_, depth) => {
+      const i = count - 1 - depth;
+      return {
+        ...persons[0],
+        id: `c${i}`,
+        label: `c${i}`,
+        sex: 'Unknown' as const,
+        mother_id: null,
+        father_id: i > 0 ? `c${i - 1}` : `c${count - 1}`,
+        generation: null,
+      };
+    });
+    const file = JSON.stringify({ schema_version: 1, persons: chain, config });
+    expect(() => parsePedigreeFile(file)).toThrow(/Parent links form a cycle: c\d+ → c\d+/);
+    expect(() => parsePedigreeFile(file)).not.toThrow(/call stack|RangeError/);
+  });
+
+  it('rejects partner links to missing people', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons,
+          config,
+          couples: [['a', 'ghost']],
+        }),
+      ),
+    ).toThrow(/missing person/);
+  });
+
+  it('rejects an unsupported schema version', () => {
+    expect(() =>
+      parsePedigreeFile(JSON.stringify({ schema_version: 2, persons: [], config })),
+    ).toThrow(/schema_version/);
+  });
+
+  it('rejects duplicate ids', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [persons[0], { ...persons[0] }],
+          config,
+        }),
+      ),
+    ).toThrow(/Duplicate id/);
+  });
+
+  it('rejects dangling parent references', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...persons[0], father_id: 'ghost' }],
+          config,
+        }),
+      ),
+    ).toThrow(/missing parent/);
+  });
+
+  it('rejects a child with two same-sex parents', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [
+            { ...persons[0], id: 'a', sex: 'Male', mother_id: null, father_id: null },
+            { ...persons[0], id: 'b', sex: 'Male', mother_id: null, father_id: null },
+            { ...persons[0], id: 'c', sex: 'Male', mother_id: 'a', father_id: 'b' },
+          ],
+          config,
+        }),
+      ),
+    ).toThrow(/cannot reproduce/);
+  });
+
+  it('rejects a same-sex partner link', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [
+            { ...persons[0], id: 'a', sex: 'Male' },
+            { ...persons[0], id: 'b', sex: 'Male' },
+          ],
+          config,
+          couples: [['a', 'b']],
+        }),
+      ),
+    ).toThrow(/cannot reproduce/);
+  });
+
+  it('accepts a child with one male and one female parent', () => {
+    const parsed = parsePedigreeFile(
+      JSON.stringify({
+        schema_version: 1,
+        persons: [
+          { ...persons[0], id: 'a', sex: 'Male', mother_id: null, father_id: null },
+          { ...persons[0], id: 'b', sex: 'Female', mother_id: null, father_id: null },
+          { ...persons[0], id: 'c', sex: 'Male', mother_id: 'b', father_id: 'a' },
+        ],
+        config,
+      }),
+    );
+    expect(parsed.persons).toHaveLength(3);
+  });
+
+  it('rejects invalid sex values', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...persons[0], sex: 'other' }],
+          config,
+        }),
+      ),
+    ).toThrow(/invalid sex/);
+  });
+
+  it('rejects the id "0", which PED reads as no person', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({ schema_version: 1, persons: [{ ...persons[0], id: '0' }], config }),
+      ),
+    ).toThrow(/"0"/);
+  });
+
+  it('refuses an out-of-range or non-integer generation instead of passing it through', () => {
+    // generation is an array index downstream: 1e9 freezes layout, and a
+    // fraction reads differently in the solver and the chart.
+    for (const generation of [1_000_000_000, -1, 1.5, '2']) {
+      expect(() =>
+        parsePedigreeFile(
+          JSON.stringify({
+            schema_version: 1,
+            persons: [{ ...persons[0], generation }],
+            config,
+          }),
+        ),
+      ).toThrow(/generation/);
+    }
+    // Past one row per person is already too far: no chart has that many rows.
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...persons[0], generation: persons.length + 1 }],
+          config,
+        }),
+      ),
+    ).toThrow(/generation/);
+    // Absent and null stay readable, and so does every in-range value.
+    for (const generation of [null, 0, 1]) {
+      const parsed = parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...persons[0], generation }],
+          config,
+        }),
+      );
+      expect(parsed.persons[0].generation).toBe(generation);
+    }
+  });
+
+  it('refuses non-finite or out-of-range config numbers rather than silently clamping user data', () => {
+    // JSON cannot carry Infinity literally, but 1e999 parses to it.
+    const nonsense =
+      '{"schema_version":1,"persons":[{"id":"a","label":"I-1","sex":"Male","affected":true,' +
+      '"obligate_carrier":false,"deceased":false,"mother_id":null,"father_id":null}],' +
+      '"config":{"penetrance":1e999,"phenocopy_rate":0,"de_novo_rate":0,"allele_freq_q":0.01}}';
+    expect(() => parsePedigreeFile(nonsense)).toThrow(/penetrance/);
+
+    for (const [field, value] of [
+      ['penetrance', 2],
+      ['phenocopy_rate', -0.5],
+      ['de_novo_rate', 'fast'],
+      ['allele_freq_q', null],
+    ] as const) {
+      expect(() =>
+        parsePedigreeFile(
+          JSON.stringify({
+            schema_version: 1,
+            persons,
+            config: { ...config, [field]: value },
+          }),
+        ),
+      ).toThrow(new RegExp(field));
+    }
+  });
+
+  it('refuses an over-cap file with the cap sentence before any cycle walk (FINAL-FIX-IMPORT 2)', () => {
+    // One past the cap, and also a parent cycle: the count check runs right
+    // after `persons` is built, so the refusal names the size, not the
+    // loop — a hostile pick is refused without the cycle walk.
+    const count = MAX_STORED_PERSONS + 1;
+    const crowd: Person[] = Array.from({ length: count }, (_, i) => ({
+      ...persons[0],
+      id: `p${i}`,
+      label: `p${i}`,
+      generation: null,
+      father_id: i === 0 ? `p${count - 1}` : `p${i - 1}`,
+    }));
+    const file = JSON.stringify({ schema_version: 1, persons: crowd, config });
+    expect(() => parsePedigreeFile(file)).toThrow(/holds 1,001 people/);
+    expect(() => parsePedigreeFile(file)).toThrow(/more than the 1,000/);
+    expect(() => parsePedigreeFile(file)).not.toThrow(/cycle/);
+  });
+
+  it('accepts a file exactly at the cap', () => {
+    const count = MAX_STORED_PERSONS;
+    const crowd: Person[] = Array.from({ length: count }, (_, i) => ({
+      ...persons[0],
+      id: `p${i}`,
+      label: `p${i}`,
+      generation: null,
+      father_id: null,
+      mother_id: null,
+    }));
+    const parsed = parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: crowd, config }));
+    expect(parsed.persons).toHaveLength(count);
+  });
+
+  it('refuses wire-only solver fields instead of silently discarding them', () => {
+    // marker_evidence / target_*_id belong to the solver payload, not the
+    // file format: accepting them here would drop declared evidence quietly.
+    for (const field of ['marker_evidence', 'target_individual_id', 'target_partner_id', 'target_modes']) {
+      expect(() =>
+        parsePedigreeFile(
+          JSON.stringify({
+            schema_version: 1,
+            persons,
+            config,
+            [field]: field === 'marker_evidence' ? [{ observed_dosages: { a: 1 } }] : null,
+          }),
+        ),
+      ).toThrow(new RegExp(field));
+    }
+  });
+});
+
+describe('the PED table', () => {
+  it('writes six columns and keeps "not recorded" distinct from unaffected', () => {
+    const unknown: Person = {
+      id: 'c',
+      label: 'III-1',
+      sex: 'Unknown',
+      affected: null,
+      obligate_carrier: false,
+      deceased: false,
+      mother_id: 'b',
+      father_id: 'missing',
+    };
+    const rows = pedText([...persons, unknown], 'FAM').trim().split('\n');
+    expect(rows).toEqual([
+      // family, person, father, mother, sex (1 male / 2 female / 0 unknown),
+      // phenotype (2 affected / 1 unaffected / 0 not recorded)
+      'FAM\ta\t0\t0\t1\t2',
+      'FAM\tb\ta\t0\t2\t1',
+      // A dangling parent is written as no parent, not as an id nobody has.
+      'FAM\tc\t0\tb\t0\t0',
+    ]);
+  });
+
+  it('flattens tabs and newlines inside an id so they cannot become columns', () => {
+    const odd: Person = {
+      id: 'x\ty\nz',
+      label: 'odd',
+      sex: 'Male',
+      affected: true,
+      obligate_carrier: false,
+      deceased: false,
+      mother_id: null,
+      father_id: null,
+    };
+    expect(pedText([odd], 'FAM')).toBe('FAM\tx_y_z\t0\t0\t1\t2\n');
+  });
+
+  it('replaces every whitespace character in a field, not just tabs and newlines', () => {
+    // A space used to shift the row, so the id reimported as a missing parent.
+    // The blocker below refuses such an id; this replacement is defence in
+    // depth and never presented as the fix.
+    const spaced: Person = { ...persons[0], id: 'two words', father_id: null, mother_id: null };
+    expect(pedText([spaced], 'FAM')).toBe('FAM\ttwo_words\t0\t0\t1\t2\n');
+  });
+});
+
+describe('export refusals', () => {
+  it('names every id that would not import again', () => {
+    const blockers = pedigreeExportBlockers([
+      { ...persons[0], id: 'x|y' },
+      { ...persons[0], id: 'two words' },
+      persons[0],
+      { ...persons[0], id: '0' },
+    ]);
+    expect(blockers).toHaveLength(3);
+    expect(blockers[0]).toMatch(/“x\|y” contains “\|”/);
+    expect(blockers[1]).toMatch(/“two words” contains whitespace/);
+    expect(blockers[2]).toMatch(/“0”/);
+  });
+
+  it('refuses to write a JSON file whose ids its own importer rejects', () => {
+    expect(() => toPedigreeFile([{ ...persons[0], id: '0' }], config)).toThrow(/“0”/);
+    expect(() => toPedigreeFile([{ ...persons[0], id: 'a|b' }], config)).toThrow(/contains “\|”/);
+  });
+});
+
+describe('downloading', () => {
+  function stubDownload() {
+    const anchor = {
+      href: '',
+      download: '',
+      clicked: false,
+      removed: false,
+      click() {
+        this.clicked = true;
+      },
+      remove() {
+        this.removed = true;
+      },
+    };
+    vi.stubGlobal('document', {
+      createElement: () => anchor,
+      body: { appendChild: () => {} },
+    });
+    const created: Blob[] = [];
+    const revoked: string[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      created.push(blob as Blob);
+      return 'blob:test';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revoked.push(String(url));
+    });
+    return { anchor, created, revoked };
+  }
+
+  it('slugs a name that survives a file system', () => {
+    expect(slug('My Chart!')).toBe('my-chart');
+    expect(slug('  spaced  out ')).toBe('spaced-out');
+    expect(slug('!!!')).toBe('pedigree');
+  });
+
+  it('clicks a temporary anchor and revokes the URL afterwards', () => {
+    vi.useFakeTimers();
+    try {
+      const { anchor, created, revoked } = stubDownload();
+      downloadText('chart.txt', 'hello', 'text/plain');
+      expect(anchor.clicked).toBe(true);
+      expect(anchor.removed).toBe(true);
+      expect(anchor.download).toBe('chart.txt');
+      expect(anchor.href).toBe('blob:test');
+      expect(created[0]).toBeInstanceOf(Blob);
+      expect(created[0].type).toBe('text/plain');
+      expect(revoked).toEqual([]);
+      // The URL must outlive the click: it is revoked on a later turn.
+      vi.advanceTimersByTime(2000);
+      expect(revoked).toEqual(['blob:test']);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('writes a PED download with the family id in the name', () => {
+    vi.useFakeTimers();
+    try {
+      const { anchor } = stubDownload();
+      exportPed(persons, 'FAM');
+      expect(anchor.download).toBe('fam-pedigree.ped');
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+});

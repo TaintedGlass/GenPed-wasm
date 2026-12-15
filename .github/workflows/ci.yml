@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web:
+    name: Web (typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@v4
+        with:
+          # Node is still required: the scripts/*.mjs checks run as
+          # `node scripts/...` and use the global WebSocket, which Node 20
+          # only exposes behind a flag. vitest 5 requires ^22.12 || ^24 || >=26.
+          node-version: 22.12
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: bun run test
+
+      # The thresholds in vite.config.ts are only a promise until this runs:
+      # the plain test command does not collect coverage.
+      - name: Test with coverage
+        run: bun run test:coverage
+
+      # The fixture suites rewrite solver-core/tests/fixtures.json and
+      # percent-grid.json from the TypeScript engine's current output. A diff
+      # means the committed files no longer describe the solver, so the Rust
+      # cross-checks downstream would be validating against stale numbers.
+      # Regenerate and commit them with the change that moved them.
+      - name: Fixtures are committed
+        working-directory: ${{ github.workspace }}
+        run: git diff --exit-code -- solver-core/tests/fixtures.json solver-core/tests/percent-grid.json
+
+      # After the tests: the fixture suite rewrites solver-core/tests/fixtures.json,
+      # so this validates the payload the engines just produced as well as the
+      # committed one. No dependency: the validator lives in the script.
+      - name: Check the JSON schema
+        run: node scripts/check-schema.mjs
+
+      - name: Build
+        run: bun run build
+
+      - name: Upload the production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: genped-web-dist
+          path: web/dist
+          retention-days: 7
+
+  solver-core:
+    name: Rust solver core (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: solver-core
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          # The wasm build below needs the target even though the tests do not.
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solver-core
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
+
+      - name: Build the Wasm module
+        run: cargo build --release --target wasm32-unknown-unknown
+
+  wasm-bundle:
+    name: Wasm bundle (build, browser check)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@v4
+        with:
+          # Node is still required for the scripts/*.mjs browser checks
+          # (global WebSocket, Node ≥22); see the web job.
+          node-version: 22.12
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen
+        # Must match the wasm-bindgen crate in solver-core/Cargo.lock: the CLI
+        # refuses a module built by a different bindgen schema.
+        run: cargo install wasm-bindgen-cli --version 0.2.130
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build the Wasm solver into the web bundle
+        run: bun run build:wasm
+
+      # The generated glue and .wasm are committed so the app and the tests run
+      # without a Rust toolchain. A diff means the committed bundle is not the
+      # one this solver build produces: commit the regenerated files.
+      - name: The generated Wasm bundle is committed
+        working-directory: ${{ github.workspace }}
+        run: git diff --exit-code -- web/src/wasm/generated
+
+      - name: Build the web app
+        run: bun run build
+
+      - name: Start the preview server
+        run: |
+          bunx vite preview --port 4173 --strictPort &
+          for i in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:4173/; then break; fi
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:4173/
+
+      - name: Check the built app in Chrome
+        run: bun run check:app -- http://127.0.0.1:4173/
+
+      - name: Check the interactions in Chrome
+        run: bun run check:interactions -- http://127.0.0.1:4173/
+
+      - name: Check the tabs and the saved-chart rail in Chrome
+        run: bun run check:tabs -- http://127.0.0.1:4173/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genped-wasm-solver
+          path: web/src/wasm/generated
+          retention-days: 7

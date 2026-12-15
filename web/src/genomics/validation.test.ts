@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { emptyStatusCounts, type CallStatus, type Marker } from '../types/genomics';
+import { applyMapping, type ColumnMapping } from './mapping';
+import type { ParsedImport } from './import';
+import { validateParsed } from './validation';
+
+function mappingOf(partial: Partial<ColumnMapping>): ColumnMapping {
+  return {
+    chromosome: null,
+    position: null,
+    rsid: null,
+    markerId: null,
+    gene: null,
+    ref: null,
+    alt: null,
+    assembly: null,
+    sample: null,
+    genotype: null,
+    status: null,
+    quality: null,
+    samples: {},
+    ...partial,
+  };
+}
+
+function markerOf(id: string): Marker {
+  return {
+    id,
+    rsid: id,
+    chromosome: '1',
+    position: 100,
+    ref: 'A',
+    alt: 'G',
+    gene: null,
+    assembly: null,
+  };
+}
+
+function parsedOf(partial: Partial<ParsedImport>): ParsedImport {
+  return {
+    markers: [],
+    calls: [],
+    samples: [],
+    warnings: [],
+    format: 'long',
+    assembly: null,
+    stats: { markers: 0, calls: 0, byStatus: emptyStatusCounts() },
+    ...partial,
+  };
+}
+
+function callOf(partial: Partial<ParsedImport['calls'][number]> = {}): ParsedImport['calls'][number] {
+  return {
+    markerId: 'rs1',
+    sample: 'p1',
+    genotype: 'AG',
+    status: 'Called',
+    phased: false,
+    quality: null,
+    chromosome: '1',
+    position: 100,
+    gene: null,
+    ...partial,
+  };
+}
+
+describe('validateParsed', () => {
+  it('partitions records into valid, missing and invalid', () => {
+    const report = validateParsed(
+      parsedOf({
+        calls: [
+          callOf(),
+          callOf({ markerId: 'rs2', genotype: null, status: 'Missing' }),
+          callOf({ markerId: 'rs3', genotype: '0/1' }),
+          callOf({ markerId: 'rs4', genotype: null, status: 'Called' }),
+        ],
+      }),
+      mappingOf({}),
+    );
+    expect(report.records).toBe(4);
+    expect(report.valid).toBe(1);
+    expect(report.missingValues).toBe(1);
+    expect(report.invalidGenotypes).toBe(2);
+  });
+
+  it('lists duplicate marker ids instead of hiding them', () => {
+    const report = validateParsed(
+      parsedOf({ markers: [markerOf('rs1'), markerOf('rs2'), markerOf('rs1')] }),
+      mappingOf({}),
+    );
+    expect(report.duplicateMarkers).toEqual(['rs1']);
+    expect(report.warnings.join(' ')).toMatch(/rs1/);
+  });
+
+  it('names source columns that no mapping field claimed', () => {
+    const outcome = applyMapping(
+      'marker,chromosome,position,individual,genotype,note\nrs1,1,100,p1,AG,hello\n',
+      mappingOf({ sample: 'individual', genotype: 'genotype' }),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const report = validateParsed(
+      outcome.result,
+      mappingOf({ markerId: 'marker', chromosome: 'chromosome', position: 'position', sample: 'individual', genotype: 'genotype' }),
+    );
+    expect(report.unrecognisedColumns).toEqual(['note']);
+  });
+
+  it('does not call a mapped sample column unrecognised', () => {
+    const outcome = applyMapping(
+      'rsid,chromosome,position,S1\nrs1,1,100,AG\n',
+      mappingOf({ samples: { S1: 'p1' } }),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const report = validateParsed(
+      outcome.result,
+      mappingOf({ rsid: 'rsid', chromosome: 'chromosome', position: 'position', samples: { S1: 'p1' } }),
+    );
+    expect(report.unrecognisedColumns).toEqual([]);
+  });
+
+  it('carries the parser warnings into the report', () => {
+    const report = validateParsed(
+      parsedOf({ warnings: ['The file does not state a reference assembly.'] }),
+      mappingOf({}),
+    );
+    expect(report.warnings).toContain('The file does not state a reference assembly.');
+  });
+
+  it('accepts indel genotypes with a separator and rejects junk', () => {
+    const report = validateParsed(
+      parsedOf({
+        calls: [
+          callOf({ genotype: 'A/AT' }),
+          callOf({ markerId: 'rs2', genotype: 'ATAT/ATAT' }),
+          callOf({ markerId: 'rs3', genotype: 'failed' }),
+        ],
+      }),
+      mappingOf({}),
+    );
+    expect(report.valid).toBe(2);
+    expect(report.invalidGenotypes).toBe(1);
+  });
+
+  it('always partitions records into valid, missing and invalid', () => {
+    const statuses: CallStatus[] = ['Called', 'LowQuality', 'NoCall', 'NotTested', 'Missing'];
+    const calls = statuses.flatMap((status, index) => [
+      callOf({ markerId: `called-${index}`, status, genotype: 'AG' }),
+      callOf({ markerId: `null-${index}`, status, genotype: null }),
+      callOf({ markerId: `junk-${index}`, status, genotype: 'failed' }),
+    ]);
+    const report = validateParsed(parsedOf({ calls }), mappingOf({}));
+    expect(report.records).toBe(calls.length);
+    expect(report.valid + report.missingValues + report.invalidGenotypes).toBe(report.records);
+  });
+});

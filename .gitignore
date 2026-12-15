@@ -1,0 +1,28 @@
+# Dependencies and builds
+node_modules/
+dist/
+target/
+*.wasm
+*.wasm.map
+
+# The generated Wasm solver is a build input of the web bundle, so it is kept.
+!web/src/wasm/generated/*.wasm
+
+# Local tooling
+.DS_Store
+.vscode/
+.idea/
+*.log
+__pycache__/
+
+# Test and coverage output
+coverage/
+shots/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Test reporter output
+.vitest/

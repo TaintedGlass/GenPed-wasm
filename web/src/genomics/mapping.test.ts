@@ -1,0 +1,340 @@
+import { describe, expect, it } from 'vitest';
+import { applyMapping, suggestMapping, type ColumnMapping } from './mapping';
+
+const WIDE_CSV = `rsid,chromosome,position,gene,ref,alt,assembly,II-1,II-2
+rs1,17,43044295,BRCA1,A,G,GRCh38,AG,AA
+rs2,13,32340300,BRCA2,C,T,GRCh38,CC,.
+`;
+
+const LONG_TSV = `marker\tchromosome\tposition\tindividual\tgenotype\tquality
+rs10\t1\t1000\tIII-1\t0/1\t40
+rs10\t1\t1000\tII-1\t1/1\t40
+`;
+
+const VCF = `##fileformat=VCFv4.2
+##reference=GRCh37
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2
+1\t100\trs100\tA\tG\t50\tPASS\t.\tGT:GQ\t0/1:50\t0|0:50
+`;
+
+const PLINK = `FID IID PAT MAT SEX PHENOTYPE rs1_A rs1_G
+F1 S1 0 0 1 -9 1 1
+F2 S2 0 0 2 -9 2 0
+F3 S3 0 0 1 -9 0 2
+`;
+
+function mappingOf(partial: Partial<ColumnMapping>): ColumnMapping {
+  return {
+    chromosome: null,
+    position: null,
+    rsid: null,
+    markerId: null,
+    gene: null,
+    ref: null,
+    alt: null,
+    assembly: null,
+    sample: null,
+    genotype: null,
+    status: null,
+    quality: null,
+    samples: {},
+    ...partial,
+  };
+}
+
+describe('suggestMapping', () => {
+  it('detects canonical columns and treats the rest as samples in a wide table', () => {
+    const suggestion = suggestMapping(WIDE_CSV);
+    expect(suggestion.layout).toBe('wide');
+    expect(suggestion.mapping).toMatchObject({
+      rsid: 'rsid',
+      chromosome: 'chromosome',
+      position: 'position',
+      gene: 'gene',
+      ref: 'ref',
+      alt: 'alt',
+      assembly: 'assembly',
+      samples: { 'II-1': 'II-1', 'II-2': 'II-2' },
+    });
+    expect(suggestion.unrecognised).toEqual([]);
+  });
+
+  it('detects a long table from a sample column plus a genotype column', () => {
+    const suggestion = suggestMapping(LONG_TSV);
+    expect(suggestion.layout).toBe('long');
+    expect(suggestion.mapping).toMatchObject({
+      markerId: 'marker',
+      sample: 'individual',
+      genotype: 'genotype',
+      quality: 'quality',
+      samples: {},
+    });
+  });
+
+  it('reads the VCF header and its sample columns', () => {
+    const suggestion = suggestMapping(VCF);
+    expect(suggestion.layout).toBe('wide');
+    expect(suggestion.header[0]).toBe('#CHROM');
+    expect(suggestion.mapping).toMatchObject({
+      chromosome: '#CHROM',
+      position: 'POS',
+      rsid: 'ID',
+      ref: 'REF',
+      alt: 'ALT',
+      quality: 'QUAL',
+      status: 'FILTER',
+      genotype: 'FORMAT',
+      samples: { S1: 'S1', S2: 'S2' },
+    });
+    expect(suggestion.unrecognised).toEqual([]);
+  });
+
+  it('reads a PLINK .raw header: IID names the sample, metadata is listed', () => {
+    const suggestion = suggestMapping(PLINK);
+    expect(suggestion.layout).toBe('long');
+    expect(suggestion.mapping.sample).toBe('IID');
+    expect(suggestion.unrecognised).toEqual(['PAT', 'MAT', 'SEX', 'PHENOTYPE']);
+  });
+
+  it('reads a PLINK .raw header that begins with #FID #IID', () => {
+    // Some exports prefix every header cell with `#`; the leading `#` is not a
+    // comment, and treating it as one made the first sample row the header.
+    const text = '#FID IID PAT MAT SEX PHENOTYPE rs1_A rs1_G\nF1 S1 0 0 1 -9 1 1\n';
+    const suggestion = suggestMapping(text);
+    expect(suggestion.header[0]).toBe('#FID');
+    expect(suggestion.mapping.sample).toBe('IID');
+    const outcome = applyMapping(text, suggestion.mapping);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['S1']);
+    expect(outcome.result.calls[0]).toMatchObject({ sample: 'S1', genotype: 'AG' });
+  });
+
+  it('keeps a sample column literally named "__proto__" as an own property', () => {
+    // A wide header is file data: on a plain {} the assignment would set the
+    // prototype instead of storing the sample, and the column would vanish.
+    const text = `rsid,chromosome,position,__proto__,S2
+rs1,1,100,A/G,C/T
+`;
+    const suggestion = suggestMapping(text);
+    expect(Object.hasOwn(suggestion.mapping.samples, '__proto__')).toBe(true);
+    expect(suggestion.mapping.samples['__proto__']).toBe('__proto__');
+    expect(suggestion.mapping.samples.S2).toBe('S2');
+    expect(Object.getPrototypeOf(suggestion.mapping.samples)).toBeNull();
+  });
+
+  it('keeps a VCF sample literally named "__proto__"', () => {
+    const text = `##fileformat=VCFv4.2
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t__proto__\tS2
+1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\t0|0
+`;
+    const suggestion = suggestMapping(text);
+    expect(Object.hasOwn(suggestion.mapping.samples, '__proto__')).toBe(true);
+    expect(suggestion.mapping.samples['__proto__']).toBe('__proto__');
+    expect(Object.getPrototypeOf(suggestion.mapping.samples)).toBeNull();
+  });
+
+  it('returns an empty suggestion for text with no header row', () => {
+    expect(suggestMapping('   ')).toEqual({
+      header: [],
+      mapping: mappingOf({}),
+      layout: 'wide',
+      unrecognised: [],
+    });
+  });
+});
+
+describe('applyMapping: table', () => {
+  it('maps a header the detector does not know', () => {
+    const outcome = applyMapping('seq,loc,rs,ref,alt,S1\n1,100,rs1,A,G,AG\n', mappingOf({
+      chromosome: 'seq',
+      position: 'loc',
+      samples: { S1: 'p1' },
+    }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0]).toMatchObject({ id: 'rs1', chromosome: '1', position: 100 });
+    expect(outcome.result.samples).toEqual(['p1']);
+    expect(outcome.result.calls[0]).toMatchObject({ sample: 'p1', genotype: 'AG' });
+  });
+
+  it('lets the override win over detection for one field', () => {
+    const outcome = applyMapping(
+      'chromosome,position,pos2,rsid,S1\n1,100,200,rs1,AG\n',
+      mappingOf({ position: 'pos2' }),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0].position).toBe(200);
+  });
+
+  it('reads a long table through an explicit sample and genotype mapping', () => {
+    const outcome = applyMapping(
+      'marker,chromosome,position,who,gt2\nrs1,1,100,p1,AG\nrs1,1,100,p2,GG\n',
+      mappingOf({ sample: 'who', genotype: 'gt2' }),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.format).toBe('long');
+    expect(outcome.result.samples).toEqual(['p1', 'p2']);
+    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'GG']);
+  });
+
+  it('renames wide sample columns to the labels the user chose', () => {
+    const outcome = applyMapping(WIDE_CSV, mappingOf({ samples: { 'II-1': 'mother', 'II-2': 'father' } }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['mother', 'father']);
+    expect(outcome.result.calls.map((call) => call.sample)).toContain('mother');
+  });
+
+  it('skips a sample column mapped to an empty label', () => {
+    const outcome = applyMapping(WIDE_CSV, mappingOf({ samples: { 'II-1': 'mother', 'II-2': '' } }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['mother']);
+  });
+
+  it('refuses to import when no coordinate column is mapped', () => {
+    const outcome = applyMapping('foo,bar\n1,2\n', mappingOf({}));
+    expect(outcome).toEqual({ ok: false, error: 'Map a chromosome column before importing.' });
+  });
+
+  it('refuses to import when no sample column is mapped', () => {
+    const outcome = applyMapping('rsid,chromosome,position\nrs1,1,100\n', mappingOf({}));
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toMatch(/No sample columns/);
+  });
+
+  it('warns about a mapped column that the header does not carry', () => {
+    const outcome = applyMapping(WIDE_CSV, mappingOf({ gene: 'gene_symbol_missing' }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.warnings.join(' ')).toMatch(/gene_symbol_missing.*not found/);
+  });
+
+  it('keeps the source header on the result for validation', () => {
+    const outcome = applyMapping(WIDE_CSV, mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.columns).toEqual([
+      'rsid',
+      'chromosome',
+      'position',
+      'gene',
+      'ref',
+      'alt',
+      'assembly',
+      'II-1',
+      'II-2',
+    ]);
+  });
+
+  it('quotes sample labels with a comma or a line break when rebuilding the header', () => {
+    const comma = applyMapping('chromosome,position,"I,1",S2\n1,100,AG,AA\n', mappingOf({}));
+    if (!comma.ok) throw new Error(comma.error);
+    expect(comma.result.samples).toEqual(['I,1', 'S2']);
+    expect(comma.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AA']);
+
+    const newline = applyMapping('chromosome,position,"multi\nline"\n1,100,AG\n', mappingOf({}));
+    if (!newline.ok) throw new Error(newline.error);
+    expect(newline.result.samples).toEqual(['multi\nline']);
+    expect(newline.result.calls[0]).toMatchObject({ sample: 'multi\nline', genotype: 'AG' });
+  });
+
+  it('imports a wide sample column literally named "__proto__"', () => {
+    // End to end through the detected map: the column must survive detection
+    // (null-prototype samples) and be read as a person, not dropped.
+    const outcome = applyMapping('chromosome,position,__proto__,S2\n1,100,AG,AA\n', mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['__proto__', 'S2']);
+    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AA']);
+  });
+
+  it('warns when a repeated header name means its second column cannot be used', () => {
+    const outcome = applyMapping('chromosome,position,S1,S1\n1,100,AG,AA\n', mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.warnings.join(' ')).toMatch(/repeats S1/);
+  });
+});
+
+describe('applyMapping: VCF', () => {
+  it('renames and drops samples through the mapping', () => {
+    const outcome = applyMapping(VCF, mappingOf({ samples: { S1: 'p1', S2: '' } }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['p1']);
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1']);
+  });
+
+  it('keeps the VCF samples when no sample mapping is given', () => {
+    const outcome = applyMapping(VCF, mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['S1', 'S2']);
+  });
+
+  it('drops a VCF sample that is absent from an explicit sample map', () => {
+    // The map replaces the proposal: unchecking S1 removes its key, so S1 must
+    // not survive as an unmentioned column.
+    const outcome = applyMapping(VCF, mappingOf({ samples: { S2: 'S2' } }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['S2']);
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['S2']);
+  });
+
+  it('recounts stats after VCF samples are dropped or renamed', () => {
+    const outcome = applyMapping(VCF, mappingOf({ samples: { S1: 'p1', S2: '' } }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['p1']);
+    expect(outcome.result.stats.calls).toBe(outcome.result.calls.length);
+    expect(outcome.result.stats.byStatus.Called).toBe(outcome.result.calls.length);
+  });
+});
+
+describe('applyMapping: PLINK .raw', () => {
+  it('reads allele-dosage pairs into genotypes', () => {
+    const outcome = applyMapping(PLINK, mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.markers[0].id).toBe('rs1');
+    expect(outcome.result.samples).toEqual(['S1', 'S2', 'S3']);
+    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AA', 'GG']);
+  });
+
+  it('says that variants without coordinates land on chromosome 0', () => {
+    const outcome = applyMapping(PLINK, mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0]).toMatchObject({ chromosome: '0', position: 0 });
+    expect(outcome.result.warnings.join(' ')).toMatch(/no coordinates/);
+  });
+
+  it('reads coordinates and alleles out of a coordinate-style variant id', () => {
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE 1:100:A:G_A\nF1 S1 0 0 1 -9 1\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0]).toMatchObject({
+      id: '1:100:A:G',
+      chromosome: '1',
+      position: 100,
+      ref: 'A',
+      alt: 'G',
+    });
+    expect(outcome.result.calls[0].genotype).toBe('AG');
+  });
+
+  it('keeps a homozygous single-allele dosage and reports the unnameable rest', () => {
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE rs2_A\nF1 S1 0 0 1 -9 2\nF2 S2 0 0 1 -9 1\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const calls = outcome.result.calls;
+    const bySample = Object.fromEntries(calls.map((call) => [call.sample, call]));
+    expect(bySample.S1.genotype).toBe('AA');
+    expect(bySample.S2.genotype).toBeNull();
+    expect(bySample.S2.status).toBe('Missing');
+    expect(outcome.result.warnings.join(' ')).toMatch(/named only one allele/);
+  });
+
+  it('disambiguates duplicated IID values with the family id', () => {
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE rs1_A rs1_G\nF1 S1 0 0 1 -9 1 1\nF2 S1 0 0 1 -9 2 0\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['F1:S1', 'F2:S1']);
+  });
+});

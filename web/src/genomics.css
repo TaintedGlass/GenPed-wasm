@@ -1,0 +1,2118 @@
+
+/* The person-scoped marker table, folded away inside the inspector. */
+.inspector-genomic > summary {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.inspector-genomic[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* A count is quiet mono text in a fixed column, so the numbers line up down the
+   page instead of drifting with the words beside them. */
+.is-numeric,
+.gx-count,
+.gx-bayes-value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Workspace navigation ---------- */
+
+.workspace-nav {
+  display: flex;
+  gap: 2px;
+  align-items: stretch;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.workspace-tab {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 8px 12px;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.workspace-tab:hover {
+  color: var(--ink);
+}
+
+.workspace-tab.is-active {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
+.workspace-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.workspace-tab-note {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* The genomic workspaces carry their own table, so the inspector column folds
+   away instead of squeezing it. */
+.shell.is-wide {
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+}
+
+.shell.is-wide > .inspector-column {
+  display: none;
+}
+
+@media (max-width: 840px) {
+  /* The phone shell is one column; is-wide's two columns would outrank it. */
+  .shell.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The three workspace tabs and their "no data" notes are one row. On a phone
+   the notes are the first thing to give: the tabs themselves must not scroll
+   out of reach at 320. */
+@media (max-width: 460px) {
+  .workspace-nav {
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .workspace-tab-note {
+    display: none;
+  }
+}
+
+.gx-main {
+  overflow: auto;
+}
+
+/* `.workspace` sets display:flex, which would defeat the hidden attribute. */
+.workspace[hidden] {
+  display: none;
+}
+
+/* ---------- Genomic panel and workspaces ---------- */
+
+.gx-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding-bottom: 24px;
+}
+
+.gx-workspace-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.gx-workspace-head h2 {
+  margin: 0 0 4px;
+  font-size: var(--fs-lg);
+  letter-spacing: -0.01em;
+}
+
+/* The line under a workspace title is a caption, not body prose: same size
+   and rhythm as the case caption on the pedigree screen. */
+.gx-workspace-head .gx-muted {
+  margin: 4px 0 0;
+  max-width: 74ch;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.gx-workspace-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gx-source {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gx-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.gx-summary dt {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.gx-summary dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gx-breadcrumb {
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+}
+
+.gx-breadcrumb .is-current {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.gx-crumb-sep {
+  color: var(--muted);
+}
+
+/* ---------- Genome overview ---------- */
+
+.gx-genome h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gx-chrom-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 4px 16px;
+}
+
+.gx-chrom-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  appearance: none;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* A contig name can be far longer than the name column ("KI270706v1_random").
+   Keep the column fixed so the bars line up row to row, and truncate instead of
+   letting the text paint over the bar. The full name is the button's title. */
+.gx-chrom-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gx-chrom-row:hover {
+  border-color: var(--line-control);
+}
+
+.gx-chrom-row.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.gx-chrom-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.gx-chrom-bar {
+  height: 7px;
+  border-radius: var(--r-xs);
+  background: var(--accent-line);
+  display: block;
+}
+
+.gx-chrom-row.is-active .gx-chrom-bar {
+  background: var(--accent);
+}
+
+.gx-chrom-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- Filters ---------- */
+
+.gx-filters {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.6fr) repeat(auto-fit, minmax(108px, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gx-field > span {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.gx-field input,
+.gx-field select {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+}
+
+.gx-field input:focus-visible,
+.gx-field select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.gx-range-row {
+  display: flex;
+  gap: 4px;
+}
+
+.gx-range-row input {
+  width: 100%;
+}
+
+.gx-range-row input::-webkit-outer-spin-button,
+.gx-range-row input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.gx-reset {
+  align-self: end;
+}
+
+/* ---------- Table ---------- */
+
+.gx-table-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gx-table-scroll {
+  overflow: auto;
+  max-height: 46vh;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+
+.gx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.gx-table th,
+.gx-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.gx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-table-head);
+  background: var(--panel-deep);
+  border-bottom: 1px solid var(--line-strong);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.gx-table tbody tr {
+  cursor: pointer;
+}
+
+.gx-table tbody tr:hover {
+  background: var(--panel);
+}
+
+.gx-table tbody tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.gx-table tbody tr.is-selected {
+  background: var(--accent-soft);
+}
+
+.gx-table .is-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gx-sort {
+  appearance: none;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 24px;
+  padding-block: 4px;
+}
+
+.gx-sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gx-sort-mark {
+  color: var(--muted);
+  display: inline-flex;
+}
+
+.gx-mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.gx-nowrap {
+  white-space: nowrap;
+}
+
+.gx-marker-id {
+  font-weight: 600;
+}
+
+.gx-marker-alias {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gx-chrom {
+  color: var(--muted);
+}
+
+.gx-row-note {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gx-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gx-count {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gx-count-extra {
+  color: var(--muted);
+}
+
+.gx-pager {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---------- Status chips and legend ---------- */
+
+.gx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--r-xs);
+  padding: 2px 4px 2px 2px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+
+.gx-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  height: 13px;
+  border-radius: var(--r-xs);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--mono);
+  border: 1px solid currentColor;
+  line-height: 1;
+}
+
+.gx-status-Called {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--ok-soft);
+}
+
+.gx-status-LowQuality {
+  color: var(--warn-deep);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+}
+
+.gx-status-NoCall {
+  color: var(--muted);
+  background: var(--panel-deep);
+  border-color: var(--line-strong);
+}
+
+.gx-status-NotTested {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line-strong);
+  border-style: dashed;
+}
+
+.gx-status-Missing {
+  color: var(--alert);
+  background: var(--alert-soft);
+  border-color: var(--alert-line);
+}
+
+.gx-status-Absent {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+
+.gx-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 0;
+}
+
+.gx-legend-title {
+  letter-spacing: 0.02em;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gx-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--r-xs);
+  padding: 2px 4px 2px 2px;
+  border: 1px solid transparent;
+  color: var(--ink-soft);
+}
+
+.gx-legend-note {
+  font-style: italic;
+}
+
+/* ---------- Marker detail ---------- */
+
+.gx-marker-detail {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 12px;
+  background: var(--panel);
+}
+
+.gx-marker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.gx-marker-head h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-family: var(--mono);
+}
+
+.gx-marker-people {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+.gx-marker-people li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gx-person {
+  font-weight: 600;
+}
+
+.gx-marker-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* ---------- Overlay bar under the chart ---------- */
+
+.gx-overlay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+
+.gx-overlay-title strong {
+  font-family: var(--mono);
+}
+
+.gx-overlay-bar .gx-legend {
+  padding: 0;
+}
+
+/* Pedigree overlay pills. The letter or the genotype is always drawn, so the
+   overlay reads without colour. */
+.overlay-pill {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.overlay-pill.overlay-Called {
+  fill: var(--ok-soft);
+  stroke: var(--ok);
+}
+
+.overlay-pill.overlay-LowQuality {
+  fill: var(--warn-soft);
+  stroke: var(--warn-line);
+}
+
+.overlay-pill.overlay-NoCall {
+  fill: var(--panel-deep);
+  stroke: var(--line-strong);
+}
+
+.overlay-pill.overlay-NotTested {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-dasharray: 2 2;
+}
+
+.overlay-pill.overlay-Missing {
+  fill: var(--alert-soft);
+  stroke: var(--alert-line);
+}
+
+.overlay-pill.overlay-Absent {
+  fill: none;
+  stroke: var(--line);
+  stroke-dasharray: 1 3;
+}
+
+/* ---------- Import dialog ---------- */
+
+.gx-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--ink) 34%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: var(--z-menu);
+}
+
+.gx-dialog {
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  box-shadow: 0 24px 60px -30px color-mix(in srgb, var(--ink) 70%, transparent);
+  width: min(620px, 100%);
+  max-height: 84vh;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gx-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.gx-dialog-head h2 {
+  margin: 0;
+  font-size: var(--fs-xl);
+}
+
+.gx-dropzone {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-xs);
+  padding: 16px;
+  text-align: center;
+  background: var(--panel);
+}
+
+.gx-file {
+  font: inherit;
+  font-size: 13px;
+  min-height: 32px;
+}
+
+.gx-mapping-list {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 34vh;
+  overflow: auto;
+}
+
+.gx-mapping-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.gx-sample {
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gx-mapping-list select {
+  font: inherit;
+  font-size: 13px;
+  padding: 2px 4px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.gx-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.gx-report {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ok);
+  border-radius: var(--r-xs);
+  padding: 8px 12px;
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.gx-report.is-bad {
+  border-left-color: var(--alert);
+}
+
+.gx-report ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  color: var(--muted);
+}
+
+/* ---------- Import wizard ---------- */
+
+.gx-wizard {
+  width: min(760px, 100%);
+}
+
+.gx-steps {
+  list-style: none;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+.gx-step {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-top: 2px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.gx-step.is-current {
+  border-top-color: var(--accent);
+  color: var(--ink);
+}
+
+.gx-step.is-done {
+  border-top-color: var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.gx-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gx-step-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gx-step.is-current .gx-step-num {
+  color: var(--accent);
+}
+
+.gx-wizard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 260px;
+}
+
+.gx-wizard-body h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.gx-wizard-body p {
+  margin: 0;
+}
+
+.gx-format-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.gx-format-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--ink);
+  min-height: 24px;
+}
+
+.gx-format-card:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.gx-format-card.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.gx-format-card strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.gx-format-card span {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.gx-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gx-file-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gx-header-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.gx-header-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  padding: 0 var(--sp-1);
+  color: var(--ink-soft);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.gx-header-chip.is-unrecognised {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.gx-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px 16px;
+}
+
+.gx-field-row {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.gx-field-row label {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.gx-field-row select,
+.gx-config-name input {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 5px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+}
+
+.gx-layout-toggle {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.gx-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.gx-sample-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.gx-sample-fieldset legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.gx-sample-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 4px 10px;
+  max-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  padding: 8px;
+  background: var(--panel);
+}
+
+/* A column name can be a whole VCF sample id. It wraps inside its cell rather
+   than widening the grid past the dialog and growing a horizontal scrollbar. */
+.gx-sample-grid .gx-check {
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.gx-sample-grid .gx-check input {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.gx-sample-grid .gx-check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gx-configs {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gx-config-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gx-config-list li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.gx-config-name {
+  flex: 1;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gx-config-name em {
+  font-style: normal;
+  color: var(--muted);
+}
+
+.gx-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+}
+
+/* Scoped to the validation grid: `.gx-count` is also the table's footer
+   readout, which is a row of quiet text, not a stacked stat card. */
+.gx-counts .gx-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.gx-counts .gx-count strong {
+  display: block;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.gx-counts .gx-count span {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gx-counts .gx-count.is-bad strong {
+  color: var(--alert);
+}
+
+.gx-counts .gx-count.is-warn strong {
+  color: var(--warn-deep);
+}
+
+.gx-wizard-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.gx-wizard-actions .gx-wizard-next {
+  margin-left: auto;
+}
+
+.gx-wizard-summary {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.gx-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+}
+
+.gx-empty-error {
+  flex-basis: 100%;
+  text-align: left;
+}
+
+/* Definition-list form of the evidence readout (dt/dd pairs). The div form
+   below is a panel of stacked blocks, not a grid: keep this scoped to a dl so
+   it cannot lay the panel out in columns. */
+dl.gx-evidence {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.gx-evidence dt {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.gx-evidence dd {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+}
+
+/* ---------- Small text, states ---------- */
+
+.gx-muted {
+  color: var(--muted);
+}
+
+.gx-small {
+  font-size: 13px;
+}
+
+.gx-note {
+  font-size: 13px;
+  color: var(--ink-soft);
+  background: var(--panel);
+  border-left: 2px solid var(--line-strong);
+  padding: 8px 12px;
+  margin: 0;
+}
+
+.gx-scope-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gx-warn {
+  color: var(--warn-deep);
+}
+
+.gx-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--alert);
+  border-left: 2px solid var(--alert);
+  padding-left: 8px;
+}
+
+.gx-empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-sm);
+  padding: 16px;
+  text-align: center;
+  background: var(--panel);
+}
+
+.gx-empty-title {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.gx-empty-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The action belongs to the state that explains it, not to the column. */
+.gx-empty-action {
+  margin-top: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.gx-inferred-tag,
+.gx-observed-tag {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  padding: 0 4px;
+}
+
+.gx-subhead {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.gx-segregation {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: 12px;
+  background: var(--panel);
+}
+
+.gx-segregation h4 {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gx-warnings summary {
+  font-size: 12px;
+  color: var(--warn-deep);
+  cursor: pointer;
+}
+
+.gx-warnings ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1120px) {
+  .shell.is-wide {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+
+  .gx-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 780px) {
+  .shell.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-nav {
+    padding: 0 12px;
+  }
+
+  .gx-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gx-table-scroll {
+    max-height: 60vh;
+  }
+}
+
+/* A declared marker, and the calls that backed it. */
+.gx-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-evidence h5 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gx-evidence p,
+.gx-evidence ul {
+  margin: 0;
+}
+
+.gx-details {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.gx-details summary {
+  cursor: pointer;
+}
+
+.gx-details ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+}
+
+/* What an import changed, kept after the dialog has closed. */
+.gx-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.gx-notice strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.gx-notice ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+/* A declared marker list, and the row that opens the calls behind a model. */
+.gx-declared {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gx-declared li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.gx-evidence-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+
+/* The row's own click target, so choosing a model is one motion. */
+.gx-bayes-hit {
+  position: absolute;
+  inset: 0;
+  appearance: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.gx-bayes-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The hit layer is inset:0 over the row, so the press sinks the row itself —
+   the same 1px/scale answer the pedigree buttons give. */
+.gx-bayes-row:has(.gx-bayes-hit:active) {
+  transform: translateY(1px) scale(0.96);
+}
+
+.gx-bayes-row:hover {
+  background: var(--panel);
+}
+
+.gx-drilldown {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-drilldown-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gx-drilldown h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ---------- Model support chart ---------- */
+
+.gx-bayes {
+  margin: 0;
+}
+
+.gx-bayes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.gx-bayes-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.gx-bayes-axis {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gx-bayes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One row height and one set of columns, so the bars and the figures line up. */
+.gx-bayes-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(90px, 1fr) 72px minmax(0, 1.6fr);
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.gx-bayes-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.gx-bayes-row.is-selected {
+  background: var(--panel);
+}
+
+.gx-bayes-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+/* The signature: the pedigree symbol for a status, square and half filled,
+   reused wherever a status is named. */
+.gx-bayes-mark {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+}
+
+.gx-bayes-row.is-leader .gx-bayes-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.gx-bayes-track {
+  display: block;
+  height: 3px;
+  background: var(--line);
+}
+
+.gx-bayes-fill {
+  display: block;
+  height: 100%;
+  background: var(--line-strong);
+}
+
+.gx-bayes-row.is-leader .gx-bayes-fill {
+  background: var(--accent);
+}
+
+.gx-bayes-track.is-tied {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--line) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.gx-bayes-tied {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--line-strong);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.gx-bayes-value {
+  text-align: right;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.gx-bayes-reading {
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .gx-bayes-row {
+    grid-template-columns: minmax(0, 1fr) 72px;
+  }
+
+  .gx-bayes-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .gx-bayes-reading {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Every check or catalogue disclosure wears the same quiet panel chrome and
+   the same 32px summary target, so the Genomics stack reads as one system. */
+.gx-qc,
+.gx-catalogue-genes {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-qc > summary,
+.gx-catalogue-genes > summary {
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gx-qc.has-warning > summary {
+  color: var(--warn);
+}
+
+.gx-qc-flag {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  padding: 2px 4px;
+  border-radius: var(--r-xs);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.gx-qc-warnings {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.gx-qc-warnings li {
+  margin-bottom: 4px;
+}
+
+.gx-table caption {
+  caption-side: top;
+  text-align: left;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gx-qc-table caption {
+  font-weight: 600;
+  padding-bottom: 4px;
+  color: var(--muted);
+}
+
+/* ---------- Curated catalogue ---------- */
+
+.gx-catalogue {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.gx-catalogue-head {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gx-catalogue-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.gx-catalogue-list dt {
+  color: var(--muted);
+}
+
+.gx-catalogue-list dd {
+  margin: 0;
+}
+
+.gx-catalogue-diseases {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.gx-catalogue-diseases li {
+  margin-bottom: 4px;
+}
+
+.gx-mode-chip {
+  font-family: var(--sans, inherit);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-deep);
+  margin-right: 4px;
+}
+
+
+.gx-catalogue-gene-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gx-catalogue-gene {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+}
+
+.gx-catalogue-gene-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gx-catalogue-modes {
+  margin: 8px 0;
+}
+
+/* The data workspaces are read and clicked at length: keep their controls at a
+   comfortable target even when the text is dense. 24px is the WCAG floor;
+   32px is a deliberate mouse target, 44px a touch one. */
+.gx-workspace button,
+.gx-workspace select,
+.gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+  min-height: 32px;
+}
+
+/* The (i) is a glyph, not a control with a label: the 32px floor above would
+   stretch its 24px target into an oval. It keeps its own size. */
+.gx-workspace .info-button {
+  min-height: 24px;
+}
+
+@media (pointer: coarse) {
+  .gx-workspace button,
+  .gx-workspace select,
+  .gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+    min-height: 44px;
+  }
+}
+
+/* A disclosure's summary is a control: give it a real target height. */
+.gx-panel > summary {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.gx-warnings > summary {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+/* ---------- Dataset library ---------- */
+
+/* One stored dataset per row, with the chart's own attachment marked. Kept as
+   quiet as the other check panels: the library is a reference, not the work. */
+.gx-library {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-library-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gx-library-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gx-library-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.gx-library-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.gx-library-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.gx-library-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.gx-library-meta strong {
+  overflow-wrap: anywhere;
+}
+
+.gx-library-meta .gx-muted {
+  font-size: 12px;
+}
+
+.gx-library-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+
+.gx-library-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gx-library-holders {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* A group, not another row: unused records are the cleanup, not the work. */
+.gx-library-unused {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.gx-library-unused p {
+  margin: 0;
+}
+
+.gx-delete-dialog {
+  width: min(520px, 100%);
+}
+
+.gx-delete-attached {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+}
+
+.gx-delete-attached p {
+  margin: 0;
+}
+
+.gx-library-current {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.gx-attach {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.gx-attach h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.gx-attach .gx-mapping-list {
+  max-height: 26vh;
+}
+
+@media (max-width: 900px) {
+  .gx-library-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gx-library-actions {
+    justify-content: flex-end;
+  }
+}
+
+/* ---------- Narrow data tables ----------
+   The marker table is the widest surface in the app. The first column stays
+   put while the rest scrolls sideways (you always know whose call you are
+   reading), and on a phone the columns that only describe the marker fold
+   away: opening the marker repeats them in its detail panel. */
+
+.gx-marker-table th:first-child,
+.gx-marker-table td:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+}
+
+.gx-marker-table tbody td:first-child {
+  z-index: 0;
+}
+
+.gx-marker-table thead th:first-child {
+  z-index: calc(var(--z-table-head) + 1);
+  background: var(--panel-deep);
+}
+
+.gx-marker-table tbody tr:hover td:first-child {
+  background: var(--panel);
+}
+
+.gx-marker-table tbody tr.is-selected td:first-child {
+  background: var(--accent-soft);
+}
+
+@media (max-width: 600px) {
+  .gx-marker-table .gx-col-gene,
+  .gx-marker-table .gx-col-position,
+  .gx-marker-table .gx-col-phased {
+    display: none;
+  }
+}
+
+/* The Inheritance summary is six facts per person: a table on a wide screen,
+   one card per person on a phone, where six columns would scroll sideways. */
+@media (max-width: 460px) {
+  .gx-inheritance-scroll {
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+
+  .gx-inheritance thead {
+    display: none;
+  }
+
+  .gx-inheritance,
+  .gx-inheritance tbody,
+  .gx-inheritance tr,
+  .gx-inheritance td {
+    display: block;
+    width: 100%;
+  }
+
+  .gx-inheritance tr {
+    margin: 0 0 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--paper);
+  }
+
+  .gx-inheritance td {
+    display: grid;
+    grid-template-columns: minmax(92px, 38%) minmax(0, 1fr);
+    gap: 8px;
+    padding: 3px 0;
+    border-bottom: 0;
+    text-align: left;
+  }
+
+  .gx-inheritance td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .gx-inheritance td.is-numeric {
+    text-align: left;
+  }
+
+  .gx-inheritance td:first-child {
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+    font-size: 14px;
+  }
+
+  .gx-inheritance td:first-child::before {
+    display: none;
+  }
+}
+
+/* One real control inside a data row: the row stays a pointer shortcut, and a
+   keyboard user gets one stop per row instead of a button-role row. */
+.gx-row-select {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.gx-row-select:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+.gx-row-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
+.gx-risk {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* A folded management panel: the summary keeps the heading, the body holds the
+   controls (a control inside a summary would toggle the fold as a side effect). */
+.gx-library > summary.gx-library-head {
+  cursor: pointer;
+  list-style: none;
+  min-height: 24px;
+}
+
+.gx-library > summary.gx-library-head::-webkit-details-marker {
+  display: none;
+}
+
+.gx-library > summary.gx-library-head::after {
+  content: '+';
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.gx-library[open] > summary.gx-library-head::after {
+  content: '\2212';
+}
+
+.gx-library-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ---------- Forced colours ----------
+   The system palette replaces ours, so a gx-* status must still read by
+   shape and boundary rather than by hue: chips get an outline, the Bayes
+   bar gets a frame, and the overlay pills keep their dashed variants. */
+@media (forced-colors: active) {
+  .gx-chip,
+  .gx-legend-item,
+  .gx-code {
+    border: 1px solid CanvasText;
+  }
+
+  .gx-bayes-track {
+    border: 1px solid CanvasText;
+  }
+
+  .gx-bayes-fill,
+  .gx-bayes-row.is-leader .gx-bayes-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .gx-bayes-mark {
+    border-color: CanvasText;
+  }
+
+  .gx-bayes-row.is-leader .gx-bayes-mark {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .overlay-pill {
+    stroke: CanvasText;
+  }
+
+  .overlay-pill.overlay-NotTested,
+  .overlay-pill.overlay-Absent {
+    stroke-dasharray: 2 2;
+  }
+
+  .gx-table tr.is-selected,
+  .gx-bayes-row.is-selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

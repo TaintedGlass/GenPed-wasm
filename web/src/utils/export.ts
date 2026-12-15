@@ -1,0 +1,563 @@
+import type { Person, SolverConfig } from '../types/genetics';
+import { DEFAULT_CONFIG } from '../types/genetics';
+import {
+  canBePartners,
+  coupleFromKey,
+  coupleKey,
+  parentCycleProblem,
+  personIdProblem,
+} from '../engine/relationships';
+import { personCapRefusal } from './families';
+
+function downloadBlob(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** A filename that survives a file system, from whatever the user typed. */
+export function slug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'pedigree';
+}
+
+export function downloadText(filename: string, text: string, type: string): void {
+  downloadBlob(filename, new Blob([text], { type }));
+}
+
+function cleanClone(svg: SVGSVGElement): SVGSVGElement {
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.querySelectorAll('[data-export="exclude"]').forEach((node) => node.remove());
+  clone.querySelectorAll('[tabindex]').forEach((node) => node.removeAttribute('tabindex'));
+  clone.querySelectorAll('[role="button"]').forEach((node) => node.removeAttribute('role'));
+  clone.querySelectorAll('[aria-pressed]').forEach((node) => node.removeAttribute('aria-pressed'));
+  clone.querySelectorAll('title').forEach((node) => {
+    if (node.parentElement?.tagName.toLowerCase() === 'svg') return;
+    node.remove();
+  });
+  const viewBox = clone.getAttribute('viewBox');
+  if (viewBox) {
+    const [, , width, height] = viewBox.split(/\s+/).map(Number);
+    clone.setAttribute('width', String(Math.round(width)));
+    clone.setAttribute('height', String(Math.round(height)));
+  }
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  return clone;
+}
+
+/**
+ * The chart's own extent, independent of the current zoom.
+ *
+ * The live `viewBox` tracks the zoom viewport, so exporting it would export a
+ * cropped fragment of a chart the user had zoomed into. The SVG carries the
+ * unzoomed extent in `data-chart-box` so exports always cover the whole
+ * pedigree.
+ */
+function chartBox(svg: SVGSVGElement): { x: number; y: number; width: number; height: number } {
+  const raw = svg.getAttribute('data-chart-box');
+  if (raw) {
+    const parts = raw.split(/\s+/).map(Number);
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+      return { x: parts[0], y: parts[1], width: parts[2], height: parts[3] };
+    }
+  }
+  const viewBox = (svg.getAttribute('viewBox') ?? '0 0 600 400').split(/\s+/).map(Number);
+  return {
+    x: viewBox[0] || 0,
+    y: viewBox[1] || 0,
+    width: viewBox[2] || 600,
+    height: viewBox[3] || 400,
+  };
+}
+
+function serializeSvg(svg: SVGSVGElement): string {
+  const clone = cleanClone(svg);
+  const box = chartBox(svg);
+  clone.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
+  clone.setAttribute('width', String(Math.round(box.width)));
+  clone.setAttribute('height', String(Math.round(box.height)));
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
+}
+
+export function exportSvg(svg: SVGSVGElement, name = 'genped-pedigree'): void {
+  downloadText(`${name}.svg`, serializeSvg(svg), 'image/svg+xml');
+}
+
+export async function exportPng(svg: SVGSVGElement, name = 'genped-pedigree'): Promise<void> {
+  const clone = cleanClone(svg);
+  const box = chartBox(svg);
+  const width = box.width;
+  const height = box.height;
+  const scale = 2;
+  clone.setAttribute('viewBox', `${box.x} ${box.y} ${width} ${height}`);
+  clone.setAttribute('width', String(width));
+  clone.setAttribute('height', String(height));
+  const source = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+
+  await new Promise<void>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const context = canvas.getContext('2d');
+      if (!context) {
+        reject(new Error('Canvas is unavailable in this browser.'));
+        return;
+      }
+      context.fillStyle = '#fbfcf8';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          reject(new Error('PNG encoding failed.'));
+          return;
+        }
+        downloadBlob(`${name}.png`, blob);
+        resolve();
+      }, 'image/png');
+    };
+    image.onerror = () => reject(new Error('The chart could not be rasterised.'));
+    image.src = url;
+  });
+}
+
+/**
+ * Why this chart cannot be written as a PED table, or a file the app could
+ * read back. One message per offending person id.
+ *
+ * The PED writer and the JSON writer both serve the app's own importers, and
+ * both importers refuse a `|`, whitespace or a bare `0` in an id. A stored
+ * chart can still contain such ids (it was written by an older build before
+ * the import refused them), so export must refuse rather than write a file
+ * that reimports as a different pedigree.
+ */
+export function pedigreeExportBlockers(persons: Person[]): string[] {
+  return persons.flatMap((person) => {
+    const problem = personIdProblem(person.id);
+    return problem
+      ? [`Person id “${person.id}” ${problem}; a pedigree file holding it could not be imported again.`]
+      : [];
+  });
+}
+
+/**
+ * What a PED table cannot carry that this chart actually uses, one sentence
+ * per loss, or an empty list when the table round-trips.
+ *
+ * The six PED columns hold ids, parents, sex and phenotype only. Everything
+ * else the chart can express — labels that differ from ids, carrier and
+ * deceased status, an explicit generation, twin links, childless partner
+ * links, and the solver config — is silently absent from the table and from
+ * the chart read back from it. The caller should tell the user before they
+ * write the file; the JSON export is the round-tripping format.
+ */
+export function pedRoundTripLosses(
+  persons: Person[],
+  config: SolverConfig,
+  couples: string[],
+): string[] {
+  const losses: string[] = [];
+  const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+  const renamed = persons.filter((person) => person.label !== person.id).length;
+  if (renamed) {
+    losses.push(
+      `${count(renamed, 'label differs', 'labels differ')} from the id, so ${renamed === 1 ? 'it is' : 'they are'} lost (PED has no label column).`,
+    );
+  }
+  const carriers = persons.filter((person) => person.obligate_carrier).length;
+  if (carriers) {
+    losses.push(`${count(carriers, 'obligate carrier status is', 'obligate carrier states are')} lost.`);
+  }
+  const deceased = persons.filter((person) => person.deceased).length;
+  if (deceased) {
+    losses.push(`${count(deceased, 'deceased flag is', 'deceased flags are')} lost.`);
+  }
+  const generations = persons.filter(
+    (person) => person.generation !== null && person.generation !== undefined,
+  ).length;
+  if (generations) {
+    losses.push(
+      `${count(generations, 'explicit generation is', 'explicit generations are')} lost; rows are read back in pedigree order.`,
+    );
+  }
+  const twins = persons.filter((person) => person.twin_id).length;
+  if (twins) {
+    losses.push(`${count(twins, 'twin link is', 'twin links are')} lost (PED has no twin columns).`);
+  }
+
+  // A couple a shared child implies survives, because both parents are on the
+  // child's row. An explicit couple with no child does not.
+  const implied = new Set<string>();
+  for (const person of persons) {
+    if (person.mother_id && person.father_id) {
+      implied.add(coupleKey(person.mother_id, person.father_id));
+    }
+  }
+  const explicit = new Set<string>();
+  for (const key of couples) {
+    const pair = coupleFromKey(key);
+    if (!pair) continue;
+    const normalized = coupleKey(pair[0], pair[1]);
+    if (!implied.has(normalized)) explicit.add(normalized);
+  }
+  if (explicit.size) {
+    losses.push(
+      `${count(explicit.size, 'explicit couple without a shared child is', 'explicit couples without a shared child are')} lost.`,
+    );
+  }
+
+  const changed = (
+    [
+      ['penetrance', 'penetrance'],
+      ['phenocopy_rate', 'phenocopy rate'],
+      ['de_novo_rate', 'de novo rate'],
+      ['allele_freq_q', 'allele frequency q'],
+      ['founder_inbreeding', 'founder inbreeding'],
+    ] as const
+  )
+    .filter(([field]) => config[field] !== DEFAULT_CONFIG[field])
+    .map(([, label]) => label);
+  if (changed.length) {
+    losses.push(
+      `The solver config (${changed.join(', ')}) is not exported; a PED import uses the defaults.`,
+    );
+  }
+  return losses;
+}
+
+/**
+ * The six-column PED table, as text, so import can be tested against it.
+ *
+ * PED has no column for a label that differs from the id, carrier or deceased
+ * status, an explicit generation, twins, or a childless explicit couple, and
+ * the reader rebuilds its own default config. All of those are lost here; the
+ * JSON export is the round-tripping format. `pedRoundTripLosses` names the
+ * losses a particular chart would suffer.
+ */
+export function pedText(persons: Person[], familyId = 'FAM'): string {
+  const byId = new Map(persons.map((p) => [p.id, p]));
+  // PED is whitespace-delimited, so any whitespace inside a field would become
+  // a column or a row. This replacement is defence in depth, not a silent
+  // rename: `pedigreeExportBlockers` is what refuses such an id before export.
+  const field = (value: string): string => value.replace(/\s+/g, '_');
+  const rows = persons.map((p) => {
+    const father = p.father_id && byId.has(p.father_id) ? field(p.father_id) : '0';
+    const mother = p.mother_id && byId.has(p.mother_id) ? field(p.mother_id) : '0';
+    const sex = p.sex === 'Male' ? '1' : p.sex === 'Female' ? '2' : '0';
+    // PED phenotype: 2 affected, 1 unaffected, 0 unknown. A person whose
+    // phenotype was never recorded must not be exported as unaffected.
+    const phenotype = p.affected === true ? '2' : p.affected === false ? '1' : '0';
+    return [field(familyId), field(p.id), father, mother, sex, phenotype].join('\t');
+  });
+  return `${rows.join('\n')}\n`;
+}
+
+export function exportPed(persons: Person[], familyId = 'FAM'): void {
+  downloadText(`${familyId.toLowerCase()}-pedigree.ped`, pedText(persons, familyId), 'text/plain');
+}
+
+export type CouplePair = [string, string];
+
+export interface PedigreeFile {
+  schema_version: number;
+  persons: Person[];
+  config: SolverConfig;
+  /** Explicit partner links that are not implied by a shared child. */
+  couples: CouplePair[];
+}
+
+export function toPedigreeFile(
+  persons: Person[],
+  config: SolverConfig,
+  couples: string[] = [],
+): PedigreeFile {
+  const blockers = pedigreeExportBlockers(persons);
+  if (blockers.length) throw new Error(blockers.join(' '));
+  const ids = new Set(persons.map((p) => p.id));
+  const seen = new Set<string>();
+  const linked: CouplePair[] = [];
+  for (const key of couples) {
+    // The shared reader returns null for an ambiguous key; guessing would
+    // export a different couple than the chart holds.
+    const pair = coupleFromKey(key);
+    if (!pair) continue;
+    const [a, b] = pair;
+    if (!a || !b || a === b || !ids.has(a) || !ids.has(b)) continue;
+    const normalized = coupleKey(a, b);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    const sorted = coupleFromKey(normalized);
+    if (sorted) linked.push(sorted);
+  }
+  return {
+    schema_version: 1,
+    persons: persons.map((p) => ({
+      ...p,
+      mother_id: p.mother_id ?? null,
+      father_id: p.father_id ?? null,
+      // JSON carries the twin link; the PED table below cannot.
+      twin_id: p.twin_id ?? null,
+      twin_zygosity: p.twin_zygosity ?? null,
+    })),
+    config,
+    couples: linked,
+  };
+}
+
+/**
+ * Fields of the solver wire payload (`schema/solver-input.json`) that are not
+ * part of the pedigree file format. A file carrying one is a wire payload,
+ * not a chart: reading it here would silently discard declared marker
+ * evidence, so the import refuses instead.
+ */
+const WIRE_ONLY_FIELDS = [
+  'marker_evidence',
+  'target_modes',
+  'target_individual_id',
+  'target_partner_id',
+] as const;
+
+/**
+ * A required config probability from a file: absent keeps the default an old
+ * file was written against, anything present must be a finite number in
+ * [0, 1]. The solver clamps out-of-range numbers when it is handed a payload
+ * in memory, but a file is user data worth refusing over — silently changing
+ * a penetrance the author wrote would be a different pedigree, not a repaired
+ * one.
+ */
+function configNumber(value: unknown, field: string, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(
+      `Config field "${field}" must be a finite number between 0 and 1, got ${String(value)}.`,
+    );
+  }
+  return value;
+}
+
+export function parsePedigreeFile(text: string): PedigreeFile {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(
+      'This file is not valid JSON, so it cannot be read as a pedigree. PED tables are read from a .ped or .txt file.',
+    );
+  }
+  if (!raw || typeof raw !== 'object') throw new Error('The file does not contain a JSON object.');
+  const candidate = raw as Partial<PedigreeFile>;
+  for (const field of WIRE_ONLY_FIELDS) {
+    if (Object.hasOwn(candidate, field)) {
+      throw new Error(
+        `This file carries "${field}", which belongs to the solver payload (schema/solver-input.json), not the pedigree file format. Open the chart JSON the app exported instead.`,
+      );
+    }
+  }
+  if (!Array.isArray(candidate.persons)) throw new Error('Missing "persons" array.');
+  const personCount = candidate.persons.length;
+  if (candidate.schema_version !== 1) {
+    throw new Error(
+      `Unsupported schema_version ${String(candidate.schema_version ?? '(missing)')}. This build reads version 1.`,
+    );
+  }
+  // The person cap, as soon as the count is known and before any per-person
+  // validation or the cycle walk: the App re-checks with the real file name,
+  // but this early throw is what refuses a hostile pick without validating or
+  // walking its cast. The parser was never handed the name, so it says
+  // "This file".
+  const tooMany = personCapRefusal('This file', personCount);
+  if (tooMany) throw new Error(tooMany);
+  // A file with no people is not a chart. The PED reader refuses an empty
+  // table; accepting `persons: []` here would make the two formats disagree
+  // about what an empty file means.
+  if (personCount === 0) throw new Error('The file holds no people.');
+  const seen = new Set<string>();
+  const persons = candidate.persons.map((person, index) => {
+    if (!person || typeof person !== 'object') throw new Error(`Person ${index} is not an object.`);
+    const p = person as Person;
+    if (!p.id || typeof p.id !== 'string') throw new Error(`Person ${index} is missing a string id.`);
+    const idProblem = personIdProblem(p.id);
+    if (idProblem) {
+      throw new Error(
+        `Person id "${p.id}" ${idProblem}; such an id cannot survive partner links or a PED table.`,
+      );
+    }
+    if (seen.has(p.id)) throw new Error(`Duplicate id "${p.id}".`);
+    seen.add(p.id);
+    if (!['Male', 'Female', 'Unknown'].includes(p.sex)) {
+      throw new Error(`Person "${p.label || p.id}" has an invalid sex value.`);
+    }
+    const generationLabel = typeof p.label === 'string' ? p.label : p.id;
+    // A parent id is null (no parent) or a non-empty string: `''` and `0` are
+    // neither, and coercing them to null would silently reparent a child. An
+    // absent field is an old file and stays "no parent".
+    const parentId = (value: unknown, field: string): string | null => {
+      if (value === undefined || value === null) return null;
+      if (typeof value !== 'string' || value === '') {
+        throw new Error(
+          `Person "${generationLabel}" has an invalid ${field} ${String(value)}; a parent must be null or a non-empty id.`,
+        );
+      }
+      return value;
+    };
+    // A boolean-or-absent flag is read strictly: `"false"` used to become true
+    // by truthiness, which inverts the author's meaning. Absent means false.
+    const flag = (value: unknown, field: string): boolean => {
+      if (value === undefined) return false;
+      if (typeof value !== 'boolean') {
+        throw new Error(
+          `Person "${generationLabel}" has an invalid ${field} ${String(value)}; it must be true or false.`,
+        );
+      }
+      return value;
+    };
+    // generation becomes an array index in layout, so it must be a whole row
+    // number: absent/null is fine, but a fraction, a negative, or a value past
+    // one row per person would freeze or garble the chart. Refuse it here
+    // rather than clamp a number the author may have meant literally.
+    const rawGeneration = (person as Partial<Person>).generation;
+    if (
+      rawGeneration !== undefined &&
+      rawGeneration !== null &&
+      (typeof rawGeneration !== 'number' ||
+        !Number.isInteger(rawGeneration) ||
+        rawGeneration < 0 ||
+        rawGeneration > personCount)
+    ) {
+      throw new Error(
+        `Person "${generationLabel}" has an invalid generation ${String(rawGeneration)}; it must be a whole number between 0 and ${personCount}.`,
+      );
+    }
+    return {
+      id: p.id,
+      label: typeof p.label === 'string' ? p.label : p.id,
+      sex: p.sex,
+      // Keep the tri-state: null is "not recorded", not "unaffected".
+      affected: p.affected === true ? true : p.affected === false ? false : null,
+      obligate_carrier: flag(p.obligate_carrier, 'obligate_carrier'),
+      deceased: flag(p.deceased, 'deceased'),
+      mother_id: parentId(p.mother_id, 'mother_id'),
+      father_id: parentId(p.father_id, 'father_id'),
+      generation: rawGeneration ?? null,
+      // A half-link or an unknown zygosity is no twin link; the solver would
+      // warn about it anyway, and a null keeps old files readable.
+      twin_id: typeof p.twin_id === 'string' && p.twin_id ? p.twin_id : null,
+      twin_zygosity:
+        p.twin_zygosity === 'MZ' || p.twin_zygosity === 'DZ' ? p.twin_zygosity : null,
+    };
+  });
+  const byId = new Map(persons.map((p) => [p.id, p]));
+  for (const person of persons) {
+    for (const parentId of [person.mother_id, person.father_id]) {
+      if (parentId && !seen.has(parentId)) {
+        throw new Error(`"${person.label}" references missing parent "${parentId}".`);
+      }
+    }
+    if (person.mother_id === person.id || person.father_id === person.id) {
+      throw new Error(`"${person.label}" cannot be their own parent.`);
+    }
+    if (person.mother_id && person.mother_id === person.father_id) {
+      throw new Error(`"${person.label}" lists the same person as both parents.`);
+    }
+  }
+
+  // Two men, or two women, cannot reproduce, so a child cannot have two
+  // parents of the same sex.
+  for (const person of persons) {
+    if (!person.mother_id || !person.father_id) continue;
+    const mother = byId.get(person.mother_id);
+    const father = byId.get(person.father_id);
+    if (!mother || !father) continue;
+    if (!canBePartners(mother.sex, father.sex)) {
+      throw new Error(
+        `"${person.label}" has two ${mother.sex === 'Male' ? 'male' : 'female'} parents (${mother.label} and ${father.label}), which cannot reproduce.`,
+      );
+    }
+  }
+
+  // The same cycle refusal the PED import applies, through the one shared
+  // check in relationships.ts, before a cycle can reach layout or the solver.
+  const cycle = parentCycleProblem(persons);
+  if (cycle) throw new Error(cycle);
+
+  // Absent is an old file; anything present must be an array. A string such as
+  // "a|b" used to read as no couples at all, while a malformed element inside
+  // an array was refused: the two spellings of the same mistake disagreed.
+  if (candidate.couples !== undefined && !Array.isArray(candidate.couples)) {
+    throw new Error('The "couples" field must be an array of partner pairs.');
+  }
+  const rawCouples = candidate.couples ?? [];
+  const coupleSeen = new Set<string>();
+  const couples: CouplePair[] = [];
+  rawCouples.forEach((pair, index) => {
+    if (!Array.isArray(pair) || pair.length !== 2) {
+      throw new Error(`Couple ${index} must be a pair of person ids.`);
+    }
+    const [a, b] = pair;
+    if (typeof a !== 'string' || typeof b !== 'string' || !seen.has(a) || !seen.has(b)) {
+      throw new Error(`Couple ${index} references a missing person.`);
+    }
+    if (a === b) throw new Error(`Couple ${index} links a person to themselves.`);
+    const personA = byId.get(a);
+    const personB = byId.get(b);
+    if (personA && personB && !canBePartners(personA.sex, personB.sex)) {
+      throw new Error(
+        `Couple ${index} links ${personA.label} and ${personB.label}, who are both ${
+          personA.sex === 'Male' ? 'male' : 'female'
+        } and cannot reproduce.`,
+      );
+    }
+    const key = coupleKey(a, b);
+    if (coupleSeen.has(key)) return;
+    coupleSeen.add(key);
+    // The pair as read, never round-tripped through the key: a `|` in an id
+    // would split it into a different couple (the import above rejects those
+    // ids, and old files still deserve exact pairs).
+    couples.push(a < b ? [a, b] : [b, a]);
+  });
+
+  // A couple that shares a child is a couple even without an explicit line,
+  // and the PED reader stores exactly that. Deriving the same union here keeps
+  // `state.couples` and the imported-chart fingerprint identical for the same
+  // pedigree whichever format it arrived in. Explicit lines come first, so a
+  // file's own order is preserved.
+  for (const person of persons) {
+    if (!person.mother_id || !person.father_id) continue;
+    const key = coupleKey(person.mother_id, person.father_id);
+    if (coupleSeen.has(key)) continue;
+    coupleSeen.add(key);
+    couples.push(
+      person.mother_id < person.father_id
+        ? [person.mother_id, person.father_id]
+        : [person.father_id, person.mother_id],
+    );
+  }
+
+  const config = candidate.config;
+  const founderInbreeding = config?.founder_inbreeding;
+  return {
+    schema_version: 1,
+    persons,
+    config: {
+      penetrance: configNumber(config?.penetrance, 'penetrance', 1),
+      phenocopy_rate: configNumber(config?.phenocopy_rate, 'phenocopy_rate', 0),
+      de_novo_rate: configNumber(config?.de_novo_rate, 'de_novo_rate', 0),
+      allele_freq_q: configNumber(config?.allele_freq_q, 'allele_freq_q', 0.01),
+      // Optional: an old file without the field, or null, is off. A number is
+      // kept in [0, 1]; anything else is off rather than rejecting the import.
+      founder_inbreeding:
+        typeof founderInbreeding === 'number' && Number.isFinite(founderInbreeding)
+          ? Math.min(1, Math.max(0, founderInbreeding))
+          : null,
+    },
+    couples,
+  };
+}

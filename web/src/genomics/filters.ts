@@ -1,0 +1,205 @@
+/**
+ * Pure filtering, sorting and aggregation over genotype calls.
+ *
+ * Kept free of React and of IndexedDB so it can be tested in the node
+ * environment that the rest of the suite already uses.
+ */
+import {
+  CALL_STATUSES,
+  emptyStatusCounts,
+  hasObservation,
+  type CallRow,
+  type CallStatus,
+  type GenotypeCall,
+  type Marker,
+} from '../types/genomics';
+import { allelesOf } from './markerEvidence';
+
+export interface GenomicFilter {
+  individualId: string | null;
+  markerId: string | null;
+  chromosome: string | null;
+  gene: string | null;
+  positionFrom: number | null;
+  positionTo: number | null;
+  genotype: string | null;
+  status: CallStatus | 'Any';
+  /** Raw search text, as typed. Resolution to marker ids lives in the store. */
+  search: string;
+  /** Marker ids the search resolved to. `null` means "search did not run". */
+  markerIds: string[] | null;
+}
+
+export const EMPTY_FILTER: GenomicFilter = {
+  individualId: null,
+  markerId: null,
+  chromosome: null,
+  gene: null,
+  positionFrom: null,
+  positionTo: null,
+  genotype: null,
+  status: 'Any',
+  search: '',
+  markerIds: null,
+};
+
+export type SortKey = 'position' | 'markerId' | 'gene' | 'genotype' | 'status' | 'quality';
+export type SortDir = 'asc' | 'desc';
+
+export function filterIsActive(filter: GenomicFilter): boolean {
+  return Boolean(
+    filter.chromosome ||
+      filter.gene ||
+      filter.genotype ||
+      filter.status !== 'Any' ||
+      filter.search.trim() ||
+      filter.positionFrom !== null ||
+      filter.positionTo !== null ||
+      filter.markerId,
+  );
+}
+
+/** Human path for the breadcrumb: `Genome / Chr 17 / BRCA1`. */
+export function filterPath(filter: GenomicFilter): string[] {
+  const path = ['Genome'];
+  if (filter.chromosome) path.push(`Chr ${filter.chromosome}`);
+  if (filter.positionFrom !== null || filter.positionTo !== null) {
+    path.push(`${filter.positionFrom ?? '…'}–${filter.positionTo ?? '…'}`);
+  }
+  if (filter.gene) path.push(filter.gene);
+  if (filter.markerId) path.push(filter.markerId);
+  if (filter.search.trim()) path.push(`“${filter.search.trim()}”`);
+  return path;
+}
+
+/**
+ * Does this call pass the filter?
+ *
+ * `marker` is only consulted for fields the call row does not carry. The store
+ * passes the marker for the rows it materialises; a predicate-only pass over a
+ * cursor may omit it, which is why every marker-dependent field is optional.
+ */
+export function matchesCall(call: GenotypeCall, marker: Marker | null, filter: GenomicFilter): boolean {
+  if (filter.individualId && call.individualId !== filter.individualId) return false;
+  if (filter.markerId && call.markerId !== filter.markerId) return false;
+  if (filter.chromosome && call.chromosome !== filter.chromosome) return false;
+  if (filter.gene && (call.gene ?? '') !== filter.gene) return false;
+  if (filter.positionFrom !== null && call.position < filter.positionFrom) return false;
+  if (filter.positionTo !== null && call.position > filter.positionTo) return false;
+  if (filter.status !== 'Any' && call.status !== filter.status) return false;
+  if (filter.genotype) {
+    if (call.genotype === null) return false;
+    if (normaliseGenotypeKey(call.genotype) !== normaliseGenotypeKey(filter.genotype)) return false;
+  }
+  if (filter.markerIds && !filter.markerIds.includes(call.markerId)) return false;
+  if (marker) {
+    // Only used to disambiguate when a stored call row has no chromosome yet.
+    if (!call.chromosome && marker.chromosome && filter.chromosome) {
+      if (marker.chromosome !== filter.chromosome) return false;
+    }
+  }
+  return true;
+}
+
+/** `A/G` and `GA` are the same call. Used for filter matching only. */
+export function normaliseGenotypeKey(genotype: string): string {
+  const trimmed = genotype.trim().toUpperCase();
+  if (trimmed.includes('/') || trimmed.includes('|')) {
+    return trimmed.split(/[/|]/).filter(Boolean).sort().join('');
+  }
+  return trimmed;
+}
+
+/**
+ * Display a stored genotype with its alleles separated: `AG` → `A/G`.
+ *
+ * The same allele reading as {@link allelesOf}: a bare two-base token is two
+ * single-base alleles, while a longer token is one indel allele, so `A/AT`
+ * stays `A/AT` instead of becoming `A/A/T`.
+ */
+export function formatGenotype(genotype: string): string {
+  const alleles = allelesOf(genotype);
+  return alleles ? alleles.join('/') : genotype;
+}
+
+/** Strip a `chr` prefix and upper-case the sex/MT chromosomes. Never guesses. */
+export function normaliseChromosome(raw: string): string {
+  const trimmed = raw.trim().replace(/^chr/i, '');
+  const upper = trimmed.toUpperCase();
+  if (upper === 'M') return 'MT';
+  if (upper === 'X' || upper === 'Y' || upper === 'MT') return upper;
+  return upper;
+}
+
+const STATUS_ORDER: Record<CallStatus, number> = {
+  Called: 0,
+  LowQuality: 1,
+  NoCall: 2,
+  NotTested: 3,
+  Missing: 4,
+};
+
+export function sortRows(rows: CallRow[], key: SortKey, dir: SortDir): CallRow[] {
+  const sign = dir === 'asc' ? 1 : -1;
+  const value = (row: CallRow): string | number => {
+    switch (key) {
+      case 'position':
+        return row.call.position;
+      case 'markerId':
+        return row.marker?.rsid ?? row.call.markerId;
+      case 'gene':
+        return row.call.gene ?? '\uffff';
+      case 'genotype':
+        return row.call.genotype ?? '\uffff';
+      case 'status':
+        return STATUS_ORDER[row.call.status];
+      case 'quality':
+        return row.call.quality ?? -1;
+    }
+  };
+  return [...rows].sort((a, b) => {
+    const left = value(a);
+    const right = value(b);
+    if (typeof left === 'number' && typeof right === 'number') return (left - right) * sign;
+    return String(left).localeCompare(String(right), undefined, { numeric: true }) * sign;
+  });
+}
+
+export interface GenotypeSlice {
+  genotype: string;
+  label: string;
+  count: number;
+  individualIds: string[];
+}
+
+export function genotypeDistribution(rows: CallRow[]): GenotypeSlice[] {
+  const byGenotype = new Map<string, GenotypeSlice>();
+  for (const row of rows) {
+    if (!hasObservation(row.call.status)) continue;
+    const key = normaliseGenotypeKey(row.call.genotype ?? '');
+    const slice = byGenotype.get(key) ?? {
+      genotype: key,
+      label: formatGenotype(row.call.genotype ?? '') || CALL_STATUSES[0],
+      count: 0,
+      individualIds: [],
+    };
+    slice.count += 1;
+    slice.individualIds.push(row.call.individualId);
+    byGenotype.set(key, slice);
+  }
+  return [...byGenotype.values()].sort((a, b) => b.count - a.count || a.genotype.localeCompare(b.genotype));
+}
+
+export function statusCounts(rows: CallRow[]): Record<CallStatus, number> {
+  const counts = emptyStatusCounts();
+  for (const row of rows) counts[row.call.status] += 1;
+  return counts;
+}
+
+/** Called ÷ recorded. `null` when there is nothing to divide by. */
+export function completeness(rows: CallRow[]): number | null {
+  if (rows.length === 0) return null;
+  let called = 0;
+  for (const row of rows) if (row.call.status === 'Called') called += 1;
+  return called / rows.length;
+}

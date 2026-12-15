@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://genped.dev/schema/pedigree.json",
+  "title": "GenPed Pedigree File",
+  "description": "The schema-v1 pedigree FILE the app exports and imports (toPedigreeFile / parsePedigreeFile). It deliberately excludes the solver-only fields (marker_evidence, target_modes, target_individual_id, target_partner_id), which live in schema/solver-input.json; the importer refuses a file that carries them rather than silently discarding declared evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "persons", "config"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "persons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "sex", "affected", "obligate_carrier", "deceased"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string" },
+          "sex": { "type": "string", "enum": ["Male", "Female", "Unknown"] },
+          "affected": {
+            "type": ["boolean", "null"],
+            "description": "true = affected, false = unaffected, null = phenotype not recorded (no evidence)."
+          },
+          "obligate_carrier": { "type": "boolean" },
+          "deceased": { "type": "boolean" },
+          "mother_id": { "type": ["string", "null"] },
+          "father_id": { "type": ["string", "null"] },
+          "generation": { "type": ["integer", "null"], "minimum": 0 },
+          "twin_id": {
+            "type": ["string", "null"],
+            "description": "The co-twin's person id, recorded on both twins. null or absent means not a twin. A one-sided or dangling link is ignored by the solver and warned about."
+          },
+          "twin_zygosity": {
+            "type": ["string", "null"],
+            "enum": ["MZ", "DZ", null],
+            "description": "MZ twins share one genotype; DZ twins are ordinary full siblings. null means not a twin."
+          }
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["penetrance", "phenocopy_rate", "de_novo_rate", "allele_freq_q"],
+      "properties": {
+        "penetrance": { "type": "number", "minimum": 0, "maximum": 1 },
+        "phenocopy_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "de_novo_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "allele_freq_q": { "type": "number", "minimum": 0, "maximum": 1 },
+        "founder_inbreeding": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Inbreeding coefficient F of the founders themselves. null or absent means unrelated founders (F = 0). This is not the shared-ancestry F displayed for the drawn pedigree, which the solver integrates through loops."
+        }
+      }
+    },
+    "couples": {
+      "type": ["array", "null"],
+      "description": "Explicit partner links between people who may not share a child yet.",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

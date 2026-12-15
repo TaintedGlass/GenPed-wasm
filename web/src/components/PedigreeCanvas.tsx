@@ -1,0 +1,1311 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
+import { phenotypeLabel, type Person } from '../types/genetics';
+import { CALL_STATUS_CODE, CALL_STATUS_LABEL, type MarkerOverlay } from '../types/genomics';
+import {
+  computeGenerations,
+  fitSheet,
+  isConsanguineous,
+  roman,
+  type Point,
+  type Rect,
+} from '../engine/layout';
+import { coupleKey, type CoupleEdge } from '../engine/relationships';
+import { MAX_ZOOM, clampZoom } from '../engine/zoom';
+import { useThemeColors, type ThemeColors } from '../theme';
+import { IconSearch, IconZoomIn, IconZoomOut } from './icons';
+
+interface Props {
+  persons: Person[];
+  positions: Record<string, Point>;
+  selectedId: string | null;
+  evidenceRoles?: Record<string, string>;
+  conflictIds: string[];
+  showConflicts: boolean;
+  onSelect: (id: string | null) => void;
+  onMove: (id: string, x: number, y: number) => void;
+  /** The finite sheet the chart is drawn on. `null` means "fit the cast". */
+  sheet: Rect | null;
+  extraCouples?: CoupleEdge[];
+  svgRef: RefObject<SVGSVGElement | null>;
+  /** Optional external zoom mode control. */
+  zoomMode?: boolean;
+  onZoomModeChange?: (enabled: boolean) => void;
+  /**
+   * A selected marker drawn beside each node. Absent means "no record in the
+   * dataset", which is a different state from a no-call and is labelled as such.
+   */
+  markerOverlay?: MarkerOverlay | null;
+}
+
+interface Couple {
+  mother: Person;
+  father: Person;
+  children: Person[];
+}
+
+const NODE_HALF = 21;
+const ZOOM_STEP = 1.35;
+const LONG_PRESS_MS = 260;
+/** Nodes stay this far inside the sheet, so a shape and its label never clip. */
+const INSET_X = 34;
+const INSET_TOP = 34;
+const INSET_BOTTOM = 64;
+
+function shapeFor(person: Person, fill: string, colors: ThemeColors) {
+  const strokeProps = {
+    stroke: colors.ink,
+    strokeWidth: 1.7,
+    fill,
+    className: 'node-shape',
+    // The phenotype is also a data attribute, so a forced-colours stylesheet
+    // can tell affected, unaffected and unknown apart by fill vs open vs dashed
+    // even when every author colour has been replaced by a system colour.
+    'data-phenotype':
+      person.affected === null ? 'unknown' : person.affected ? 'affected' : 'unaffected',
+    // A phenotype that was never recorded is drawn with a dashed outline. It is a
+    // shape difference, not a colour one, so it survives greyscale and colour
+    // blindness, and it cannot be mistaken for "unaffected".
+    ...(person.affected === null ? { strokeDasharray: '5 3' } : {}),
+  };
+
+  if (person.sex === 'Male') {
+    return <rect x={-18} y={-20} width={36} height={40} rx={0.5} {...strokeProps} />;
+  }
+  if (person.sex === 'Female') {
+    return <circle cx={0} cy={0} r={20.5} {...strokeProps} />;
+  }
+  return <path d="M0 -23 L23 0 L0 23 L-23 0 Z" {...strokeProps} />;
+}
+
+function topOf(person: Person): number {
+  return person.sex === 'Unknown' ? 23 : 21;
+}
+
+/**
+ * The key to the drawing. Four marks, one of them the product's signature: a
+ * square that is filled, hollow, hollow-dashed or hollow-with-a-dot says what is
+ * known about a person without relying on colour.
+ */
+function keyMarks(colors: ThemeColors) {
+  return [
+    { id: 'affected', label: 'affected', fill: colors.ink, dash: false },
+    { id: 'unaffected', label: 'unaffected', fill: colors.paper, dash: false },
+    { id: 'unknown', label: 'not recorded', fill: colors.paper, dash: true },
+    { id: 'carrier', label: 'known carrier', fill: colors.paper, dash: false, dot: true },
+  ] as const;
+}
+
+export function PedigreeKey() {
+  const COLORS = useThemeColors();
+  const KEY_MARKS = keyMarks(COLORS);
+  return (
+    <ul className="ped-key" aria-label="Pedigree key">
+      {KEY_MARKS.map((mark) => (
+        <li key={mark.id}>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <rect
+              x="1.5"
+              y="1.5"
+              width="11"
+              height="11"
+              fill={mark.fill}
+              stroke={COLORS.ink}
+              strokeWidth="1.6"
+              strokeDasharray={mark.dash ? '3.5 2' : undefined}
+            />
+            {'dot' in mark && mark.dot ? <circle cx="7" cy="7" r="2.4" fill={COLORS.ink} /> : null}
+          </svg>
+          {mark.label}
+        </li>
+      ))}
+      <li>
+        <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
+          <rect
+            x="1"
+            y="1.5"
+            width="20"
+            height="11"
+            rx="3"
+            fill={COLORS.paper}
+            stroke={COLORS.ink}
+            strokeWidth="1.4"
+          />
+          <text x="11" y="10" textAnchor="middle" fontSize="7" fontWeight="700" fill={COLORS.ink}>
+            MZ
+          </text>
+        </svg>
+        twin badge (MZ shares one genotype)
+      </li>
+      <li className="ped-key-shapes">square male · circle female · diamond sex not recorded</li>
+    </ul>
+  );
+}
+
+export function PedigreeCanvas({
+  persons,
+  positions,
+  selectedId,
+  evidenceRoles = {},
+  conflictIds,
+  showConflicts,
+  onSelect,
+  onMove,
+  sheet,
+  extraCouples,
+  svgRef,
+  zoomMode: externalZoomMode,
+  onZoomModeChange,
+  markerOverlay = null,
+}: Props) {
+  // The drawing follows the theme: same tokens as the stylesheet, read here
+  // because an SVG attribute cannot inherit a CSS variable.
+  const COLORS = useThemeColors();
+  const drag = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  /** Set when a pointer gesture already performed the selection. */
+  const handledByPointer = useRef(false);
+  /** Set when a long-press gesture turned into a chart pan. */
+  const panned = useRef(false);
+  const pan = useRef<{
+    startX: number;
+    startY: number;
+    centerX: number;
+    centerY: number;
+    scaleX: number;
+    scaleY: number;
+    viewW: number;
+    viewH: number;
+    active: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+
+  /**
+   * `zoom` IS the rendered factor: view width = sheet width / zoom, with no
+   * boost multiplied in at render time. The opening factor (the readable
+   * floor baked in once, below) replaces this placeholder 1 in an effect as
+   * soon as the frame has been measured — see `defaultFactorRef`.
+   */
+  const [zoom, setZoom] = useState(1);
+  const [center, setCenter] = useState<Point | null>(null);
+  const [panning, setPanning] = useState(false);
+  const [internalZoomMode, setInternalZoomMode] = useState(false);
+  /**
+   * The chart is one tab stop, not one per person.
+   *
+   * The roving stop follows the last node focused with the keyboard, then the
+   * selection, then the first person. Arrow keys move it between people;
+   * Shift+arrows nudge the node's position, which used to be the plain arrow
+   * behaviour and made the chart impossible to traverse with Tab.
+   *
+   * Only keyboard paths write `focusId` (the arrow move below): a pointer
+   * focus also fires the node's `onFocus`, and recording that made the tab
+   * stop stay on the last clicked node after the selection moved elsewhere —
+   * and re-rendered the whole canvas on every node focus. Pointer selection
+   * clears `focusId` instead (FIX-C 6): without that, a keyboard focus left
+   * over from arrow navigation kept the tab stop on a stale node after the
+   * selection moved by mouse. Mouse use moves the selection, and the
+   * selection is the fallback below, so Tab lands back on the selected
+   * person.
+   */
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const nodeRefs = useRef(new Map<string, SVGGElement>());
+  const rovingId =
+    (focusId && persons.some((person) => person.id === focusId) ? focusId : null) ??
+    (selectedId && persons.some((person) => person.id === selectedId) ? selectedId : null) ??
+    persons[0]?.id ??
+    null;
+  const focusNode = (id: string) => {
+    setFocusId(id);
+    nodeRefs.current.get(id)?.focus();
+  };
+  /** The nearest person in one direction, so an arrow key lands somewhere. */
+  const moveNodeFocus = (from: string, dx: number, dy: number) => {
+    const origin = positions[from];
+    if (!origin) return;
+    let best: { id: string; score: number } | null = null;
+    for (const person of persons) {
+      if (person.id === from) continue;
+      const point = positions[person.id];
+      if (!point) continue;
+      const vx = point.x - origin.x;
+      const vy = point.y - origin.y;
+      const along = vx * dx + vy * dy;
+      if (along <= 0) continue;
+      const across = Math.abs(vx * dy - vy * dx);
+      const score = along + across * 2;
+      if (!best || score < best.score) best = { id: person.id, score };
+    }
+    if (best) focusNode(best.id);
+  };
+
+  /**
+   * The latest zoom and center, readable synchronously.
+   *
+   * Wheel events arrive in bursts faster than React re-renders. Reading the
+   * state from the render closure would make every event in a burst compute
+   * from the same old zoom, so the burst would count as a single step. The
+   * refs are written whenever the view is committed, so events compound.
+   *
+   * `zoomRef` holds the rendered factor (clamped to the readable range);
+   * `defaultFactorRef` holds the captured opening factor for the current
+   * chart identity — the value Reset restores exactly. `null` means nothing
+   * has been captured yet (the frame has not been measured).
+   */
+  const zoomRef = useRef(1);
+  const centerRef = useRef<Point | null>(null);
+  const defaultFactorRef = useRef<number | null>(null);
+  const applyView = (nextZoom: number, nextCenter: Point | null) => {
+    zoomRef.current = nextZoom;
+    centerRef.current = nextCenter;
+    setZoom(nextZoom);
+    setCenter(nextCenter);
+  };
+
+  const zoomMode = externalZoomMode ?? internalZoomMode;
+  const setZoomMode = (enabled: boolean) => {
+    if (externalZoomMode !== undefined) {
+      onZoomModeChange?.(enabled);
+    } else {
+      setInternalZoomMode(enabled);
+    }
+  };
+
+  const generations = useMemo(() => computeGenerations(persons), [persons]);
+
+  /**
+   * How many characters a node's label may keep.
+   *
+   * Sibling nodes sit as close as 92px apart, and a 24-character label is
+   * 279px wide: it used to run over both neighbours. The slot is the gap to
+   * the nearest node on the same row, at roughly 6.4px per character. The
+   * full text stays in the node's <title>.
+   */
+  const labelSlots = useMemo(() => {
+    const slots = new Map<string, number>();
+    const points = persons
+      .map((person) => ({ id: person.id, point: positions[person.id] }))
+      .filter((entry): entry is { id: string; point: Point } => Boolean(entry.point));
+    // Nodes on one row differ by a row height in y, so grouping by y turns the
+    // all-pairs gap search into one sort per row: the nearest neighbour on a
+    // sorted row is the adjacent entry. The 1px tolerance keeps a hand-dragged
+    // node on the row it visually shares.
+    const rows: { id: string; x: number }[][] = [];
+    let rowY = Number.NaN;
+    for (const entry of [...points].sort((a, b) => a.point.y - b.point.y)) {
+      const row = rows[rows.length - 1];
+      if (!row || Math.abs(entry.point.y - rowY) > 1) {
+        rows.push([]);
+        rowY = entry.point.y;
+      }
+      rows[rows.length - 1].push({ id: entry.id, x: entry.point.x });
+    }
+    for (const row of rows) {
+      row.sort((a, b) => a.x - b.x);
+      for (let index = 0; index < row.length; index += 1) {
+        const left = index > 0 ? Math.abs(row[index].x - row[index - 1].x) : Infinity;
+        const right =
+          index < row.length - 1 ? Math.abs(row[index + 1].x - row[index].x) : Infinity;
+        const gap = Math.min(left, right);
+        const width = Number.isFinite(gap) ? gap : 184;
+        slots.set(row[index].id, Math.max(6, Math.floor((width - 12) / 6.4)));
+      }
+    }
+    return slots;
+  }, [persons, positions]);
+
+  const couples = useMemo(() => {
+    const byId = new Map(persons.map((p) => [p.id, p]));
+    const map = new Map<string, Couple>();
+    const linked = new Set<string>();
+    for (const p of persons) {
+      if (!p.mother_id || !p.father_id) continue;
+      const mother = byId.get(p.mother_id);
+      const father = byId.get(p.father_id);
+      if (!mother || !father) continue;
+      const key = `${mother.id}|${father.id}`;
+      const existing = map.get(key);
+      if (existing) existing.children.push(p);
+      else map.set(key, { mother, father, children: [p] });
+      linked.add(coupleKey(mother.id, father.id));
+    }
+    if (extraCouples) {
+      for (const [a, b] of extraCouples) {
+        if (a === b) continue;
+        const pairKey = coupleKey(a, b);
+        if (linked.has(pairKey)) continue;
+        const personA = byId.get(a);
+        const personB = byId.get(b);
+        if (!personA || !personB) continue;
+        linked.add(pairKey);
+        const mother =
+          personA.sex === 'Female' ? personA : personB.sex === 'Female' ? personB : personA;
+        const father = mother.id === personA.id ? personB : personA;
+        map.set(pairKey, { mother, father, children: [] });
+      }
+    }
+    return [...map.values()];
+  }, [persons, extraCouples]);
+
+  const singleParents = useMemo(() => {
+    const byId = new Map(persons.map((p) => [p.id, p]));
+    return persons
+      .map((child) => {
+        const hasMother = child.mother_id ? byId.get(child.mother_id) : undefined;
+        const hasFather = child.father_id ? byId.get(child.father_id) : undefined;
+        if (Boolean(hasMother) === Boolean(hasFather)) return null;
+        return { child, parent: hasMother ?? hasFather! };
+      })
+      .filter((entry): entry is { child: Person; parent: Person } => Boolean(entry));
+  }, [persons]);
+
+  // The sheet the chart sits on. Finite by design: only the grow controls make
+  // it bigger, so a dragged node can never wander into an unbounded void and
+  // disappear behind the shell.
+  const contentFit = useMemo(() => {
+    const points = persons
+      .map((p) => positions[p.id])
+      .filter((p): p is Point => Boolean(p));
+    return fitSheet(points);
+  }, [persons, positions]);
+
+  // Frozen: the sheet lives in the chart, not in this component's render, so
+  // the paper cannot chase the node that is being dragged. `null` means the
+  // chart has never been resized — we capture the first fit as a guard, then
+  // wait for the outside effect to commit the real sheet.
+  const [frozenFit] = useState(() => contentFit);
+  const box = sheet ?? frozenFit;
+
+  /** Keeps a node, its label and its carrier dot inside the sheet. */
+  const clampPoint = (point: Point): Point => ({
+    x: Math.min(Math.max(point.x, box.x + INSET_X), box.x + box.width - INSET_X),
+    y: Math.min(Math.max(point.y, box.y + INSET_TOP), box.y + box.height - INSET_BOTTOM),
+  });
+
+  const conflictSet = new Set(showConflicts ? conflictIds : []);
+  const personById = useMemo(() => new Map(persons.map((p) => [p.id, p])), [persons]);
+  const maxGen = persons.length ? Math.max(...persons.map((p) => generations.get(p.id) ?? 0)) : 0;
+
+  // How large the sheet actually draws. Measured in a layout effect, before
+  // the browser paints, so the first painted viewBox is already the fitted
+  // one. Reading it in a passive effect instead painted the unmeasured view
+  // first and then shifted the whole chart when the measurement landed.
+  const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const read = () => {
+      const rect = svg.getBoundingClientRect();
+      if (rect.width && rect.height) setFrame({ width: rect.width, height: rect.height });
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(read);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [svgRef]);
+
+  /**
+   * The floor on how small a node may draw.
+   *
+   * Fitting the whole sheet into the frame is right for a small pedigree, but a
+   * tall one shrinks its people until the labels are unreadable. Below this
+   * on-screen scale the view stops shrinking and lets the finite sheet overflow
+   * the frame instead: pan and zoom already exist for that.
+   *
+   * The protection applies only to the axis that limits the fit. On a phone
+   * the sheet is wider than the frame: applied there, the floor held the
+   * viewBox at the frame width and cropped the child out of the chart, and
+   * the pill read a phantom 122% at the default view. `preserveAspectRatio`
+   * already letterboxes a width-bound sheet whole, so it needs no floor.
+   *
+   * The opening factor is the factor the old zoom state 1 rendered
+   * (fit × boost, i.e. 1 whenever the floor engages) — baked into the zoom
+   * state itself, so no boost multiplier remains to drift with the frame.
+   */
+  const MIN_RENDER_SCALE = 1;
+  const openingFactorFor = (size: { width: number; height: number }) => {
+    const fitWidth = size.width / box.width;
+    const fitHeight = size.height / box.height;
+    if (fitHeight >= fitWidth) return 1;
+    const fit = Math.min(fitWidth, fitHeight);
+    return fit > 0 && fit < MIN_RENDER_SCALE ? MIN_RENDER_SCALE / fit : 1;
+  };
+
+  // Any deviation from the captured opening view keeps the controls on
+  // screen, in both directions: zooming out past the opening factor must not
+  // hide the buttons needed to come back. The percentage is relative to the
+  // opening factor, so 100% is the opening view wherever the floor put it.
+  const openingFactor = defaultFactorRef.current;
+  const zoomed =
+    openingFactor !== null &&
+    (Math.abs(zoom - openingFactor) > 0.001 * Math.max(1, openingFactor) || center !== null);
+  const zoomPercent = Math.round((zoom / (openingFactor ?? 1)) * 100);
+
+  /**
+   * How big a chart unit draws on screen, for label legibility.
+   *
+   * A wide cast fits by width only, so the render scale can fall far below 1
+   * (0.3 at the 26-founder fit on desktop): fixed 12.5-unit labels then draw
+   * at ~3.7px and overlap into mush. Counter-scale the label font by
+   * 1/scale, clamped to ×2.2 so labels never balloon when zoomed in, and
+   * fade a label whose rendered height would still fall under 6px instead
+   * of drawing illegible text over its neighbours. At the scale of a normal
+   * chart (≥ 1) the factor is exactly 1 and the label is pixel-identical.
+   */
+  const renderScale = frame ? Math.min(frame.width / box.width, frame.height / box.height) * clampZoom(zoom) : 1;
+  const labelFontScale = renderScale > 0 && renderScale < 1 ? Math.min(1 / renderScale, 2.2) : 1;
+  const labelFontSize = 12.5 * labelFontScale;
+  const labelOpacity = renderScale > 0 && 12.5 * renderScale * labelFontScale < 6 ? 0.45 : 1;
+
+  /**
+   * Capture the opening factor once per chart identity, from the *settled*
+   * frame, and freeze it as the default Reset restores.
+   *
+   * The frame settles after the chart loads (solve chrome appearing, the
+   * sheet being committed): a default computed from the live frame at Reset
+   * time used a different boost than the opening view had, so Reset never
+   * reproduced that view. The capture is therefore redone only when the
+   * identity changes — a different cast (mount, preset swap, saved chart;
+   * tab switches remount this component) or a different sheet (grow
+   * controls, add-person enlargement) — or on a genuine window resize
+   * while the user sits at the default view (refit to the new window).
+   * Frame churn at a constant window size never redefines the opening
+   * view, and while the user has zoomed, a window resize leaves their
+   * factor alone.
+   */
+  const defaultIdentityRef = useRef<string | null>(null);
+  // Bumped precisely when the default is (re)captured, so the pill re-derives
+  // its percentage and visibility against the new default.
+  const [defaultVersion, setDefaultVersion] = useState(0);
+  void defaultVersion;
+
+  const applyDefault = (factor: number) => {
+    // Sitting at the default view? Follow the (re)captured opening factor.
+    // Sitting anywhere else? Leave the user's factor untouched. The initial
+    // zoom state 1 is the pre-capture placeholder, so the first capture
+    // lands the view on the opening factor directly.
+    //
+    // `wasAtDefault` must be read BEFORE `defaultFactorRef` is overwritten:
+    // compared against the NEW factor after the write, a sitting-at-default
+    // user never matches (old factor ≠ new factor whenever the frame
+    // changed), so a window resize left the viewBox frozen at the old
+    // factor while the pill computed a phantom percentage against the new
+    // default. Only the zoomRef===1 sentinel rescued charts whose opening
+    // factor was exactly 1.
+    const previousDefault = defaultFactorRef.current;
+    const wasAtDefault =
+      centerRef.current === null &&
+      previousDefault !== null &&
+      Math.abs(zoomRef.current - previousDefault) <= 0.001 * Math.max(1, previousDefault);
+    // Cap the captured default at MAX_ZOOM: the rendered factor is clamped
+    // to MAX_ZOOM, so an uncapped opening factor (a tall sheet whose fit is
+    // under MIN_RENDER_SCALE/MAX_ZOOM) would leave default ≠ rendered
+    // forever — a phantom zoomed pill at opening, and zoom-in / zoom-mode
+    // clicks that clamp back to where the view already is.
+    const capped = Math.min(factor, MAX_ZOOM);
+    defaultFactorRef.current = capped;
+    setDefaultVersion((version) => version + 1);
+    if (wasAtDefault || zoomRef.current === 1) applyView(clampZoom(capped), null);
+  };
+
+  useLayoutEffect(() => {
+    if (!frame) return;
+    const identity = [
+      persons.map((person) => person.id).join(','),
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+    ].join('|');
+    if (defaultIdentityRef.current !== identity) {
+      defaultIdentityRef.current = identity;
+      applyDefault(openingFactorFor(frame));
+      return;
+    }
+    // Same identity: only a genuine window resize refits, and only from the
+    // default view. The frame reading is re-measured at resize time rather
+    // than trusted from state, so a resize and the ResizeObserver tick it
+    // triggers cannot disagree about the new frame.
+    const onResize = () => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const atDefault =
+        centerRef.current === null &&
+        defaultFactorRef.current !== null &&
+        Math.abs(zoomRef.current - defaultFactorRef.current) <=
+          0.001 * Math.max(1, defaultFactorRef.current);
+      if (atDefault) applyDefault(openingFactorFor({ width: rect.width, height: rect.height }));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // `openingFactorFor`, `applyDefault` and `applyView` read refs/state
+    // setters only; their closures stay current through the refs they read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frame, persons, box, svgRef]);
+
+  // The rendered factor IS the zoom state, so `zoom` needs no boost. A null
+  // centre is the sheet centre — the opening view's centre — so Reset
+  // (captured factor, null centre) restores the opening viewBox exactly.
+  const view = useMemo(() => {
+    const factor = clampZoom(zoom);
+    const width = box.width / factor;
+    const height = box.height / factor;
+    const centerX = center?.x ?? box.x + box.width / 2;
+    const centerY = center?.y ?? box.y + box.height / 2;
+    return {
+      x: centerX - width / 2,
+      y: centerY - height / 2,
+      width,
+      height,
+    };
+  }, [box, zoom, center]);
+
+  const toSvgPoint = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
+    const result = point.matrixTransform(matrix.inverse());
+    return { x: result.x, y: result.y };
+  };
+
+  /**
+   * The viewport may not leave the sheet. Panning therefore stops at the paper
+   * edge instead of drifting into empty space where the chart looks blank.
+   */
+  const clampCenter = (point: Point, width: number, height: number): Point => {
+    const spanX = box.width - width;
+    const spanY = box.height - height;
+    const x =
+      spanX <= 0
+        ? box.x + box.width / 2
+        : Math.min(Math.max(point.x, box.x + width / 2), box.x + box.width - width / 2);
+    const y =
+      spanY <= 0
+        ? box.y + box.height / 2
+        : Math.min(Math.max(point.y, box.y + height / 2), box.y + box.height - height / 2);
+    return { x, y };
+  };
+
+  /** Where a press on the empty paper started, so a plain click can deselect. */
+  const paperPress = useRef<{ x: number; y: number } | null>(null);
+
+  const startPan = (clientX: number, clientY: number, pointerId: number) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    // preserveAspectRatio is `meet`, so the drawing scales uniformly by the
+    // smaller ratio; one chart unit is the same number of pixels on both axes.
+    const scale = Math.max(view.width / rect.width, view.height / rect.height);
+    pan.current = {
+      startX: clientX,
+      startY: clientY,
+      centerX: view.x + view.width / 2,
+      centerY: view.y + view.height / 2,
+      scaleX: scale,
+      scaleY: scale,
+      viewW: view.width,
+      viewH: view.height,
+      active: false,
+      timer: null,
+    };
+    pan.current.timer = setTimeout(() => {
+      if (!pan.current) return;
+      pan.current.active = true;
+      setPanning(true);
+    }, LONG_PRESS_MS);
+    try {
+      svg.setPointerCapture(pointerId);
+    } catch {
+      // Pointer capture is a convenience, not a requirement.
+    }
+  };
+
+  const zoomAtPoint = (point: Point) => {
+    // Zoom-mode click: at least 1.8× the opening scale, and at least 1.55×
+    // the current factor, so repeated clicks keep magnifying smoothly.
+    const opening = defaultFactorRef.current ?? 1;
+    const next = clampZoom(Math.max(1.8 * opening, zoomRef.current * 1.55));
+    applyView(next, clampCenter(point, box.width / next, box.height / next));
+    setZoomMode(false);
+  };
+
+  const zoomAtClient = (clientX: number, clientY: number) => {
+    zoomAtPoint(toSvgPoint(clientX, clientY));
+  };
+
+  /**
+   * Zoom around the pointer, keeping the point under the cursor fixed.
+   * Used by the mouse wheel, which zooms continuously while it spins.
+   *
+   * Zoom out stops at MIN_ZOOM: the drawing stays a legible overview rather
+   * than shrinking to a speck the user cannot find their way back from.
+   */
+  const zoomAtClientFactor = (clientX: number, clientY: number, factor: number) => {
+    const current = zoomRef.current;
+    const next = clampZoom(current * factor);
+    const point = toSvgPoint(clientX, clientY);
+    // The view currently on screen, from the refs rather than the render
+    // closure, so consecutive wheel events in one burst compound correctly.
+    // The zoom state is the rendered factor, so current/next are used as-is.
+    const currentWidth = box.width / current;
+    const currentHeight = box.height / current;
+    const currentCenter = centerRef.current ?? {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+    };
+    const fx = (point.x - (currentCenter.x - currentWidth / 2)) / currentWidth;
+    const fy = (point.y - (currentCenter.y - currentHeight / 2)) / currentHeight;
+    const width = box.width / next;
+    const height = box.height / next;
+    const x = point.x - fx * width;
+    const y = point.y - fy * height;
+    applyView(next, clampCenter({ x: x + width / 2, y: y + height / 2 }, width, height));
+    setZoomMode(false);
+  };
+
+  // The wheel belongs to the chart, not the page, whenever the pointer is
+  // over it. A native listener is needed to stop the page scrolling.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.0016);
+      zoomAtClientFactor(event.clientX, event.clientY, factor);
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  });
+
+  // A long-press still pending when the canvas unmounts must not fire into a
+  // component that is gone: it would set state on an unmounted tree. Pointer
+  // up and pointer cancel already clear it; this covers the press-and-vanish
+  // case (a tab switch mid-hold).
+  useEffect(
+    () => () => {
+      if (pan.current?.timer) clearTimeout(pan.current.timer);
+    },
+    [],
+  );
+
+  const changeZoom = (factor: number) => {
+    const next = clampZoom(zoomRef.current * factor);
+    applyView(
+      next,
+      centerRef.current
+        ? clampCenter(centerRef.current, box.width / next, box.height / next)
+        : null,
+    );
+  };
+
+  const resetZoom = () => {
+    // Reset restores the OPENING view: the factor captured when this chart
+    // identity loaded, at the sheet centre. `zoom` is the rendered factor
+    // itself, so this reproduces the opening viewBox exactly, whatever the
+    // frame measures by the time Reset is pressed. (Resetting to zoom
+    // state 1 did not: the old model multiplied it by a boost derived from
+    // the live frame, and the frame settles after load — banner/solve
+    // chrome — so the multiplier at reset differed from the opening one.)
+    applyView(clampZoom(defaultFactorRef.current ?? 1), null);
+    setZoomMode(false);
+  };
+
+  const handlePointerDown = (event: PointerEvent<SVGGElement>, id: string) => {
+    event.stopPropagation();
+    if (zoomMode) return;
+    // A secondary button produces no click to clear these one-shot flags, so
+    // it must not set them; a new press always starts a fresh gesture.
+    if (event.button !== 0) return;
+    handledByPointer.current = false;
+    panned.current = false;
+    const position = positions[id];
+    if (!position) return;
+    const local = toSvgPoint(event.clientX, event.clientY);
+    drag.current = {
+      id,
+      startX: local.x,
+      startY: local.y,
+      originX: position.x,
+      originY: position.y,
+      moved: false,
+    };
+    // A press held on a node becomes a chart pan, the same as on the paper:
+    // grabbing "through" the person works while a quick drag still moves them.
+    startPan(event.clientX, event.clientY, event.pointerId);
+  };
+
+  /** Long-press anywhere on the chart: drag the whole viewport, like a file. */
+  const handleCanvasPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0 || zoomMode) return;
+    panned.current = false;
+    paperPress.current = { x: event.clientX, y: event.clientY };
+    startPan(event.clientX, event.clientY, event.pointerId);
+  };
+
+  const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (pan.current) {
+      const dx = event.clientX - pan.current.startX;
+      const dy = event.clientY - pan.current.startY;
+      if (!pan.current.active) {
+        // A normal click or an early drag is not a pan. Drop the pending pan
+        // and let the movement below handle it, so dragging a node still works.
+        if (Math.hypot(dx, dy) > 8) {
+          if (pan.current.timer) clearTimeout(pan.current.timer);
+          pan.current = null;
+          setPanning(false);
+        } else {
+          return;
+        }
+      } else {
+        panned.current = true;
+        // The hold won the gesture: the node stays where it is and the sheet
+        // slides under the pointer.
+        drag.current = null;
+        const nextCenter = clampCenter(
+          {
+            x: pan.current.centerX - dx * pan.current.scaleX,
+            y: pan.current.centerY - dy * pan.current.scaleY,
+          },
+          pan.current.viewW,
+          pan.current.viewH,
+        );
+        // Keep the synchronous mirror in step: a wheel event right after a pan
+        // must zoom around the panned view, not the one before the drag.
+        centerRef.current = nextCenter;
+        setCenter(nextCenter);
+        return;
+      }
+    }
+    if (!drag.current) return;
+    const local = toSvgPoint(event.clientX, event.clientY);
+    const dx = local.x - drag.current.startX;
+    const dy = local.y - drag.current.startY;
+    if (Math.hypot(dx, dy) > 3) drag.current.moved = true;
+    if (drag.current.moved) {
+      const next = clampPoint({
+        x: drag.current.originX + dx,
+        y: drag.current.originY + dy,
+      });
+      onMove(drag.current.id, next.x, next.y);
+    }
+  };
+
+  const handlePointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    // A press on the empty paper with no drag and no pan is a click on the
+    // background. Pointer capture retargets the native click to the <svg>, so
+    // the paper rect's own onClick never sees it; handle it here.
+    const press = paperPress.current;
+    paperPress.current = null;
+    const wasPan = Boolean(pan.current?.active);
+    if (
+      press &&
+      !wasPan &&
+      !panned.current &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 8
+    ) {
+      // Pointer deselect: the keyboard roving stop must not keep pointing at
+      // the node it left behind (FIX-C 6).
+      setFocusId(null);
+      onSelect(null);
+    }
+    // A click that never became a drag selects the node. Selecting on
+    // pointer-down as well would fire the selection twice, which in *Link
+    // people* mode would reject the second click of every link.
+    if (drag.current && !drag.current.moved) {
+      handledByPointer.current = true;
+      // Pointer select: hand the roving stop back to the selection below
+      // rather than the node last reached by arrow keys (FIX-C 6).
+      setFocusId(null);
+      onSelect(drag.current.id);
+    }
+    if (pan.current) {
+      if (pan.current.timer) clearTimeout(pan.current.timer);
+      if (pan.current.active) panned.current = true;
+      pan.current = null;
+      setPanning(false);
+    }
+    drag.current = null;
+    if (event.pointerId !== undefined) {
+      try {
+        svgRef.current?.releasePointerCapture(event.pointerId);
+      } catch {
+        // The capture may already be gone; nothing to release.
+      }
+    }
+  };
+
+  return (
+    <>
+      <svg
+        ref={svgRef}
+        className={`pedigree-svg ${zoomMode ? 'is-zoom-mode' : ''} ${panning ? 'is-panning' : ''}`}
+        viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
+        data-chart-box={`${box.x} ${box.y} ${box.width} ${box.height}`}
+        preserveAspectRatio="xMidYMid meet"
+        role="group"
+        aria-label="Pedigree chart on a finite sheet. Scroll to zoom, hold and drag to pan. The arrow buttons under the chart add a row or column. Tab reaches the chart once, arrow keys move between individuals, Enter selects, Shift+arrow nudges the person."
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+      >
+      <title>Pedigree chart</title>
+      <desc>
+        A clinical pedigree diagram. Squares are males, circles are females, diamonds are unknown
+        sex. Shaded shapes are affected, open shapes are unaffected, a dashed outline means the
+        phenotype was not recorded, central dots mark known carriers, diagonal slashes mark
+        deceased individuals, and a small MZ or DZ badge marks a twin pair.
+      </desc>
+      <defs>
+        <pattern id="dot-grid" width="22" height="22" patternUnits="userSpaceOnUse">
+          <circle cx="1.1" cy="1.1" r="1.1" fill={COLORS.grid} />
+        </pattern>
+      </defs>
+      <rect
+        x={box.x}
+        y={box.y}
+        width={box.width}
+        height={box.height}
+        fill={COLORS.paper}
+        stroke={COLORS.line}
+        strokeWidth={1}
+        onClick={(event) => {
+          if (panned.current) {
+            panned.current = false;
+            return;
+          }
+          if (zoomMode) {
+            event.stopPropagation();
+            zoomAtClient(event.clientX, event.clientY);
+            return;
+          }
+          // Paper click deselect (FIX-C 6): clear the keyboard roving stop so
+          // Tab follows the (now empty) selection, not a stale node.
+          setFocusId(null);
+          onSelect(null);
+        }}
+      />
+      <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="url(#dot-grid)" pointerEvents="none" />
+
+      <g aria-hidden="true">
+        {Array.from({ length: maxGen + 1 }, (_, gen) => (
+          <g key={`gen-${gen}`}>
+            <text
+              x={box.x + 26}
+              y={92 + gen * 152 - 40}
+              fill={COLORS.muted}
+              fontSize={11}
+              letterSpacing="0.06em"
+              fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Noto Sans Mono', monospace"
+            >
+              {roman(gen + 1)}
+            </text>
+            <line
+              x1={box.x + 52}
+              x2={box.x + 66}
+              y1={92 + gen * 152 - 44}
+              y2={92 + gen * 152 - 44}
+              stroke={COLORS.grid}
+              strokeWidth={1}
+            />
+          </g>
+        ))}
+      </g>
+
+      <g aria-hidden="true">
+        {couples.map(({ mother, father, children }) => {
+          const a = positions[mother.id];
+          const b = positions[father.id];
+          if (!a || !b) return null;
+          const consanguineous = isConsanguineous(persons, mother.id, father.id);
+          const midX = (a.x + b.x) / 2;
+          const unionY = Math.max(a.y, b.y);
+          // A polyline keeps the union readable when partners sit on different
+          // rows, as in parent–child or other consanguineous matings.
+          const unionPath =
+            a.y === b.y
+              ? `M ${a.x} ${a.y} L ${b.x} ${b.y}`
+              : `M ${a.x} ${a.y} L ${midX} ${a.y} L ${midX} ${b.y} L ${b.x} ${b.y}`;
+          const childPoints = children
+            .map((c) => ({ person: c, point: positions[c.id] }))
+            .filter((c): c is { person: Person; point: Point } => Boolean(c.point))
+            .sort((c1, c2) => c1.point.x - c2.point.x);
+          if (!childPoints.length) {
+            return (
+              <g key={`extra-${mother.id}-${father.id}`}>
+                {consanguineous ? (
+                  <>
+                    <path d={unionPath} transform="translate(0 -3)" stroke={COLORS.line} strokeWidth={1.4} fill="none" />
+                    <path d={unionPath} transform="translate(0 3)" stroke={COLORS.line} strokeWidth={1.4} fill="none" />
+                  </>
+                ) : (
+                  <path d={unionPath} stroke={COLORS.line} strokeWidth={1.4} fill="none" />
+                )}
+              </g>
+            );
+          }
+          const busY = Math.min(...childPoints.map((c) => c.point.y)) - 42;
+          return (
+            <g key={`${mother.id}-${father.id}`}>
+              {consanguineous ? (
+                <>
+                  <path d={unionPath} transform="translate(0 -3)" stroke={COLORS.line} strokeWidth={1.4} fill="none" />
+                  <path d={unionPath} transform="translate(0 3)" stroke={COLORS.line} strokeWidth={1.4} fill="none" />
+                </>
+              ) : (
+                <path d={unionPath} stroke={COLORS.line} strokeWidth={1.4} fill="none" />
+              )}
+              <line x1={midX} x2={midX} y1={unionY} y2={busY} stroke={COLORS.line} strokeWidth={1.4} />
+              <line
+                x1={Math.min(midX, childPoints[0].point.x)}
+                x2={Math.max(midX, childPoints[childPoints.length - 1].point.x)}
+                y1={busY}
+                y2={busY}
+                stroke={COLORS.line}
+                strokeWidth={1.4}
+              />
+              {childPoints.map(({ person, point }) => (
+                <line
+                  key={`drop-${person.id}`}
+                  x1={point.x}
+                  x2={point.x}
+                  y1={busY}
+                  y2={point.y - topOf(person)}
+                  stroke={COLORS.line}
+                  strokeWidth={1.4}
+                />
+              ))}
+            </g>
+          );
+        })}
+        {singleParents.map(({ child, parent }) => {
+          const a = positions[parent.id];
+          const b = positions[child.id];
+          if (!a || !b) return null;
+          const busY = b.y - 42;
+          return (
+            <g key={`single-${child.id}`}>
+              <line x1={a.x} x2={a.x} y1={a.y} y2={busY} stroke={COLORS.line} strokeWidth={1.4} />
+              <line x1={a.x} x2={b.x} y1={busY} y2={busY} stroke={COLORS.line} strokeWidth={1.4} />
+              <line x1={b.x} x2={b.x} y1={busY} y2={b.y - topOf(child)} stroke={COLORS.line} strokeWidth={1.4} />
+            </g>
+          );
+        })}
+      </g>
+
+      <g>
+        {persons.map((person) => {
+          const position = positions[person.id];
+          if (!position) return null;
+          const affected = person.affected === true;
+          const unknownPhenotype = person.affected === null;
+          // Shaded = affected, open = unaffected, dashed outline = phenotype not
+          // recorded, open with a centre dot = known carrier. The dot cannot be
+          // used for "unknown" because it already means carrier, which is why
+          // unknown is a dashed outline and not a fourth fill.
+          const fill = affected ? COLORS.ink : COLORS.paper;
+          const isSelected = selectedId === person.id;
+          const overlay = markerOverlay ? (markerOverlay.byIndividual[person.id] ?? null) : null;
+          const evidenceRole = evidenceRoles[person.id];
+          const isConflicting = conflictSet.has(person.id);
+          // A badge only when the link is mutual: a dangling or one-sided link
+          // is a data problem the inspector and the solver warnings report.
+          const twin = person.twin_id ? personById.get(person.twin_id) : undefined;
+          const twinZygosity =
+            twin && twin.twin_id === person.id ? (person.twin_zygosity ?? 'TW') : null;
+          const twinText = twinZygosity
+            ? twinZygosity === 'TW'
+              ? `, twin of ${twin?.label}`
+              : `, ${twinZygosity} twin of ${twin?.label}`
+            : '';
+          const labelSlot = labelSlots.get(person.id) ?? 24;
+          const labelText =
+            person.label.length > labelSlot
+              ? `${person.label.slice(0, Math.max(1, labelSlot - 1))}…`
+              : person.label;
+
+          return (
+            <g
+              key={person.id}
+              transform={`translate(${position.x} ${position.y})`}
+              className={`ped-node ${evidenceRole ? 'has-evidence-role' : ''} ${isSelected ? 'is-target' : ''}`}
+              data-evidence-role={evidenceRole}
+              role="button"
+              tabIndex={person.id === rovingId ? 0 : -1}
+              ref={(element) => {
+                if (element) nodeRefs.current.set(person.id, element);
+                else nodeRefs.current.delete(person.id);
+              }}
+              aria-label={`${person.label}, ${person.sex}, ${phenotypeLabel(person)}${
+                person.obligate_carrier ? ', known carrier' : ''
+              }${person.deceased ? ', deceased' : ''}${twinText}${
+                markerOverlay
+                  ? `, ${markerOverlay.markerId}: ${
+                      overlay
+                        ? overlay.genotype
+                          ? `genotype ${overlay.genotype.split('').join('/')}`
+                          : CALL_STATUS_LABEL[overlay.status]
+                        : 'no record'
+                    }`
+                  : ''
+              }`}
+              aria-pressed={isSelected}
+              onPointerDown={(event) => handlePointerDown(event, person.id)}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (zoomMode) {
+                  zoomAtClient(event.clientX, event.clientY);
+                  return;
+                }
+                // A pointer gesture already selected the node.
+                if (handledByPointer.current) {
+                  handledByPointer.current = false;
+                  return;
+                }
+                // Pointer select (FIX-C 6): the selection becomes the roving
+                // stop; a keyboard `focusId` from earlier is stale now.
+                setFocusId(null);
+                onSelect(person.id);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onSelect(person.id);
+                }
+                const directions: Record<string, [number, number]> = {
+                  ArrowLeft: [-1, 0],
+                  ArrowRight: [1, 0],
+                  ArrowUp: [0, -1],
+                  ArrowDown: [0, 1],
+                };
+                const direction = directions[event.key];
+                if (!direction) return;
+                event.preventDefault();
+                if (!event.shiftKey) {
+                  moveNodeFocus(person.id, direction[0], direction[1]);
+                  return;
+                }
+                const step = 24;
+                const next = clampPoint({
+                  x: position.x + direction[0] * step,
+                  y: position.y + direction[1] * step,
+                });
+                onMove(person.id, next.x, next.y);
+              }}
+            >
+              <title>
+                {person.label} · {person.sex.toLowerCase()} · {phenotypeLabel(person)}
+                {person.deceased ? ' · deceased' : ''}
+                {twinText}
+                {markerOverlay
+                  ? ` · ${markerOverlay.markerId}: ${
+                      overlay
+                        ? (overlay.genotype ?? CALL_STATUS_LABEL[overlay.status])
+                        : 'no record'
+                    }`
+                  : ''}
+              </title>
+              {isConflicting && (
+                <g data-export="exclude" pointerEvents="none">
+                  <circle r={NODE_HALF + 8} fill="none" stroke={COLORS.alert} strokeWidth={2.2} />
+                  <circle cx={NODE_HALF + 4} cy={-NODE_HALF - 4} r={8.5} fill={COLORS.alert} />
+                  <text
+                    x={NODE_HALF + 4}
+                    y={-NODE_HALF - 0.8}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fontWeight={700}
+                    fill={COLORS.onAlert}
+                  >
+                    !
+                  </text>
+                </g>
+              )}
+              {isSelected && (
+                <circle
+                  r={NODE_HALF + 13}
+                  fill="none"
+                  stroke={COLORS.accent}
+                  strokeWidth={1.4}
+                  strokeDasharray="3 4"
+                  data-export="exclude"
+                  pointerEvents="none"
+                />
+              )}
+              {shapeFor(person, fill, COLORS)}
+              {twinZygosity && (
+                <g pointerEvents="none">
+                  <rect
+                    x={NODE_HALF - 6}
+                    y={-NODE_HALF - 14}
+                    width={22}
+                    height={12}
+                    rx={3}
+                    fill={COLORS.paper}
+                    stroke={COLORS.ink}
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={NODE_HALF + 5}
+                    y={-NODE_HALF - 5}
+                    textAnchor="middle"
+                    fontSize={8}
+                    fontWeight={700}
+                    fill={COLORS.ink}
+                  >
+                    {twinZygosity}
+                  </text>
+                </g>
+              )}
+              {unknownPhenotype && (
+                <text
+                  x={0}
+                  y={4}
+                  textAnchor="middle"
+                  fontSize={11}
+                  fill={COLORS.muted}
+                  pointerEvents="none"
+                >
+                  ?
+                </text>
+              )}
+              {person.obligate_carrier && !affected && (
+                <circle cx={0} cy={0} r={4.6} fill={COLORS.ink} pointerEvents="none" />
+              )}
+              {person.deceased && (
+                <line
+                  x1={-NODE_HALF - 2}
+                  y1={NODE_HALF + 2}
+                  x2={NODE_HALF + 2}
+                  y2={-NODE_HALF - 2}
+                  stroke={COLORS.ink}
+                  strokeWidth={1.7}
+                  pointerEvents="none"
+                />
+              )}
+              {isSelected && (
+                <g pointerEvents="none">
+                  <line
+                    x1={-52}
+                    y1={-44}
+                    x2={-27}
+                    y2={-19}
+                    stroke={COLORS.accent}
+                    strokeWidth={1.8}
+                  />
+                  <path d="M-27 -19 L-38 -22 L-30 -30 Z" fill={COLORS.accent} />
+                </g>
+              )}
+              <text
+                x={0}
+                y={45}
+                textAnchor="middle"
+                fontSize={labelFontSize}
+                fontFamily="ui-sans-serif, system-ui, 'DejaVu Sans', 'Noto Sans', sans-serif"
+                fill={COLORS.inkSoft}
+                opacity={labelOpacity}
+                pointerEvents="none"
+              >
+                {labelText}
+              </text>
+              {markerOverlay && (
+                <g pointerEvents="none" data-export="include">
+                  <rect
+                    x={-27}
+                    y={51}
+                    width={54}
+                    height={15}
+                    rx={7.5}
+                    className={`overlay-pill overlay-${overlay ? overlay.status : 'Absent'}`}
+                  />
+                  <text
+                    x={0}
+                    y={62}
+                    textAnchor="middle"
+                    fontSize={10.5}
+                    fontWeight={600}
+                    fontFamily="ui-sans-serif, system-ui, 'DejaVu Sans', 'Noto Sans', sans-serif"
+                    fill={COLORS.ink}
+                  >
+                    {overlay
+                      ? overlay.genotype
+                        ? overlay.genotype.split('').join('/')
+                        : CALL_STATUS_CODE[overlay.status]
+                      : 'n/r'}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+      </g>
+    </svg>
+
+      {persons.length > 0 && zoomed && (
+        <div className="zoom-controls" role="group" aria-label="Zoom controls">
+          <button
+            type="button"
+            className="zoom-btn"
+            onClick={() => changeZoom(1 / ZOOM_STEP)}
+            aria-label="Zoom out"
+            title="Zoom out"
+          >
+            <IconZoomOut width={16} height={16} />
+          </button>
+          <span className="zoom-level" aria-live="polite">
+            {zoomPercent}%
+          </span>
+          <button
+            type="button"
+            className="zoom-btn"
+            onClick={() => changeZoom(ZOOM_STEP)}
+            aria-label="Zoom in"
+            title="Zoom in"
+          >
+            <IconZoomIn width={16} height={16} />
+          </button>
+          <button
+            type="button"
+            className="zoom-btn reset"
+            onClick={resetZoom}
+            aria-label="Reset zoom"
+            title="Reset zoom"
+          >
+            <IconSearch width={16} height={16} />
+          </button>
+        </div>
+      )}
+
+      {zoomMode && (
+        <div className="zoom-mode-overlay" role="status" aria-live="polite">
+          <div className="zoom-mode-prompt">
+            <IconSearch width={20} height={20} />
+            <p>Click anywhere on the chart to zoom in</p>
+            <span>Esc to cancel</span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

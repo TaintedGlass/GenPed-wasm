@@ -1,0 +1,132 @@
+/**
+ * The small (i) beside a workbench heading.
+ *
+ * Hover opens it, click or Enter toggles it, Escape closes it, and moving focus
+ * out of it closes it too — so it works with the mouse and without one. It is a
+ * real button with aria-expanded, not a title attribute: the text is long, has
+ * lists in it, and has to be readable on a phone.
+ */
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { WORKSPACE_HELP } from '../help/workspaceHelp';
+
+interface Props {
+  kind: keyof typeof WORKSPACE_HELP;
+}
+
+export function WorkspaceInfo({ kind }: Props) {
+  const help = WORKSPACE_HELP[kind];
+  const [open, setOpen] = useState(false);
+  /** Opened by a click rather than hover: then it stays until dismissed. */
+  const [pinned, setPinned] = useState(false);
+  /** Space below the button, measured when it opens: a short window scrolls the
+      panel instead of pushing its bottom off the screen. */
+  const [room, setRoom] = useState<number | null>(null);
+  /** Horizontal nudge so the panel never leaves the viewport. */
+  const [offset, setOffset] = useState(0);
+  const tip = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  const show = () => {
+    const box = tip.current?.getBoundingClientRect();
+    if (box) {
+      setRoom(Math.max(160, Math.round(window.innerHeight - box.bottom - 24)));
+      const width = Math.min(360, window.innerWidth * 0.86);
+      const maxLeft = window.innerWidth - width - 12;
+      setOffset(Math.min(Math.max(12, box.left), Math.max(12, maxLeft)) - box.left);
+    }
+    setOpen(true);
+  };
+
+  const dismiss = () => {
+    setPinned(false);
+    setOpen(false);
+  };
+
+  return (
+    <div
+      className="info-tip"
+      ref={tip}
+      onMouseEnter={show}
+      onMouseLeave={() => {
+        if (!pinned) setOpen(false);
+      }}
+      onBlur={(event) => {
+        // React's blur bubbles: only close when focus left the whole tip.
+        if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
+      }}
+    >
+      <button
+        type="button"
+        className="info-button"
+        aria-label={`How to use ${help.label}: what it does, what it will not do, and tips`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          if (pinned) {
+            dismiss();
+          } else {
+            // Hover may already have opened it; a click pins it instead of
+            // closing what the pointer just revealed.
+            setPinned(true);
+            show();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') dismiss();
+        }}
+      >
+        {/* The ring is drawn on this span, not the button: the button keeps the
+            24px target while the visible glyph stays a precise 18px circle. */}
+        <span className="info-glyph" aria-hidden>
+          i
+        </span>
+      </button>
+      {open && (
+        <Panel id={id} label={help.label} maxHeight={room} offset={offset}>
+          <p>{help.purpose}</p>
+          <h5>What it will not tell you</h5>
+          <ul>
+            {help.limits.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <h5>Getting going</h5>
+          <ul>
+            {help.tips.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+function Panel({
+  id,
+  label,
+  maxHeight,
+  offset,
+  children,
+}: {
+  id: string;
+  label: string;
+  maxHeight: number | null;
+  offset: number;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className="info-panel"
+      id={id}
+      role="note"
+      aria-label={`${label} help`}
+      style={{
+        left: `${offset}px`,
+        ...(maxHeight === null ? {} : { maxHeight: `${maxHeight}px` }),
+      }}
+    >
+      {children}
+    </div>
+  );
+}
