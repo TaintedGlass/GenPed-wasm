@@ -482,7 +482,11 @@ function normalizeStoredTab(
 
 /** Parse stored tabs, distinguishing an absent store from an unreadable one. */
 export function readTabs(text: string | null): TabsRead {
-  if (!text) return { status: 'absent' };
+  // Only a missing value is absent. '' is a value that exists but is not JSON
+  // (damaged, or a botched external write): reporting it absent would let the
+  // storage listener merge it as an empty strip and drop every clean synced
+  // tab as if closed elsewhere, histories included.
+  if (text === null) return { status: 'absent' };
   try {
     const raw = JSON.parse(text) as unknown;
     if (!Array.isArray(raw)) return { status: 'unreadable' };

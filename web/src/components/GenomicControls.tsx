@@ -178,6 +178,10 @@ interface MarkerDetailProps {
   rows: { individualId: string; label: string; genotype: string | null; status: CallStatus }[];
   slices: GenotypeSlice[];
   hasMarkerData: boolean;
+  /** The marker read is still running: the rows are not the answer yet. */
+  loading?: boolean;
+  /** The read failed. This is an error, not an empty marker. */
+  error?: string | null;
   /**
    * Where the marker sits. The table can hide Position, Gene and Phased on a
    * narrow screen, so the detail repeats them when it is opened.
@@ -194,6 +198,8 @@ export function MarkerDetail({
   rows,
   slices,
   hasMarkerData,
+  loading = false,
+  error = null,
   locus,
   onHighlight,
   onClearOverlay,
@@ -217,7 +223,15 @@ export function MarkerDetail({
           {locus.phased ? ' · phased (order not kept)' : ''}
         </p>
       )}
-      {!hasMarkerData ? (
+      {error ? (
+        <p className="gx-error" role="alert">
+          The calls for this marker could not be read: {error}
+        </p>
+      ) : loading ? (
+        <p className="gx-muted" role="status">
+          Reading the calls for this marker…
+        </p>
+      ) : !hasMarkerData ? (
         <p className="gx-muted">No record for this marker in the loaded dataset.</p>
       ) : (
         <>

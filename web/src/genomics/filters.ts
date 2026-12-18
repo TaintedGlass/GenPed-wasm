@@ -48,7 +48,8 @@ export type SortDir = 'asc' | 'desc';
 
 export function filterIsActive(filter: GenomicFilter): boolean {
   return Boolean(
-    filter.chromosome ||
+    filter.individualId ||
+      filter.chromosome ||
       filter.gene ||
       filter.genotype ||
       filter.status !== 'Any' ||
@@ -82,8 +83,16 @@ export function filterPath(filter: GenomicFilter): string[] {
 export function matchesCall(call: GenotypeCall, marker: Marker | null, filter: GenomicFilter): boolean {
   if (filter.individualId && call.individualId !== filter.individualId) return false;
   if (filter.markerId && call.markerId !== filter.markerId) return false;
-  if (filter.chromosome && call.chromosome !== filter.chromosome) return false;
-  if (filter.gene && (call.gene ?? '') !== filter.gene) return false;
+  if (filter.chromosome) {
+    // The call carries its chromosome; the marker is the fallback for a stored
+    // call row that predates the denormalised field. When neither carries it,
+    // the row cannot be proven to match, so it is excluded.
+    const chromosome = call.chromosome || marker?.chromosome || '';
+    if (chromosome !== filter.chromosome) return false;
+  }
+  // Same fallback for the gene: a call row may be stored before its marker's
+  // annotation is merged.
+  if (filter.gene && (call.gene ?? marker?.gene ?? '') !== filter.gene) return false;
   if (filter.positionFrom !== null && call.position < filter.positionFrom) return false;
   if (filter.positionTo !== null && call.position > filter.positionTo) return false;
   if (filter.status !== 'Any' && call.status !== filter.status) return false;
@@ -92,12 +101,6 @@ export function matchesCall(call: GenotypeCall, marker: Marker | null, filter: G
     if (normaliseGenotypeKey(call.genotype) !== normaliseGenotypeKey(filter.genotype)) return false;
   }
   if (filter.markerIds && !filter.markerIds.includes(call.markerId)) return false;
-  if (marker) {
-    // Only used to disambiguate when a stored call row has no chromosome yet.
-    if (!call.chromosome && marker.chromosome && filter.chromosome) {
-      if (marker.chromosome !== filter.chromosome) return false;
-    }
-  }
   return true;
 }
 

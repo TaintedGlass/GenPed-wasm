@@ -71,6 +71,23 @@ pub struct TwinPair {
     pub zygosity: TwinZygosity,
 }
 
+/// A direction-free pair key that stays unambiguous when an id contains `|`.
+///
+/// Plain `"{a}|{b}"` joining reads `x|y` + `z` and `x` + `y|z` the same, so
+/// each side is length-prefixed (the TS reference's `pairMemoKey`).
+fn pair_key(a: &str, b: &str) -> String {
+    if a < b {
+        format!("{}:{}|{}:{}", a.len(), a, b.len(), b)
+    } else {
+        format!("{}:{}|{}:{}", b.len(), b, a.len(), a)
+    }
+}
+
+/// A parent id only counts when it is present and non-empty.
+fn present_id(id: &Option<String>) -> Option<&str> {
+    id.as_deref().filter(|id| !id.is_empty())
+}
+
 fn person_name(person: &Person) -> String {
     if person.label.is_empty() {
         person.id.clone()
@@ -104,24 +121,13 @@ pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>
     let couple_keys: HashSet<String> = couples
         .iter()
         .filter(|pair| pair.len() == 2)
-        .map(|pair| {
-            let (a, b) = (&pair[0], &pair[1]);
-            if a < b {
-                format!("{a}|{b}")
-            } else {
-                format!("{b}|{a}")
-            }
-        })
+        .map(|pair| pair_key(&pair[0], &pair[1]))
         .collect();
     let are_partners = |a: &Person, b: &Person| -> bool {
         if a.id.is_empty() || b.id.is_empty() {
             return false;
         }
-        let key = if a.id < b.id {
-            format!("{}|{}", a.id, b.id)
-        } else {
-            format!("{}|{}", b.id, a.id)
-        };
+        let key = pair_key(&a.id, &b.id);
         if couple_keys.contains(&key) {
             return true;
         }
@@ -188,7 +194,12 @@ pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>
         let Some(twin) = by_id.get(twin_id).copied() else {
             continue;
         };
-        if twin.twin_id.as_deref() != Some(person.id.as_str()) {
+        // An empty id is no person: the claims phase reads "" as no twin,
+        // so an empty-id record never forms a pair the solver could use.
+        if person.id.is_empty() || twin.id.is_empty() {
+            continue;
+        }
+        if twin.twin_id.as_deref().filter(|id| !id.is_empty()) != Some(person.id.as_str()) {
             warnings.push(format!(
                 "{} is recorded as the twin of {}, but {} does not record {} as a twin.",
                 person_name(person),
@@ -208,11 +219,7 @@ pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>
         {
             continue;
         }
-        let key = if person.id < twin.id {
-            format!("{}|{}", person.id, twin.id)
-        } else {
-            format!("{}|{}", twin.id, person.id)
-        };
+        let key = pair_key(&person.id, &twin.id);
         if !seen.insert(key) {
             continue;
         }
@@ -261,7 +268,9 @@ pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>
         // other's parents, so the MZ link is refused (like a pair that is
         // also a couple). DZ twins are ordinary siblings: each is transmitted
         // from its own recorded parents.
-        if person.mother_id != twin.mother_id || person.father_id != twin.father_id {
+        if present_id(&person.mother_id) != present_id(&twin.mother_id)
+            || present_id(&person.father_id) != present_id(&twin.father_id)
+        {
             warnings.push(format!(
                 "{} and {} are recorded as twins but do not share the same parents.",
                 person_name(person),
@@ -360,7 +369,8 @@ pub fn validate_pedigree(persons: &[Person], couples: &[Vec<String>]) -> Vec<Str
     // couple that cannot reproduce is the same contradiction as a child with
     // two same-sex parents - say it even when no child has been recorded yet.
     for pair in couples {
-        if pair.len() != 2 {
+        // An empty id is no couple: the model skips these too.
+        if pair.len() != 2 || pair[0].is_empty() || pair[1].is_empty() {
             continue;
         }
         let (Some(a), Some(b)) = (by_id.get(pair[0].as_str()), by_id.get(pair[1].as_str())) else {
@@ -534,21 +544,81 @@ mod tests {
     }
 
     #[test]
-    fn empty_parent_ids_do_not_make_twins_partners() {
-        let mut persons = vec![
+    fn an_empty_id_is_never_a_twin() {
+        // The claims phase reads "" as no twin; the pair loop must too, or the
+        // person with id "" is paired with F and the solver equates them.
+        let persons = vec![
             twin("", Sex::Male, Some("F"), Some(TwinZygosity::MZ)),
             twin("F", Sex::Male, Some(""), Some(TwinZygosity::MZ)),
         ];
-        persons[1].father_id = None;
-        let mut child = person("C", Some(""), Some("F"));
-        child.sex = Sex::Male;
-        persons.push(child);
         let (pairs, warnings) = twin_links(&persons, &[]);
-        assert_eq!(pairs.len(), 1);
+        assert!(pairs.is_empty(), "{pairs:?}");
         assert!(
             !warnings
                 .iter()
                 .any(|warning| warning.contains("as partners")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn an_empty_parent_id_is_the_same_as_no_parent_for_twins() {
+        // "" is absent everywhere else, so Some("") vs None is one parentage:
+        // an MZ pair must not be refused with "do not share the same parents".
+        let mut first = twin("T1", Sex::Male, Some("T2"), Some(TwinZygosity::MZ));
+        first.mother_id = Some(String::new());
+        let second = twin("T2", Sex::Male, Some("T1"), Some(TwinZygosity::MZ));
+        let (pairs, warnings) = twin_links(&[first, second], &[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].zygosity, TwinZygosity::MZ);
+    }
+
+    #[test]
+    fn pair_keys_are_unambiguous_when_an_id_contains_a_pipe() {
+        // ("x|y", "z") as a couple and ("x", "y|z") as twins both read
+        // "x|y|z" under plain "|"-joining; the real twin pair must be kept.
+        let persons = vec![
+            twin("x", Sex::Male, Some("y|z"), Some(TwinZygosity::MZ)),
+            twin("y|z", Sex::Male, Some("x"), Some(TwinZygosity::MZ)),
+        ];
+        let couples = vec![vec!["x|y".to_string(), "z".to_string()]];
+        let (pairs, warnings) = twin_links(&persons, &couples);
+        assert_eq!(pairs.len(), 1, "{warnings:?}");
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning.contains("as partners")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn distinct_twin_pairs_are_not_dropped_by_key_collision() {
+        let persons = vec![
+            twin("x", Sex::Male, Some("y|z"), Some(TwinZygosity::MZ)),
+            twin("y|z", Sex::Male, Some("x"), Some(TwinZygosity::MZ)),
+            twin("x|y", Sex::Male, Some("z"), Some(TwinZygosity::MZ)),
+            twin("z", Sex::Male, Some("x|y"), Some(TwinZygosity::MZ)),
+        ];
+        let (pairs, _) = twin_links(&persons, &[]);
+        assert_eq!(pairs.len(), 2, "{pairs:?}");
+    }
+
+    #[test]
+    fn an_empty_id_couple_is_not_reported_as_partners() {
+        // analyze_pedigree skips empty-id couples; the warning must not
+        // resolve "" against the person whose id is "" and name them "".
+        let mut ghost = person("", Some(""), None);
+        ghost.sex = Sex::Male;
+        let mut father = person("F", None, None);
+        father.sex = Sex::Male;
+        let persons = vec![ghost, father];
+        let warnings = validate_pedigree(&persons, &[vec![String::new(), "F".to_string()]]);
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning.contains("cannot reproduce")),
             "{warnings:?}"
         );
     }

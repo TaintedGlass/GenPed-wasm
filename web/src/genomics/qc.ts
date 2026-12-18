@@ -12,7 +12,7 @@
  * threshold it crossed, and the reviewer decides.
  */
 import type { Person } from '../types/genetics';
-import type { CallRow } from '../types/genomics';
+import type { CallRow, Marker } from '../types/genomics';
 import { allelesOf } from './markerEvidence';
 import { kinshipLookup } from '../engine/consanguinity';
 
@@ -141,16 +141,24 @@ const inPar = (position: number, bounds: Array<[number, number]>) =>
  *
  * The importer stores diploid calls as sorted alleles joined by `/`
  * (`A/G`, `A/AT`), and older rows as unseparated two-character calls (`AG`).
- * Reuse the evidence reader, which understands both; a single allele (a
- * haploid call) reads as a homozygote of itself.
+ * Reuse the evidence reader, which understands both, and pass the marker's
+ * alleles so a symbolic call stored compactly (`*A`) is split too; a single
+ * allele (a haploid call) reads as a homozygote of itself.
+ *
+ * `N` is "unknown base", not an allele. Counting it as one makes `A/N` look
+ * heterozygous and two samples both called `N/N` look identical, which is how
+ * an all-`N` pair reached the top of the kinship scale.
  */
-function alleles(genotype: string | null): [string, string] | null {
+function alleles(genotype: string | null, marker: Marker | null): [string, string] | null {
   if (!genotype) return null;
-  const parts = allelesOf(genotype);
+  const parts = allelesOf(genotype, marker?.ref, marker?.alt);
   if (!parts) return null;
-  if (parts.length === 2) return [parts[0], parts[1]];
-  if (parts.length === 1) return [parts[0], parts[0]];
-  return null;
+  let pair: [string, string] | null = null;
+  if (parts.length === 2) pair = [parts[0], parts[1]];
+  else if (parts.length === 1) pair = [parts[0], parts[0]];
+  if (!pair) return null;
+  if (pair[0] === 'N' || pair[1] === 'N') return null;
+  return pair;
 }
 
 /** IBS class with multiplicity: shared alleles counted as copies, not kinds. */
@@ -200,10 +208,10 @@ export function checkQuality(
   const samples: SampleQc[] = [];
   for (const [individualId, list] of [...byPerson.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const autosomes = list.filter((row) => isAutosome(row.call.chromosome));
-    sites = Math.max(sites, autosomes.filter((row) => alleles(row.call.genotype)).length);
-    const called = autosomes.filter((row) => row.call.status === 'Called' && alleles(row.call.genotype));
+    sites = Math.max(sites, autosomes.filter((row) => alleles(row.call.genotype, row.marker)).length);
+    const called = autosomes.filter((row) => row.call.status === 'Called' && alleles(row.call.genotype, row.marker));
     const hetCount = called.filter((row) => {
-      const pair = alleles(row.call.genotype);
+      const pair = alleles(row.call.genotype, row.marker);
       return pair !== null && het(pair);
     }).length;
     const qualities = list
@@ -258,11 +266,11 @@ export function checkQuality(
       for (const row of a) {
         if (!isAutosome(row.call.chromosome)) continue;
         if (row.call.status !== 'Called') continue;
-        const left = alleles(row.call.genotype);
+        const left = alleles(row.call.genotype, row.marker);
         if (!left) continue;
         const match = other.get(row.call.markerId);
         if (!match || match.call.status !== 'Called') continue;
-        const right = alleles(match.call.genotype);
+        const right = alleles(match.call.genotype, match.marker);
         if (!right) continue;
 
         const leftHet = het(left);
@@ -331,7 +339,9 @@ export function checkQuality(
     const xCalls = list.filter(
       (row) => isX(row.call.chromosome) && !inPar(row.call.position, par) && row.call.status === 'Called',
     );
-    const xPairs = xCalls.map((row) => alleles(row.call.genotype)).filter((pair): pair is [string, string] => pair !== null);
+    const xPairs = xCalls
+      .map((row) => alleles(row.call.genotype, row.marker))
+      .filter((pair): pair is [string, string] => pair !== null);
     const yRows = list.filter((row) => isY(row.call.chromosome));
 
     const xHet = xPairs.length >= MIN_SEX_SITES ? xPairs.filter(het).length / xPairs.length : null;

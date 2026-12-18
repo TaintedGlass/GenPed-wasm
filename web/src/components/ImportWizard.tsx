@@ -46,7 +46,7 @@ interface Props {
 
 type Step = 1 | 2 | 3 | 4;
 type FormatChoice = ImportFormat | 'custom';
-type MappingField = Exclude<keyof ColumnMapping, 'samples'>;
+type MappingField = Exclude<keyof ColumnMapping, 'samples' | 'samplesMapped'>;
 type Layout = 'wide' | 'long';
 
 const STEP_LABELS = ['Source', 'Columns', 'Validate', 'Import'] as const;
@@ -132,7 +132,7 @@ function inferredMapping(parsed: ParsedImport): ColumnMapping {
     quality: null,
     samples,
   };
-  type StringField = Exclude<keyof ColumnMapping, 'samples'>;
+  type StringField = Exclude<keyof ColumnMapping, 'samples' | 'samplesMapped'>;
   const pick = (field: StringField, pattern: RegExp) => {
     const column = columns.find((candidate) => pattern.test(candidate.trim()));
     if (column) {
@@ -215,8 +215,43 @@ export function ImportWizard({ api, open, onClose }: Props) {
   const [sampleMap, setSampleMap] = useState<Record<string, string>>(emptySampleMap);
   /** The bundled demo asked for its samples to be mapped onto the first people. */
   const prefillFirstPeople = useRef(false);
+  /** The chart this wizard's state was gathered for: a switch starts it over. */
+  const scopeRef = useRef(api.scope);
+  /** The sample checkboxes were edited: an empty sample map is then explicit. */
+  const [samplesEdited, setSamplesEdited] = useState(false);
 
   const refreshConfigurations = () => setConfigurations(loadImportConfigurations());
+
+  // The chart can change under an open wizard (a programmatic or cross-window
+  // tab switch), exactly as in EvidenceWizard. Everything gathered so far is
+  // keyed by the old chart's person ids, so step 4 would offer persons who no
+  // longer exist and the import would fail: start over on the new chart.
+  useEffect(() => {
+    if (scopeRef.current === api.scope) return;
+    scopeRef.current = api.scope;
+    if (!open) return;
+    // The pending parse, if any, belongs to the chart that started it.
+    if (api.pending) api.cancelImport();
+    // A read already in flight must not land in the reset wizard.
+    readSeq.current += 1;
+    mappedSamples.current = '';
+    setStep(1);
+    setSource(null);
+    setSuggestion(null);
+    setMapping(null);
+    setParsed(null);
+    setValidation(null);
+    setSampleMap(emptySampleMap());
+    setLoadedMapping(null);
+    setConfigurationName('');
+    setSamplesEdited(false);
+    setReport(null);
+    setError(null);
+    setBusy(false);
+    setLayout('wide');
+    // Only a scope switch resets: `open` is read, not a trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api.scope, open]);
 
   // Each opening starts a fresh wizard. A pending parse is picked up where it
   // is, so "Explore sample data" can hand over an already-read table.
@@ -236,6 +271,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setSampleMap(emptySampleMap());
     setLoadedMapping(null);
     setConfigurationName('');
+    setSamplesEdited(false);
     mappedSamples.current = '';
     setConfigurations(loadImportConfigurations());
     setFormatChoice((intent?.format as FormatChoice | undefined) ?? 'auto');
@@ -364,8 +400,18 @@ export function ImportWizard({ api, open, onClose }: Props) {
       setSource(read);
       setSuggestion(next);
       setFileName(read.fileName);
+      setSamplesEdited(false);
       const applied = loadedMapping
-        ? { mapping: { ...loadedMapping, samples: copySamples(loadedMapping.samples) }, layout: layoutOf(loadedMapping) }
+        ? {
+            // A configuration says what its columns mean, not which samples a
+            // file has (see genomics/configurations.ts): re-seed the sample set
+            // from this file, or a configuration loaded for one file would drop
+            // every sample of the next.
+            mapping: { ...loadedMapping, samples: copySamples(next.mapping.samples) },
+            // It only claims a long shape when it names a sample or genotype
+            // column; otherwise the shape read from the file stands.
+            layout: layoutOf(loadedMapping) === 'long' ? 'long' : next.layout,
+          }
         : template
           ? applyTemplate(next, template)
           : { mapping: next.mapping, layout: next.layout };
@@ -409,6 +455,8 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
   const toggleSample = (column: string) => {
     setLoadedMapping(null);
+    // Even an empty map is now the user's choice, not "no override".
+    setSamplesEdited(true);
     setMapping((current) => {
       if (!current) return current;
       const samples = copySamples(current.samples);
@@ -433,6 +481,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
   const applyConfiguration = (configuration: SavedImportConfiguration) => {
     setMapping(configuration.mapping);
     setLoadedMapping(configuration.mapping);
+    setSamplesEdited(false);
     setFormatChoice(configuration.format);
     setLayout(layoutOf(configuration.mapping));
     setError(null);
@@ -481,9 +530,43 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
   const previewValidation = () => {
     if (!source || !mapping) return;
-    const outcome = applyMapping(source.text, mapping);
+    // Without an explicit selection applyMapping reads an empty sample map as
+    // "no override" (mergeMapping) or "keep every sample" (applyVcfMapping),
+    // so an untouched empty map would import the very columns nobody chose.
+    // Once the user has edited the boxes, the empty map is passed as explicit
+    // and stays empty. Refuse the untouched case rather than invert it.
+    if (!mapping.sample && Object.keys(mapping.samples).length === 0 && !samplesEdited) {
+      setError(
+        'No sample columns are selected. Check at least one sample column, or map a sample column and a genotype column for a long table.',
+      );
+      return;
+    }
+    // An explicit TSV/CSV choice overrides delimiter detection; auto, custom
+    // and the fixed-shape formats leave detection alone.
+    const delimiter = formatChoice === 'tsv' ? '\t' : formatChoice === 'csv' ? ',' : undefined;
+    // The toggle, the checkbox edits and the delimiter choice are
+    // authoritative: detection must not quietly turn a chosen wide table long,
+    // resurrect unchecked samples or re-split the columns.
+    const outcome = applyMapping(source.text, mapping, {
+      layout,
+      samplesExplicit: samplesEdited,
+      delimiter,
+    });
     if (!outcome.ok) {
       setError(outcome.error);
+      return;
+    }
+    // The toggle is authoritative for delimited tables, but VCF and PLINK
+    // keep their fixed shapes whatever it says. If the shape read still
+    // differs from the chosen one, say so instead of silently importing a
+    // layout the user did not choose.
+    const readLayout: Layout = outcome.result.format === 'long' ? 'long' : 'wide';
+    if (readLayout !== layout) {
+      setError(
+        readLayout === 'long'
+          ? 'This file reads as a long table (a sample column and a genotype column), not the wide shape chosen. Switch Table shape to Long to import it.'
+          : 'This file reads as a wide table (one column per sample), not the long shape chosen. Switch Table shape to Wide to import it.',
+      );
       return;
     }
     setError(null);
@@ -520,6 +603,9 @@ export function ImportWizard({ api, open, onClose }: Props) {
     if (api.pending) api.cancelImport();
     mappedSamples.current = '';
     setSampleMap(emptySampleMap());
+    // A failed import's message must not reappear as the next attempt's verdict.
+    setReport(null);
+    setError(null);
     // A parse only reaches step 4 unvalidated when the pending/demo path
     // jumped it there. Recompute from the parse so step 3 is never a dead
     // end; a re-parse from step 2 replaces this the moment it runs.
@@ -541,6 +627,11 @@ export function ImportWizard({ api, open, onClose }: Props) {
   const headerColumns = header.filter((column) => column.trim() !== '');
   const unrecognised = mapping ? unclaimedColumns(header, mapping) : [];
   const claimed = mapping ? claimedColumns(mapping) : new Set<string>();
+  // What applyMapping will actually use: a field the mapping leaves empty falls
+  // back to detection, so showing the raw mapping would claim "Not in file" for
+  // a column that is read anyway.
+  const effectiveField = (field: MappingField): string =>
+    mapping?.[field] ?? suggestion?.mapping[field] ?? '';
   const samples = parsed?.samples ?? api.pending?.parsed.samples ?? [];
   const mappedCount = mappedSampleCount(sampleMap);
 
@@ -720,10 +811,17 @@ export function ImportWizard({ api, open, onClose }: Props) {
                           </label>
                           <select
                             id={`gx-map-${field.key}`}
-                            value={mapping?.[field.key] ?? ''}
+                            value={effectiveField(field.key)}
                             onChange={(event) => setField(field.key, event.target.value)}
                           >
-                            <option value="">Not in file</option>
+                            {/* Detection refills a cleared field, so "Not in
+                                file" is only offered where it is true. */}
+                            <option
+                              value=""
+                              disabled={Boolean(suggestion?.mapping[field.key])}
+                            >
+                              Not in file
+                            </option>
                             {headerColumns.map((column, index) => (
                               <option key={`${column}-${index}`} value={column}>
                                 {column}

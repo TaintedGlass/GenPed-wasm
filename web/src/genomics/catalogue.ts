@@ -212,7 +212,13 @@ export async function loadMarkerCatalogue(): Promise<MarkerFile | null> {
         markerFile = data.default as unknown as MarkerFile;
         return markerFile;
       })
-      .catch(() => null);
+      .catch(() => {
+        // One transient chunk failure must not disable the marker catalogue
+        // for the whole session: clear the cached promise so the next call
+        // retries the import.
+        markerLoad = null;
+        return null;
+      });
   }
   return markerLoad;
 }

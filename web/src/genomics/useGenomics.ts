@@ -12,7 +12,7 @@ import {
   type SortKey,
 } from './filters';
 import { applySampleMap, parseGenomicFile, type ParseOutcome, type ParsedImport } from './import';
-import { readImportFile } from './formats';
+import { readImportFile, type ImportFormat } from './formats';
 import { applyMapping, suggestMapping } from './mapping';
 import { openGenomicStore, runQuery, type LoadedGenomics, type QueryPage } from './store';
 import { describeDiff, diffImports, signatureOf, type ImportDiff } from './importDiff';
@@ -123,6 +123,14 @@ export interface ImportReport {
   warnings: string[];
   /** What this import changed, when it replaced something. */
   diff?: ImportDiff;
+}
+
+/** The picker's choices about a file, beyond the file itself. */
+export interface BeginImportOptions {
+  /** The format the user picked; `auto` (the default) sniffs the file. */
+  format?: ImportFormat;
+  /** The TSV/CSV choice, which overrides the parser's delimiter detection. */
+  delimiter?: '\t' | ',';
 }
 
 export type MarkerOverlayState = MarkerOverlay;
@@ -289,6 +297,12 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
 
   useEffect(() => {
     let cancelled = false;
+    // This effect is a full re-read for the chart: it supersedes any meta read
+    // already in flight, and a later refresh/import/attach supersedes it in
+    // turn. Without joining the generation, a load started here could resolve
+    // after a newer one and restore an older snapshot over it.
+    const seq = ++metaSeq.current;
+    const stillWanted = () => !cancelled && metaSeq.current === seq;
     // A different chart is a different workbench: drop what the last one was
     // showing before reading this one, or its rows would be read as this
     // chart's for as long as the load takes.
@@ -307,6 +321,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     // Everything below belongs to the previous chart's workbench: an overlay
     // keyed by its person ids would paint the wrong genotypes on this chart,
     // and a pending import must not be committed here by accident.
+    overlaySeq.current += 1;
     setOverlay(null);
     setPending(null);
     setLastImport(null);
@@ -315,24 +330,23 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     store
       .load()
       .then(async (loaded) => {
-        if (cancelled) return;
+        if (!stillWanted()) return;
         setDataset(loaded.dataset);
         setAttachment(loaded.attachment);
         setSummaries(loaded.summaries);
         setLoadMs(loaded.loadMs);
         const genotypes = await store.genotypes();
-        if (cancelled) return;
+        if (!stillWanted()) return;
         setGenotypes(genotypes);
         const legacy = await store.legacy();
+        // A newer meta read does not re-read legacy, so only a chart switch
+        // may drop this write.
         if (cancelled) return;
         setLegacy(legacy);
-        const { records, attachments } = await readLibrary();
-        if (cancelled) return;
-        setLibrary(records);
-        setAttachmentsByDataset(attachments);
-        const estimate = await store.storageEstimate();
-        if (cancelled) return;
-        setStorage(estimate);
+        // The shared figures go through refreshShared so they join its
+        // generation too: a library read started here must not land after a
+        // newer delete/attach refresh.
+        if (!cancelled) await refreshShared();
       })
       .catch((cause: unknown) => {
         if (!cancelled) setError(cause instanceof Error ? cause.message : 'The genomic store could not be read.');
@@ -340,7 +354,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     return () => {
       cancelled = true;
     };
-  }, [readLibrary, store, scope]);
+  }, [refreshShared, store, scope]);
 
   /** Take over an import made before charts had their own workbench. */
   const adoptLegacy = useCallback(async () => {
@@ -433,11 +447,16 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     };
   }, []);
 
-  /** Read a file and hold the parse until the sample mapping is resolved. */
+  /**
+   * Read a file and hold the parse until the sample mapping is resolved.
+   *
+   * `options` carries the picker's choices: without them the file is sniffed
+   * and the table's delimiter detected, exactly as before.
+   */
   const beginImport = useCallback(
-    async (file: File): Promise<ImportReport> => {
+    async (file: File, options: BeginImportOptions = {}): Promise<ImportReport> => {
       try {
-        const { text, kind } = await readImportFile(file, 'auto');
+        const { text, kind } = await readImportFile(file, options.format ?? 'auto');
         // Holding the parse as pending is chart state: a chart switch while
         // the file was reading must not leave this chart's import pending
         // on the new one.
@@ -455,7 +474,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
           const suggestion = suggestMapping(text);
           outcome = applyMapping(text, suggestion.mapping);
         } else {
-          outcome = parseGenomicFile(text);
+          outcome = parseGenomicFile(text, { delimiter: options.delimiter });
         }
         if (!outcome.ok) return { ok: false, message: outcome.error, warnings: [] };
         return beginParsedImport(outcome.result, file.name);
@@ -638,6 +657,9 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
       // The attach landed. The reads below only populate the view, so their
       // failure is a refresh warning rather than "could not be attached".
       if (scopeRef.current === scope) {
+        // A meta read started before the attach must not land after it and
+        // resurrect the dataset it replaced: this write is the newest one.
+        metaSeq.current += 1;
         setDataset(loaded.dataset);
         setAttachment(loaded.attachment);
         setSummaries(loaded.summaries);
@@ -680,6 +702,9 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
 
   /** Drop everything this chart is showing after its rows were removed. */
   const clearChartState = useCallback(() => {
+    // The chart's dataset is being cleared: a meta read started before this
+    // must not restore it.
+    metaSeq.current += 1;
     setDataset(null);
     setAttachment(null);
     setSummaries(emptySummaries());
@@ -697,6 +722,9 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     try {
       await store.detachDataset();
       if (scopeRef.current !== scope) {
+        // The chart on screen is not the one detached, but the library listing
+        // is shared: it must stop showing that chart as a holder.
+        await refreshShared();
         return { ok: true, message: 'Detached from the chart that asked for it.', warnings: [] };
       }
       clearChartState();
@@ -843,7 +871,11 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     [scope, store],
   );
 
-  const clearOverlay = useCallback(() => setOverlay(null), []);
+  const clearOverlay = useCallback(() => {
+    // A marker query already in flight must not paint the overlay again.
+    overlaySeq.current += 1;
+    setOverlay(null);
+  }, []);
 
   const individualSummary = useCallback(
     (individualId: string | null): IndividualGenomicSummary | null =>

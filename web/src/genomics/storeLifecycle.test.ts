@@ -13,12 +13,13 @@ import {
   DB_NAME,
   DB_VERSION,
   IndexedDbGenomicStore,
+  LEGACY_SCOPE,
   MemoryDatabase,
   MemoryGenomicStore,
   buildLibraryDataset,
   runQuery,
 } from './store';
-import type { DatasetRecord } from '../types/genomics';
+import type { DatasetAttachment, DatasetRecord, GenotypeCall } from '../types/genomics';
 import { EMPTY_FILTER } from './filters';
 
 const CSV = `rsid,chromosome,position,gene,ref,alt,assembly,A,B
@@ -158,6 +159,22 @@ describe('store: garbage collection', () => {
     const kept = await live.gcDetached();
     expect(kept.deleted).toEqual([]);
   });
+
+  it('does not collect a pre-library record while its chart rows exist (memory)', async () => {
+    const db = new MemoryDatabase();
+    const legacy = new MemoryGenomicStore(LEGACY_SCOPE, db);
+    await legacy.replace(await imported(), { name: 'old.csv', sampleMap: { A: 's1', B: 's2' } });
+    const chartStore = new MemoryGenomicStore('chart-a', db);
+
+    // No attachment exists yet: the record must not be collected out from
+    // under the chart that has not read it.
+    expect((await chartStore.gcDetached()).deleted).toEqual([]);
+    expect((await chartStore.legacy())?.dataset.name).toBe('old.csv');
+
+    // With the rows gone the record is garbage.
+    db.calls = db.calls.filter((call) => call.scope !== LEGACY_SCOPE);
+    expect((await chartStore.gcDetached()).deleted).toEqual(['ds-current']);
+  });
 });
 
 describe('store: storedBytes', () => {
@@ -273,6 +290,203 @@ describe('store: storageEstimate', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Pre-library records: the lazy upgrade, gc and adoption             */
+/* ------------------------------------------------------------------ */
+
+describe('store: pre-library records', () => {
+  it('does not collect a pre-library record while its chart rows exist (IndexedDB)', async () => {
+    const scope = `${IDB_SCOPE}-gc-pending`;
+    const store = new IndexedDbGenomicStore(scope);
+    await store.ready();
+    const raw = await openRawDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = raw.transaction(['dataset', 'calls'], 'readwrite');
+        tx.objectStore('dataset').put(preLibraryRecord(scope));
+        tx.objectStore('calls').put(preLibraryCall(scope));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('seed failed'));
+      });
+    } finally {
+      raw.close();
+    }
+
+    // No attachment exists yet: the record must not be collected out from
+    // under the chart that has not read it.
+    expect((await store.gcDetached()).deleted).not.toContain(scope);
+    expect(await store.getDataset(scope)).not.toBeNull();
+
+    const raw2 = await openRawDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = raw2.transaction('calls', 'readwrite');
+        tx.objectStore('calls').delete(preLibraryCall(scope).id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('cleanup failed'));
+      });
+    } finally {
+      raw2.close();
+    }
+    // With the rows gone the record is garbage.
+    expect((await store.gcDetached()).deleted).toContain(scope);
+    expect(await store.getDataset(scope)).toBeNull();
+    store.close();
+  });
+
+  it('seeds the library copy when a pre-library record is upgraded (memory)', async () => {
+    const db = new MemoryDatabase();
+    const applied = await imported();
+    const legacy = new MemoryGenomicStore(LEGACY_SCOPE, db);
+    await legacy.replace(applied, { name: 'old.csv', sampleMap: { A: 's1', B: 's2' } });
+    // A chart from before the library split: its record sits at its own key,
+    // with its rows under its scope.
+    const record = db.datasets.get('ds-current')!;
+    db.datasets.delete('ds-current');
+    db.datasets.set('chart-a', { ...record, id: 'chart-a', scope: 'chart-a' });
+    db.calls = db.calls.map((call) => ({ ...call, scope: 'chart-a' }));
+
+    const chartStore = new MemoryGenomicStore('chart-a', db);
+    const loaded = await chartStore.load();
+    expect(loaded.dataset?.name).toBe('old.csv');
+    const id = loaded.attachment!.datasetId;
+    await chartStore.detachDataset();
+
+    // Detaching keeps the library record; its rows must still be there.
+    const other = new MemoryGenomicStore('chart-b', db);
+    await other.attachDataset(id, {});
+    expect((await other.collect(EMPTY_FILTER)).total).toBe(applied.calls.length);
+  });
+
+  it('seeds the library copy when a pre-library chart record is upgraded (IndexedDB)', async () => {
+    const scope = `${IDB_SCOPE}-lazy-upgrade`;
+    await seedPreLibraryRecord(scope, true);
+    const chartStore = new IndexedDbGenomicStore(scope);
+    const loaded = await chartStore.load();
+    expect(loaded.dataset?.name).toBe('legacy.csv');
+    const id = loaded.attachment!.datasetId;
+    await chartStore.detachDataset();
+
+    // Detaching keeps the library record; its rows must still be there.
+    const other = new IndexedDbGenomicStore(`${scope}-other`);
+    try {
+      await other.attachDataset(id, {});
+      expect((await other.collect(EMPTY_FILTER)).total).toBe(1);
+      expect((await other.markersByIds(['rs1'])).get('rs1')).toMatchObject({ rsid: 'rs1' });
+    } finally {
+      await other.deleteDataset(id, { detach: true });
+      chartStore.close();
+      other.close();
+    }
+  });
+
+  it('adopts an old-format marker under its plain id (IndexedDB)', async () => {
+    const legacy = new IndexedDbGenomicStore(LEGACY_SCOPE);
+    await legacy.clear();
+    const raw = await openRawDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = raw.transaction(['markers', 'calls'], 'readwrite');
+        tx.objectStore('markers').put({
+          id: '::rs1',
+          scope: LEGACY_SCOPE,
+          rsid: 'rs1',
+          chromosome: '1',
+          position: 100,
+          ref: 'A',
+          alt: 'G',
+          gene: null,
+          assembly: null,
+        });
+        tx.objectStore('calls').put(preLibraryCall(LEGACY_SCOPE));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('seed failed'));
+      });
+    } finally {
+      raw.close();
+    }
+
+    const chart = new IndexedDbGenomicStore(`${IDB_SCOPE}-adopt-marker`);
+    expect(await chart.adoptLegacy()).toBe(1);
+    // The composite storage key must not become the marker id, or nothing can
+    // ever look the marker up again.
+    expect((await chart.markersByIds(['rs1'])).get('rs1')).toMatchObject({ rsid: 'rs1' });
+    await chart.clear();
+  });
+
+  it('skips a mangled legacy row instead of half-clearing the chart (memory)', async () => {
+    const db = new MemoryDatabase();
+    const chartStore = new MemoryGenomicStore('chart-a', db);
+    await chartStore.replace(await imported(), {
+      name: 'mine.csv',
+      sampleMap: { A: 's1', B: 's2' },
+    });
+    const [source] = db.calls.filter((call) => call.scope === 'chart-a');
+    db.calls.push(
+      { ...source, id: 'legacy-good', scope: LEGACY_SCOPE },
+      {
+        ...source,
+        id: 'legacy-mangled',
+        scope: LEGACY_SCOPE,
+        markerId: undefined as unknown as string,
+      },
+    );
+
+    await expect(chartStore.adoptLegacy()).resolves.toBe(1);
+
+    // The valid row moved; the mangled one was dropped with its bucket.
+    expect(db.calls.filter((call) => call.scope === LEGACY_SCOPE)).toEqual([]);
+    expect(db.calls.some((call) => call.id === 'legacy-mangled')).toBe(false);
+    expect((await chartStore.collect(EMPTY_FILTER)).total).toBe(1);
+  });
+
+  it('drops a stale chart attachment when there is no legacy record to adopt (IndexedDB)', async () => {
+    const legacy = new IndexedDbGenomicStore(LEGACY_SCOPE);
+    await legacy.clear();
+    const scope = `${IDB_SCOPE}-adopt-orphan`;
+    const store = new IndexedDbGenomicStore(scope);
+    await store.replace(await imported(), { name: 'mine.csv', sampleMap: { A: 's1', B: 's2' } });
+    const [record] = await store.listDatasets();
+
+    const raw = await openRawDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = raw.transaction('calls', 'readwrite');
+        tx.objectStore('calls').put({ ...preLibraryCall(LEGACY_SCOPE), id: 'legacy-only-row' });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('seed failed'));
+      });
+    } finally {
+      raw.close();
+    }
+
+    expect(await store.adoptLegacy()).toBe(1);
+    // Nothing replaced the old dataset: the chart must not keep claiming it.
+    const loaded = await store.load();
+    expect(loaded.attachment).toBeNull();
+    expect(loaded.dataset).toBeNull();
+    await store.deleteDataset(record.id, { detach: true });
+    await store.clear();
+  });
+
+  it('summarises the legacy scope from its declared individuals on both backends', async () => {
+    const idb = new IndexedDbGenomicStore(LEGACY_SCOPE);
+    await idb.clear();
+    const applied = { ...(await imported()), individuals: ['s1', 's2', 'ghost'] };
+    await idb.replace(applied, { name: 'old.csv', sampleMap: { A: 's1', B: 's2' } });
+
+    const memory = new MemoryGenomicStore(LEGACY_SCOPE, new MemoryDatabase());
+    await memory.replace(applied, { name: 'old.csv', sampleMap: { A: 's1', B: 's2' } });
+
+    const fromIdb = await idb.load();
+    const fromMemory = await memory.load();
+    expect(Object.keys(fromIdb.summaries).sort()).toEqual(Object.keys(fromMemory.summaries).sort());
+    // A declared person with no calls is still identified, on both backends.
+    expect(fromIdb.summaries.ghost).toMatchObject({ markers: 0, completeness: null });
+    await idb.clear();
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* IndexedDB races (4b–d): fake-indexeddb runs the real backend here.  */
 /* ------------------------------------------------------------------ */
 
@@ -291,30 +505,66 @@ function openRawDb(): Promise<IDBDatabase> {
  * dataset sits at the scope key, with no attachment yet. That is the state
  * `ensureAttachment` upgrades on first read.
  */
-async function seedPreLibraryRecord(scope: string): Promise<void> {
+function preLibraryRecord(scope: string): DatasetRecord {
+  return {
+    id: scope,
+    scope,
+    name: 'legacy.csv',
+    format: 'wide',
+    assembly: null,
+    importedAt: 1,
+    markerCount: 1,
+    callCount: 1,
+    individuals: ['A'],
+    sampleMap: { A: 's1' },
+    chromosomeCounts: [],
+    genes: [],
+    warnings: [],
+  };
+}
+
+function preLibraryCall(scope: string): GenotypeCall {
+  return {
+    id: `${scope}::rs1::s1`,
+    scope,
+    markerId: 'rs1',
+    individualId: 's1',
+    genotype: 'AA',
+    status: 'Called',
+    phased: false,
+    quality: 50,
+    chromosome: '1',
+    position: 100,
+    gene: null,
+  };
+}
+
+async function seedPreLibraryRecord(scope: string, withRows = false): Promise<void> {
   // Open through a store instance first: a bare indexedDB.open at the current
   // version on a fresh database runs no upgrade, so the schema would not exist.
   await new IndexedDbGenomicStore(scope).ready();
   const db = await openRawDb();
   try {
-    const record: DatasetRecord = {
-      id: scope,
-      scope,
-      name: 'legacy.csv',
-      format: 'wide',
-      assembly: null,
-      importedAt: 1,
-      markerCount: 1,
-      callCount: 1,
-      individuals: ['A'],
-      sampleMap: { A: 's1' },
-      chromosomeCounts: [],
-      genes: [],
-      warnings: [],
-    };
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('dataset', 'readwrite');
-      tx.objectStore('dataset').put(record);
+      const tx = db.transaction(
+        ['dataset', ...(withRows ? ['calls', 'markers'] : [])],
+        'readwrite',
+      );
+      tx.objectStore('dataset').put(preLibraryRecord(scope));
+      if (withRows) {
+        tx.objectStore('calls').put(preLibraryCall(scope));
+        tx.objectStore('markers').put({
+          id: `${scope}::rs1`,
+          scope,
+          rsid: 'rs1',
+          chromosome: '1',
+          position: 100,
+          ref: 'A',
+          alt: 'G',
+          gene: null,
+          assembly: null,
+        });
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('seed failed'));
     });
@@ -455,6 +705,53 @@ describe('store: concurrent IndexedDB loads', () => {
     await expect(stale).rejects.toThrow(/closed while opening/);
     await expect(reopened).resolves.toBeUndefined();
     store.close();
+  });
+
+  it('stops a load chain that reopens after close() instead of installing a connection', async () => {
+    const store = new IndexedDbGenomicStore(`${IDB_SCOPE}-close-chain`);
+    await store.ready();
+    // Close after the first open of the chain: load opens once for the
+    // attachment and once for the rows, and the second open must not run.
+    const internals = store as unknown as {
+      ensureAttachment: (generation: number) => Promise<DatasetAttachment | null>;
+    };
+    const original = internals.ensureAttachment.bind(store);
+    internals.ensureAttachment = async (generation: number) => {
+      const attachment = await original(generation);
+      store.close();
+      return attachment;
+    };
+
+    await expect(store.load()).rejects.toThrow(/closed/);
+    const state = store as unknown as {
+      db: IDBDatabase | null;
+      dbPromise: Promise<IDBDatabase> | null;
+    };
+    expect(state.db).toBeNull();
+    expect(state.dbPromise).toBeNull();
+  });
+
+  it('closes the connection when a blocked open finally succeeds', async () => {
+    const store = new IndexedDbGenomicStore(`${IDB_SCOPE}-blocked`);
+    const closed: boolean[] = [];
+    const fakeRequest = {
+      result: { close: () => closed.push(true) } as unknown as IDBDatabase,
+      error: null,
+    } as unknown as IDBOpenDBRequest;
+    const factory = indexedDB as unknown as { open: typeof indexedDB.open };
+    const original = factory.open;
+    factory.open = (() => fakeRequest) as typeof indexedDB.open;
+    try {
+      const pending = store.ready();
+      fakeRequest.onblocked?.(new Event('blocked') as IDBVersionChangeEvent);
+      await expect(pending).rejects.toThrow(/Close the other GenPed tabs/);
+      // The request keeps running past the rejection; its late success must
+      // close the handle instead of leaking it.
+      fakeRequest.onsuccess?.(new Event('success'));
+      expect(closed).toEqual([true]);
+    } finally {
+      factory.open = original;
+    }
   });
 
   it('caches a successful open, so a second ready() does not reopen (FIX-B 5)', async () => {

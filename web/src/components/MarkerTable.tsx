@@ -98,7 +98,19 @@ export function MarkerTable({
     return (
       <div className="gx-table-wrap">
         <GxEmpty title={emptyTitle} hint={emptyHint} />
-        <CountFooter shown={0} total={total} loading={loading} />
+        <div className="gx-foot">
+          <CountFooter shown={0} total={total} loading={loading} />
+          {/* An offset past a total that shrank would otherwise be a dead
+              end: the empty page has no rows and no pager, so this is the
+              only way back to the records. */}
+          {offset > 0 && (
+            <div className="gx-pager">
+              <button type="button" className="small-button" onClick={() => onPage(0)}>
+                First page
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     );
   }

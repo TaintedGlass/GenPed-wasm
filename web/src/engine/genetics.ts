@@ -557,6 +557,9 @@ function explanationFor(
  * invents evidence the pedigree does not have.
  */
 function sharedChildMother(persons: Person[], a: string, b: string): boolean | null {
+  // An empty id is no person: matching a child's empty parent id would report
+  // a parental role that the rest of the engine reads as no link.
+  if (!a || !b) return null;
   let role: boolean | null = null;
   for (const child of persons) {
     let candidate: boolean | null = null;
@@ -876,9 +879,11 @@ export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLi
     // member's transmission would silently drop the other's parents, so the
     // MZ link is refused (like a pair that is also a couple). DZ twins are
     // ordinary siblings: each is transmitted from its own recorded parents.
+    // An empty id is no parent, the rule the peeling and partner walks use:
+    // compare the effective parent so "" and null/absent read as the same.
     if (
-      (person.mother_id ?? null) !== (twin.mother_id ?? null) ||
-      (person.father_id ?? null) !== (twin.father_id ?? null)
+      (person.mother_id || null) !== (twin.mother_id || null) ||
+      (person.father_id || null) !== (twin.father_id || null)
     ) {
       warnings.push(
         `${personName(person)} and ${personName(twin)} are recorded as twins but do not share the same parents.`,
@@ -1486,7 +1491,14 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
   const withFactorLimit = (peelOptions: EnumOptions): EnumOptions =>
     factorLimit === undefined ? peelOptions : { ...peelOptions, maxFactorEntries: factorLimit };
   const config = clampConfig(input.config);
-  const modes = input.target_modes?.length ? input.target_modes : ALL_MODES;
+  // The Wasm boundary drops unknown mode members and a non-array value
+  // (sanitise.ts); do the same here so a stale payload cannot reach
+  // genotypesFor with a mode it does not know. An empty list is no
+  // restriction, exactly like an absent one.
+  const requestedModes = Array.isArray(input.target_modes)
+    ? input.target_modes.filter((mode) => ALL_MODES.includes(mode))
+    : [];
+  const modes = requestedModes.length ? requestedModes : ALL_MODES;
 
   // Explicit partner links are part of the model: a linked couple is a couple
   // even when they share no child yet.

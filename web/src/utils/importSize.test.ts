@@ -15,6 +15,14 @@ describe('import size limits', () => {
     expect(formatImportBytes(MAX_IMPORT_TEXT_BYTES)).toBe('256 MB');
   });
 
+  it('promotes the unit after rounding', () => {
+    // 1,048,570 bytes rounds to 1024 KB, which must print as 1 MB.
+    expect(formatImportBytes(1_048_570)).toBe('1 MB');
+    expect(formatImportBytes(1024 * 1024 - 1)).toBe('1 MB');
+    expect(formatImportBytes(1023)).toBe('1023 B');
+    expect(formatImportBytes(1024)).toBe('1 KB');
+  });
+
   it('accepts a file at the limit and refuses one over it', () => {
     expect(importTooLarge('chart.json', MAX_IMPORT_BYTES)).toBeNull();
     const refused = importTooLarge('chart.json', MAX_IMPORT_BYTES + 1);

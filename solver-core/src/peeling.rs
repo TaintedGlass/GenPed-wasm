@@ -74,14 +74,17 @@ pub struct PeelOptions<'a> {
     /// and `too_complex` with a reason.
     pub max_factor_entries: usize,
     /// Pairs of person indices that must hold the same genotype, as
-    /// monozygotic twins do. For each pair one member's base factor is
-    /// skipped, because the equality factor fixes it; both phenotype/evidence
-    /// factors stay, and one 0/1 equality factor is added over the pair.
-    /// Equality compares genotype *labels*, so an unknown-sex twin with a
-    /// larger space can still equal a known-sex co-twin. When exactly one
-    /// member's sex is unknown, that member's base factor is the skipped one:
-    /// the shared zygote's sex is fixed by the known co-twin, and keeping the
-    /// half prior would make the answer depend on person order.
+    /// monozygotic twins do. Overlapping pairs are one zygote: the pairs are
+    /// joined into connected groups, one member of each group keeps its base
+    /// factor and the others' are skipped (the equality factors fix them).
+    /// Both phenotype/evidence factors stay, and one 0/1 equality factor is
+    /// added over each pair. Equality compares genotype *labels*, so an
+    /// unknown-sex twin with a larger space can still equal a known-sex
+    /// co-twin. A known-sex member is the one kept when a group has one: the
+    /// shared zygote's sex is fixed by the co-twin, and the unknown member's
+    /// half prior would double it. Otherwise the smallest index is kept, so
+    /// the choice does not depend on person order. A pair naming a person who
+    /// does not exist is ignored.
     pub same_genotype_pairs: Vec<(usize, usize)>,
 }
 
@@ -975,32 +978,66 @@ pub fn peel(
         return PeelResult::empty();
     }
 
+    // MZ pairs that name two real, distinct people. The pair list is a public
+    // option, so a bad caller index is ignored rather than panicking below.
+    let mz_pairs: Vec<(usize, usize)> = options
+        .same_genotype_pairs
+        .iter()
+        .copied()
+        .filter(|&(a, b)| a != b && a < person_count && b < person_count)
+        .collect();
+
+    // The equality factor fixes one member of each MZ pair, so that member's
+    // base factor is skipped: a zygote contributes one prior, not two.
+    //
+    // Overlapping pairs are still one zygote, so the pairs are joined into
+    // connected components and exactly one member per component keeps its base
+    // factor. A per-pair choice could skip one member twice and leave two
+    // priors for the same zygote.
+    //
+    // Which member is kept must not depend on person order. A zygote has one
+    // sex: when a component has a known-sex member, that member is kept (the
+    // unknown member's base factor carries the half prior for a sex the
+    // co-twin already fixes). Otherwise the smallest index is kept, so the
+    // shared half prior is counted once.
+    let mut skipped_base: HashSet<usize> = HashSet::new();
+    if !mz_pairs.is_empty() {
+        fn find(parent: &mut [usize], mut x: usize) -> usize {
+            while parent[x] != x {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            x
+        }
+        let mut parent: Vec<usize> = (0..person_count).collect();
+        for &(a, b) in &mz_pairs {
+            let root_a = find(&mut parent, a);
+            let root_b = find(&mut parent, b);
+            if root_a != root_b {
+                parent[root_a] = root_b;
+            }
+        }
+        let mut keeper: HashMap<usize, usize> = HashMap::new();
+        for i in 0..person_count {
+            let root = find(&mut parent, i);
+            let keep = keeper.entry(root).or_insert(i);
+            if persons[*keep].sex == Sex::Unknown && persons[i].sex != Sex::Unknown {
+                *keep = i;
+            }
+        }
+        for &(a, b) in &mz_pairs {
+            let keep = keeper[&find(&mut parent, a)];
+            for member in [a, b] {
+                if member != keep {
+                    skipped_base.insert(member);
+                }
+            }
+        }
+    }
+
     // The linear factors, or the same graph with log tables for the fallback.
     let build_factors = |log: bool| -> Vec<Factor> {
         let mut factors: Vec<Factor> = Vec::new();
-        // The equality factor fixes one member of each MZ pair, so that
-        // member's base factor is skipped: the pair contributes one prior, not
-        // two.
-        //
-        // Which member is skipped must not depend on person order. An MZ pair
-        // is one zygote with one sex: when one member's sex is recorded and the
-        // other is unknown, the unknown member's base factor carries the half
-        // prior for a sex the co-twin already fixes, so it is the one to skip.
-        // Two unknown members keep the half prior once (their shared sex is
-        // still unknown), and the larger index decides deterministically.
-        let mut skipped_base: HashSet<usize> = HashSet::new();
-        for &(a, b) in &options.same_genotype_pairs {
-            if a == b {
-                continue;
-            }
-            if persons[a].sex == Sex::Unknown && persons[b].sex != Sex::Unknown {
-                skipped_base.insert(a);
-            } else if persons[b].sex == Sex::Unknown && persons[a].sex != Sex::Unknown {
-                skipped_base.insert(b);
-            } else {
-                skipped_base.insert(a.max(b));
-            }
-        }
         for i in 0..person_count {
             let person = &persons[i];
             let mother = present_parent(&index, person.mother_id.as_deref()).unwrap_or(usize::MAX);
@@ -1130,10 +1167,7 @@ pub fn peel(
         // One equality factor per MZ pair: 1 when the genotype labels agree, 0
         // otherwise. Labels, not state indices, because an unknown-sex
         // person's space is larger than a known-sex co-twin's.
-        for &(a, b) in &options.same_genotype_pairs {
-            if a == b {
-                continue;
-            }
+        for &(a, b) in &mz_pairs {
             let fill = |states: &[i32]| {
                 let equal = spaces[a][states[a] as usize] == spaces[b][states[b] as usize];
                 if log {
@@ -1216,6 +1250,7 @@ pub fn peel(
                 // The overflow could not be resolved in log space either. Keep
                 // no usable likelihood: the too-complex flag carries the truth.
                 too_complex = true;
+                truncated = true;
                 truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
                 log_z = f64::NEG_INFINITY;
                 z = 0.0;
@@ -1255,6 +1290,7 @@ pub fn peel(
         Ok(counts) => assignment_count(counts.table.first().copied().unwrap_or(0.0)),
         Err(error) => {
             too_complex = true;
+            truncated = true;
             truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
             0
         }
@@ -1270,6 +1306,7 @@ pub fn peel(
                 Ok(beliefs) => Some(beliefs),
                 Err(error) => {
                     too_complex = true;
+                    truncated = true;
                     truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
                     None
                 }
@@ -1323,6 +1360,7 @@ pub fn peel(
                 Ok(query) => query,
                 Err(error) => {
                     too_complex = true;
+                    truncated = true;
                     truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
                     continue;
                 }
@@ -1350,6 +1388,7 @@ pub fn peel(
                 Ok(query) => query,
                 Err(error) => {
                     too_complex = true;
+                    truncated = true;
                     truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
                     continue;
                 }
@@ -1412,6 +1451,7 @@ pub fn peel(
                 Ok(_) => {}
                 Err(error) => {
                     too_complex = true;
+                    truncated = true;
                     truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
                 }
             }
@@ -1540,5 +1580,144 @@ mod tests {
         assert!(cheap.marginals.is_empty());
         assert!(cheap.joint.is_empty());
         assert_eq!(cheap.valid_assignments, 0);
+    }
+
+    #[test]
+    fn overlapping_mz_pairs_count_one_prior_per_zygote() {
+        // Three members of one MZ zygote listed as overlapping pairs. With no
+        // phenotype recorded, the answer must equal a single person's: each
+        // extra member only adds an equality factor (which sums to one) and a
+        // phenotype factor of one. A per-pair skip rule could skip one member
+        // twice and keep two priors instead.
+        let persons: Vec<Person> = ["A", "B", "C"]
+            .into_iter()
+            .map(|id| {
+                let mut person = founder(id);
+                person.sex = Sex::Unknown;
+                person.affected = None;
+                person
+            })
+            .collect();
+        let config = SolverConfig {
+            allele_freq_q: 0.5,
+            ..SolverConfig::default()
+        };
+        let single = peel(
+            InheritanceMode::XLinkedRecessive,
+            &persons[..1],
+            &config,
+            &PeelOptions::empty(),
+        );
+        for pairs in [vec![(1, 0), (2, 1)], vec![(0, 1), (1, 2)]] {
+            let mut options = PeelOptions::empty();
+            options.same_genotype_pairs = pairs.clone();
+            let result = peel(
+                InheritanceMode::XLinkedRecessive,
+                &persons,
+                &config,
+                &options,
+            );
+            assert!(
+                (result.z - single.z).abs() < 1e-12,
+                "{pairs:?}: {} vs one person's {}",
+                result.z,
+                single.z
+            );
+        }
+    }
+
+    #[test]
+    fn overlapping_mz_pairs_keep_the_known_sex_prior() {
+        // One unknown-sex member and two male ones: the zygote's sex is fixed
+        // by the co-twins, so the answer must equal a single male person's and
+        // must not depend on the pair order.
+        let persons: Vec<Person> = ["U", "M1", "M2"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let mut person = founder(id);
+                person.sex = if i == 0 { Sex::Unknown } else { Sex::Male };
+                person.affected = None;
+                person
+            })
+            .collect();
+        let config = SolverConfig {
+            allele_freq_q: 0.5,
+            ..SolverConfig::default()
+        };
+        let single = peel(
+            InheritanceMode::XLinkedRecessive,
+            &persons[1..2],
+            &config,
+            &PeelOptions::empty(),
+        );
+        for pairs in [vec![(0, 1), (1, 2)], vec![(1, 2), (0, 1)]] {
+            let mut options = PeelOptions::empty();
+            options.same_genotype_pairs = pairs.clone();
+            let result = peel(
+                InheritanceMode::XLinkedRecessive,
+                &persons,
+                &config,
+                &options,
+            );
+            assert!(
+                (result.z - single.z).abs() < 1e-12,
+                "{pairs:?}: {} vs one male's {}",
+                result.z,
+                single.z
+            );
+        }
+    }
+
+    #[test]
+    fn out_of_range_mz_pairs_are_ignored() {
+        // same_genotype_pairs is a public option: an index that names no
+        // person is ignored instead of panicking on persons[a].
+        let persons = vec![founder("A"), founder("B")];
+        let config = SolverConfig::default();
+        let mut valid = PeelOptions::empty();
+        valid.same_genotype_pairs = vec![(0, 1)];
+        let expected = peel(
+            InheritanceMode::AutosomalDominant,
+            &persons,
+            &config,
+            &valid,
+        );
+
+        let mut bad = PeelOptions::empty();
+        bad.same_genotype_pairs = vec![(0, 7), (7, 1), (1, 1), (0, 1)];
+        let result = peel(InheritanceMode::AutosomalDominant, &persons, &config, &bad);
+        assert_eq!(result.z, expected.z);
+        assert_eq!(result.log_z, expected.log_z);
+    }
+
+    #[test]
+    fn a_refused_joint_query_is_marked_truncated() {
+        // A chain GF - M - S. The likelihood factors are at most 3 * 3 = 9
+        // entries, under the 10-entry cap, but the message sweep and the joint
+        // query for GF and S must merge both transmission factors around M
+        // (3 * 3 * 3 = 27) and are refused. The partial answer must not read
+        // as complete.
+        let mut grandfather = founder("GF");
+        grandfather.sex = Sex::Male;
+        let mut mother = founder("M");
+        mother.sex = Sex::Female;
+        mother.father_id = Some("GF".to_string());
+        let mut son = founder("S");
+        son.sex = Sex::Male;
+        son.mother_id = Some("M".to_string());
+        let persons = vec![grandfather, mother, son];
+        let mut options = PeelOptions::empty();
+        options.max_factor_entries = 10;
+        options.accumulate_joint = vec!["GF".to_string(), "S".to_string()];
+        let result = peel(
+            InheritanceMode::AutosomalDominant,
+            &persons,
+            &SolverConfig::default(),
+            &options,
+        );
+        assert!(result.too_complex, "the 10-entry cap must refuse a query");
+        assert!(result.truncated, "a refused query is a partial answer");
+        assert!(result.joint.is_empty());
     }
 }

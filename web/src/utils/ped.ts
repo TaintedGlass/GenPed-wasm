@@ -72,7 +72,10 @@ export function parsePed(text: string): PedImport {
   // namespacing: changing the ids would change the chart the author wrote.
   let familyId: string | null = null;
 
-  text.split(/\r?\n/).forEach((line, index) => {
+  // A classic-Mac file ends rows with a bare CR; splitting only on LF would
+  // read the whole table as one row and swallow every person after the first
+  // as genotype columns.
+  text.split(/\r\n|\r|\n/).forEach((line, index) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) return;
     const cells = trimmed.split(/\s+/);

@@ -224,6 +224,20 @@ function summariseScoped(calls: Iterable<GenotypeCall>): Record<string, Individu
   const rows = [...calls];
   return summariseCalls([...new Set(rows.map((call) => call.individualId))], rows);
 }
+
+/**
+ * Summaries for the pre-library bucket.
+ *
+ * The record's declared individuals are the set, not the rows: a person whose
+ * calls were all dropped is still part of the dataset, and both backends must
+ * agree on it.
+ */
+function summariseLegacy(
+  dataset: DatasetRecord,
+  calls: GenotypeCall[],
+): Record<string, IndividualGenomicSummary> {
+  return summariseCalls(dataset.individuals, calls);
+}
 export const MAX_COLLECT = 50_000;
 
 export interface QueryOptions {
@@ -268,6 +282,20 @@ function markerKey(scope: string, id: string): string {
 /** Marker keys written before length-prefixing; still read and cleaned up. */
 function legacyMarkerKey(scope: string, id: string): string {
   return `${scope}::${id}`;
+}
+
+/**
+ * The plain marker id of a stored row.
+ *
+ * Rows written before markers were length-prefixed keep the storage key in
+ * `id` and carry no `markerId`. That key is `${scope}::${id}`, so the id is
+ * what follows the row's scope; returning the key instead would make a search
+ * hit that can never join a call.
+ */
+function markerPlainId(row: StoredMarker & { markerId?: string }, fallbackScope: string): string {
+  if (row.markerId) return row.markerId;
+  const prefix = legacyMarkerKey(row.scope ?? fallbackScope, '');
+  return row.id.startsWith(prefix) ? row.id.slice(prefix.length) : row.id;
 }
 
 /** The primary-key range holding one scope's marker rows. */
@@ -622,6 +650,9 @@ export class MemoryGenomicStore implements GenomicStore {
       attachedAt: Date.now(),
     };
     this.db.attachments.set(this.scope, attachment);
+    // Seed the library copy now: this chart's rows are the only copy of a
+    // pre-library dataset, and detaching later keeps the record, not the rows.
+    this.seedMaster(id, old);
     return attachment;
   }
 
@@ -633,7 +664,7 @@ export class MemoryGenomicStore implements GenomicStore {
         dataset,
         // Null prototype, like summariseCalls: a plain {} reads
         // Object.prototype back for a "__proto__" person id (F13).
-        summaries: dataset ? summariseCalls(dataset.individuals, calls) : Object.create(null),
+        summaries: dataset ? summariseLegacy(dataset, calls) : Object.create(null),
         loadMs: 0,
         attachment: null,
       };
@@ -768,6 +799,18 @@ export class MemoryGenomicStore implements GenomicStore {
     for (const record of [...this.db.datasets.values()]) {
       if (attached.has(record.id)) continue;
       if (now - record.importedAt < olderThanMs) continue;
+      // A record still at its scope's key (with no master rows) is a
+      // pre-library record, not a library entry: until its chart is first
+      // read it has no attachment, and its scope's calls are the only proof
+      // that it is still in use.
+      if (
+        record.id === datasetKey(record.scope ?? '') &&
+        (this.db.datasetCalls.get(record.id)?.length ?? 0) === 0 &&
+        (this.db.datasetMarkers.get(record.id)?.length ?? 0) === 0 &&
+        this.db.calls.some((call) => call.scope === (record.scope ?? ''))
+      ) {
+        continue;
+      }
       deleted.push(record.id);
       bytes += record.storedBytes ?? 0;
       this.db.datasets.delete(record.id);
@@ -928,6 +971,10 @@ export class MemoryGenomicStore implements GenomicStore {
   async adoptLegacy(): Promise<number> {
     if (this.scope === LEGACY_SCOPE) return 0;
     const moved = this.db.calls.filter((call) => call.scope === LEGACY_SCOPE);
+    // Same guard as the IndexedDB cursor: a mangled row with no marker or
+    // person cannot be re-keyed, and scoped() would throw after the chart was
+    // already half-cleared.
+    const adoptable = moved.filter((call) => call.markerId && call.individualId);
     const legacyDataset = this.db.datasets.get(datasetKey(LEGACY_SCOPE));
     const legacyMarkers = this.db.markers.filter((marker) => marker.scope === LEGACY_SCOPE);
     // Nothing left to adopt. Clicking a stale "attach" offer (another chart
@@ -945,7 +992,7 @@ export class MemoryGenomicStore implements GenomicStore {
     this.db.calls = this.db.calls
       .filter((call) => call.scope !== LEGACY_SCOPE)
       .concat(
-        moved.map((call) => scoped(call, this.scope)),
+        adoptable.map((call) => scoped(call, this.scope)),
       );
     // The adopted calls now read their markers through this scope, so the
     // legacy marker rows move with them and this chart's old rows go (the
@@ -960,7 +1007,7 @@ export class MemoryGenomicStore implements GenomicStore {
       this.db.datasets.set(id, { ...legacyDataset, id });
       this.db.datasetCalls.set(
         id,
-        moved.map((call) => {
+        adoptable.map((call) => {
           const sample = byPerson.get(call.individualId) ?? call.individualId;
           return {
             ...call,
@@ -981,7 +1028,7 @@ export class MemoryGenomicStore implements GenomicStore {
         attachedAt: Date.now(),
       });
     }
-    return moved.length;
+    return adoptable.length;
   }
 
   /** The in-memory store owns no connection; release is a no-op. */
@@ -1103,9 +1150,36 @@ export class IndexedDbGenomicStore implements GenomicStore {
     return this.dbPromise;
   }
 
+  /**
+   * Open for an operation that already started.
+   *
+   * A close() between two opens inside one operation must stop it: letting it
+   * open again installs a connection nobody closes, which blocks another
+   * tab's upgrade. Explicit calls made after close() start a new operation and
+   * may reopen; only a chain that began before the close is stopped here.
+   */
+  private async openIn(generation: number): Promise<IDBDatabase> {
+    if (generation !== this.openGeneration) {
+      throw new Error('The genomic store was closed while this operation was running.');
+    }
+    const db = await this.open();
+    if (generation !== this.openGeneration) {
+      throw new Error('The genomic store was closed while this operation was running.');
+    }
+    return db;
+  }
+
   private openDatabase(): Promise<IDBDatabase> {
     return new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open(DB_NAME, DB_VERSION);
+      // onblocked settles the promise while the request keeps running: once
+      // the block clears, onsuccess fires with no promise left to resolve.
+      let settled = false;
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
       open.onupgradeneeded = (event) => {
         const database = open.result;
         const upgrade = open.transaction as IDBTransaction;
@@ -1171,9 +1245,17 @@ export class IndexedDbGenomicStore implements GenomicStore {
         }
       };
       open.onblocked = () =>
-        reject(new Error('Close the other GenPed tabs to update the genomic store.'));
+        fail(new Error('Close the other GenPed tabs to update the genomic store.'));
       open.onsuccess = () => {
         const database = open.result;
+        // Already rejected as blocked: the connection would have no owner,
+        // so close it instead of leaking a handle that blocks the next
+        // upgrade.
+        if (settled) {
+          database.close();
+          return;
+        }
+        settled = true;
         // Another tab opening a newer version must be able to upgrade: close
         // this connection instead of blocking it forever. The settled-open
         // cache goes with it, or the next caller would reuse the closed
@@ -1187,7 +1269,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
         };
         resolve(database);
       };
-      open.onerror = () => reject(open.error ?? new Error('Could not open the genomic store'));
+      open.onerror = () => fail(open.error ?? new Error('Could not open the genomic store'));
     });
   }
 
@@ -1229,10 +1311,12 @@ export class IndexedDbGenomicStore implements GenomicStore {
           const position = cursor.result;
           if (!position) return resolve();
           const row = position.value as StoredMarker & { markerId?: string };
-          const id = row.markerId ?? row.id;
+          const id = markerPlainId(row, scope);
           if (!seen.has(id)) {
             seen.add(id);
-            found.push(row);
+            // Normalise here: every caller downstream (attach, adopt) would
+            // otherwise store the composite storage key as the marker id.
+            found.push({ ...row, markerId: id });
           }
           position.continue();
         };
@@ -1247,15 +1331,64 @@ export class IndexedDbGenomicStore implements GenomicStore {
    * The old scoped record is re-keyed to a library id so detaching later
    * cannot re-adopt it.
    */
-  private async ensureAttachment(): Promise<DatasetAttachment | null> {
-    const db = await this.open();
+  /**
+   * Copy a chart's materialised rows into the library as one dataset's master
+   * rows. A pre-library record has no master copy and its chart rows are the
+   * only one; the record's mapping is inverted to recover the sample label.
+   */
+  private async seedMasterRows(
+    transaction: IDBTransaction,
+    id: string,
+    record: DatasetRecord,
+    source = record.scope ?? '',
+  ): Promise<{
+    calls: (GenotypeCall & { datasetId: string })[];
+    markers: (StoredMarker & { markerId: string; datasetId: string })[];
+  }> {
+    const byPerson = sampleByPerson(record.sampleMap ?? Object.create(null));
+    const masterCallStore = transaction.objectStore('datasetCalls');
+    const calls = (await this.callsForScope(transaction, source, source === LEGACY_SCOPE)).map(
+      (call) => {
+        const sample = byPerson.get(call.individualId) ?? call.individualId;
+        return {
+          ...call,
+          scope: datasetScope(id),
+          individualId: sample,
+          id: callKey(datasetScope(id), call.markerId, sample),
+          datasetId: id,
+        };
+      },
+    );
+    for (const call of calls) masterCallStore.put(call);
+    const masterMarkerStore = transaction.objectStore('datasetMarkers');
+    const markers = (await this.markersForScope(transaction, source)).map(
+      ({ scope: _scope, markerId, ...marker }) => {
+        const plainId = markerId ?? marker.id;
+        return {
+          ...marker,
+          id: markerKey(id, plainId),
+          markerId: plainId,
+          datasetId: id,
+          scope: datasetScope(id),
+        };
+      },
+    );
+    for (const marker of markers) masterMarkerStore.put(marker);
+    return { calls, markers };
+  }
+
+  private async ensureAttachment(generation: number): Promise<DatasetAttachment | null> {
+    const db = await this.openIn(generation);
     // One readwrite transaction for the whole check-and-mint: reading in a
     // separate transaction let two concurrent loads both see "no attachment",
     // mint two ids, and orphan one dataset record. Inside a single write
     // transaction the second caller either finds the winner's attachment in
     // its own read below, or its put lands first and the winner's read sees
     // it - IndexedDB serializes overlapping readwrite transactions.
-    const transaction = db.transaction(['attachment', 'dataset'], 'readwrite');
+    const transaction = db.transaction(
+      ['attachment', 'dataset', 'calls', 'markers', 'datasetCalls', 'datasetMarkers'],
+      'readwrite',
+    );
     const existing = (await request(
       transaction.objectStore('attachment').get(this.scope),
     )) as DatasetAttachment | undefined;
@@ -1274,14 +1407,24 @@ export class IndexedDbGenomicStore implements GenomicStore {
     transaction.objectStore('dataset').delete(datasetKey(this.scope));
     transaction.objectStore('dataset').put({ ...old, id });
     transaction.objectStore('attachment').put(attachment);
+    // Seed the library copy before anything can drop this chart's rows: they
+    // are the only copy of a pre-library dataset, and detaching later keeps
+    // the record, not the rows.
+    await this.seedMasterRows(transaction, id, old, old.scope ?? this.scope);
     await finished(transaction);
     return attachment;
   }
 
   async load(): Promise<LoadedGenomics> {
+    return this.loadIn(this.openGeneration);
+  }
+
+  /** Load under the generation the calling operation started with. */
+  private async loadIn(generation: number): Promise<LoadedGenomics> {
     const started = now();
-    const attachment = this.scope === LEGACY_SCOPE ? null : await this.ensureAttachment();
-    const db = await this.open();
+    const attachment =
+      this.scope === LEGACY_SCOPE ? null : await this.ensureAttachment(generation);
+    const db = await this.openIn(generation);
     const transaction = db.transaction(['dataset', 'calls'], 'readonly');
     const dataset =
       ((await request(
@@ -1306,7 +1449,8 @@ export class IndexedDbGenomicStore implements GenomicStore {
         this.scope,
         this.scope === LEGACY_SCOPE,
       );
-      summaries = summariseScoped(calls);
+      summaries =
+        this.scope === LEGACY_SCOPE ? summariseLegacy(dataset, calls) : summariseScoped(calls);
     }
     return { dataset, summaries, loadMs: now() - started, attachment };
   }
@@ -1382,7 +1526,8 @@ export class IndexedDbGenomicStore implements GenomicStore {
     applied: AppliedImport,
     meta: { name: string; sampleMap: Record<string, string> },
   ): Promise<LoadedGenomics> {
-    const db = await this.open();
+    const generation = this.openGeneration;
+    const db = await this.openIn(generation);
     if (this.scope === LEGACY_SCOPE) {
       const transaction = db.transaction(['markers', 'calls', 'dataset'], 'readwrite');
       await this.dropScope(transaction);
@@ -1400,7 +1545,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
       for (const call of applied.calls) callStore.put(scoped(call, this.scope));
       transaction.objectStore('dataset').put(dataset);
       await finished(transaction);
-      return this.load();
+      return this.loadIn(generation);
     }
     const id = newDatasetId();
     const built = buildLibraryDataset(id, applied, meta);
@@ -1440,7 +1585,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
       attachedAt: Date.now(),
     } satisfies DatasetAttachment);
     await finished(transaction);
-    return this.load();
+    return this.loadIn(generation);
   }
 
   async clear(): Promise<void> {
@@ -1570,9 +1715,36 @@ export class IndexedDbGenomicStore implements GenomicStore {
     const now = Date.now();
     const deleted: string[] = [];
     let bytes = 0;
+    const callStore = transaction.objectStore('calls');
     for (const record of records) {
       if (attached.has(record.id)) continue;
       if (now - record.importedAt < olderThanMs) continue;
+      // A record still at its scope's key (with no master rows) is a
+      // pre-library record, not a library entry: until its chart is first
+      // read it has no attachment, and its scope's calls are the only proof
+      // that it is still in use.
+      if (record.id === datasetKey(record.scope ?? '')) {
+        const scope = record.scope ?? '';
+        const hasMasterRows =
+          (await request(
+            transaction
+              .objectStore('datasetCalls')
+              .index('datasetId')
+              .count(IDBKeyRange.only(record.id)),
+          )) > 0 ||
+          (await request(
+            transaction
+              .objectStore('datasetMarkers')
+              .index('datasetId')
+              .count(IDBKeyRange.only(record.id)),
+          )) > 0;
+        if (
+          !hasMasterRows &&
+          (await request(callStore.index('scope').count(IDBKeyRange.only(scope)))) > 0
+        ) {
+          continue;
+        }
+      }
       transaction.objectStore('dataset').delete(record.id);
       await this.deleteMasterRows(transaction, record.id);
       deleted.push(record.id);
@@ -1609,7 +1781,11 @@ export class IndexedDbGenomicStore implements GenomicStore {
   }
 
   async getDataset(id: string): Promise<DatasetRecord | null> {
-    const db = await this.open();
+    return this.getDatasetIn(this.openGeneration, id);
+  }
+
+  private async getDatasetIn(generation: number, id: string): Promise<DatasetRecord | null> {
+    const db = await this.openIn(generation);
     const transaction = db.transaction('dataset', 'readonly');
     return ((await request(transaction.objectStore('dataset').get(id))) as
       | DatasetRecord
@@ -1620,9 +1796,10 @@ export class IndexedDbGenomicStore implements GenomicStore {
     id: string,
     mapping: Record<string, string>,
   ): Promise<LoadedGenomics> {
-    const record = await this.getDataset(id);
+    const generation = this.openGeneration;
+    const record = await this.getDatasetIn(generation, id);
     if (!record) throw new Error(`Dataset ${id} is not in the library.`);
-    const db = await this.open();
+    const db = await this.openIn(generation);
     const transaction = db.transaction(
       ['datasetCalls', 'datasetMarkers', 'calls', 'markers', 'attachment'],
       'readwrite',
@@ -1637,36 +1814,10 @@ export class IndexedDbGenomicStore implements GenomicStore {
     )) as (StoredMarker & { markerId?: string; datasetId?: string })[];
     if (masterCalls.length === 0 && record.callCount > 0) {
       // A record written before the library split: its chart rows are the
-      // only copy, so they seed the library one. The record's source mapping
-      // is inverted to recover the sample label.
-      const source = record.scope ?? '';
-      const sourceCalls = await this.callsForScope(
-        transaction,
-        source,
-        source === LEGACY_SCOPE,
-      );
-      const byPerson = sampleByPerson(record.sampleMap ?? Object.create(null));
-      masterCalls = sourceCalls.map((call) => {
-        const sample = byPerson.get(call.individualId) ?? call.individualId;
-        return {
-          ...call,
-          scope: datasetScope(id),
-          individualId: sample,
-          id: callKey(datasetScope(id), call.markerId, sample),
-          datasetId: id,
-        };
-      });
-      for (const call of masterCalls) masterCallStore.put(call);
-      masterMarkers = (await this.markersForScope(transaction, source)).map(
-        ({ scope: _scope, markerId, ...marker }) => ({
-          ...marker,
-          id: markerKey(id, markerId ?? marker.id),
-          markerId: markerId ?? marker.id,
-          datasetId: id,
-          scope: datasetScope(id),
-        }),
-      );
-      for (const marker of masterMarkers) masterMarkerStore.put(marker);
+      // only copy, so they seed the library one.
+      const seeded = await this.seedMasterRows(transaction, id, record);
+      masterCalls = seeded.calls;
+      masterMarkers = seeded.markers;
     }
     if (masterCalls.length === 0 && record.callCount > 0) {
       throw new Error(`Dataset ${id} has no stored calls to attach.`);
@@ -1697,7 +1848,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
       attachedAt: Date.now(),
     } satisfies DatasetAttachment);
     await finished(transaction);
-    return this.load();
+    return this.loadIn(generation);
   }
 
   async legacy(): Promise<{ dataset: DatasetRecord; calls: number } | null> {
@@ -1738,6 +1889,10 @@ export class IndexedDbGenomicStore implements GenomicStore {
     if (!legacyDataset && legacyCalls === 0 && legacyMarkers === 0) return 0;
     // Replacing, not merging: drop whatever this chart already holds first.
     await this.dropScope(transaction);
+    // The chart's old dataset goes with its rows: the adoption replaces it.
+    // Without a legacy record there is nothing to attach instead, and a stale
+    // attachment would keep naming a dataset the chart no longer holds.
+    transaction.objectStore('attachment').delete(this.scope);
     // The adopted calls read their markers through this scope now, so the
     // legacy marker rows move with them.
     for (const range of [markerRange(LEGACY_SCOPE), legacyMarkerRange(LEGACY_SCOPE)]) {
@@ -1747,7 +1902,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
           const position = cursor.result;
           if (!position) return resolve();
           const row = position.value as StoredMarker & { markerId?: string };
-          const id = row.markerId ?? row.id;
+          const id = markerPlainId(row, LEGACY_SCOPE);
           position.delete();
           markerStore.put({ ...row, id: markerKey(this.scope, id), markerId: id, scope: this.scope });
           position.continue();
@@ -1828,9 +1983,17 @@ export class IndexedDbGenomicStore implements GenomicStore {
     return { name: null, key: null };
   }
 
-  async collect(filter: GenomicFilter, collectCap = MAX_COLLECT) {
+  /**
+   * `generation` is internal plumbing for window(): a chain that began before
+   * a close must not reopen the store. Public callers omit it.
+   */
+  async collect(
+    filter: GenomicFilter,
+    collectCap = MAX_COLLECT,
+    generation = this.openGeneration,
+  ) {
     if (!hasIndexedDb()) return { calls: [], total: 0, scanned: 0 };
-    const db = await this.open();
+    const db = await this.openIn(generation);
     const transaction = db.transaction('calls', 'readonly');
     const store = transaction.objectStore('calls');
     const typed = await this.indexFor(filter);
@@ -1876,7 +2039,8 @@ export class IndexedDbGenomicStore implements GenomicStore {
     w: { offset: number; limit: number; sortKey: SortKey; sortDir: SortDir },
   ): Promise<{ calls: GenotypeCall[]; total: number; truncated: boolean }> {
     if (!hasIndexedDb()) return { calls: [], total: 0, truncated: false };
-    const db = await this.open();
+    const generation = this.openGeneration;
+    const db = await this.openIn(generation);
     const typed = await this.indexFor(filter);
 
     if (isKeyOnlyFilter(filter)) {
@@ -1927,7 +2091,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
       // Keyed filter: the key already bounds the match set, so sort that subset.
       // The total must be the scoped one from the cursor: the plain index
       // count above spans every chart's scope and would inflate the pager.
-      const keyed = await this.collect(filter);
+      const keyed = await this.collect(filter, MAX_COLLECT, generation);
       return {
         calls: sortAndSlice(keyed.calls, w),
         total: keyed.total,
@@ -1935,7 +2099,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
       };
     }
 
-    const collected = await this.collect(filter);
+    const collected = await this.collect(filter, MAX_COLLECT, generation);
     return {
       calls: sortAndSlice(collected.calls, w),
       total: collected.total,
@@ -1982,7 +2146,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
 
     /** Take one row if it is visible here and new. False means the cap was hit. */
     const take = (row: StoredMarker & { markerId?: string }): boolean => {
-      const id = row.markerId ?? row.id;
+      const id = markerPlainId(row, this.scope);
       if (!markerVisibleTo(row, this.scope) || seen.has(id)) return true;
       if (ids.length >= limit) {
         truncated = true;
@@ -2032,7 +2196,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
           return;
         }
         const row = cursor.value as StoredMarker & { markerId?: string };
-        const id = row.markerId ?? row.id;
+        const id = markerPlainId(row, this.scope);
         const already = seen.has(id);
         const hit =
           !already &&

@@ -44,9 +44,14 @@ export function CatalogueGenes({ genes, rsids, onSelectGene }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    void loadGeneCatalogue().then((loaded) => {
-      if (!cancelled) setCatalogue(loaded);
-    });
+    void loadGeneCatalogue()
+      .then((loaded) => {
+        if (!cancelled) setCatalogue(loaded);
+      })
+      .catch(() => {
+        // A failed chunk load is no catalogue, not an unhandled rejection:
+        // the panel stays out and the rest of the workspace works.
+      });
     return () => {
       cancelled = true;
     };

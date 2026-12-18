@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Person } from './types/genetics';
 import { pickRestoreTarget } from './utils/dialogFocus';
-import { emptyChartState, mergeTabsFromStorage, type FamilyTab } from './utils/tabs';
+import { emptyChartState, mergeTabsFromStorage, tabsToWrite, type FamilyTab } from './utils/tabs';
 import {
   activeTabAfterMerge,
   attrSelector,
+  clearEndedSessionWindows,
   coalesce,
   configHistoryKey,
   detachedAfterFamilyDelete,
@@ -13,9 +14,11 @@ import {
   familySelector,
   importedPersonRefusal,
   importedChartFingerprint,
+  isTextEntryTarget,
   keyupEndsMoveSession,
   MAX_IMPORTED_PERSONS,
   mayTogglePalette,
+  nextSyncedTabIds,
   notebookFocusOutEndsNotesSession,
   openTabHistories,
   personPatchChanges,
@@ -252,6 +255,141 @@ describe('gesture sessions end at the gesture boundary (FIX-C 1)', () => {
     expect(kept.get('tab-b')).toEqual({ key: 'config:penetrance', at: 200 });
     // A key nobody holds is a no-op (the input is still the same map).
     expect(endHistorySessionKey(sessions, 'notes')).toBe(sessions);
+  });
+});
+
+describe('an ended gesture closes its coalescing window (FIX-C 1)', () => {
+  it('clears the merge fields of a tab whose session ended, and only that tab', () => {
+    const histories = new Map([
+      ['tab-a', { lastKey: 'move:n1', lastAt: 100, sessionAt: 50, present: 1 }],
+      ['tab-b', { lastKey: 'move:n2', lastAt: 200, sessionAt: 150, present: 2 }],
+    ]);
+    const before = new Map([['tab-a', { key: 'move:n1', at: 50 }]]);
+    const after = new Map<string, { key: string; at: number }>();
+    const next = clearEndedSessionWindows(histories, before, after);
+    expect(next.get('tab-a')).toEqual({
+      lastKey: undefined,
+      lastAt: undefined,
+      sessionAt: undefined,
+      present: 1,
+    });
+    // A tab outside the ended session keeps its entry untouched, and the
+    // input map is not mutated: a running gesture's window must survive.
+    expect(next.get('tab-b')).toBe(histories.get('tab-b'));
+    expect(histories.get('tab-a')?.lastKey).toBe('move:n1');
+    // No session ended: the same map comes back, so the caller can skip a
+    // state write.
+    expect(clearEndedSessionWindows(histories, before, before)).toBe(histories);
+  });
+
+  it('feeds endMoveSessions: the next drag of the same person is a new step', () => {
+    const sessions = new Map([['tab-a', { key: 'move:n1', at: 100 }]]);
+    const histories = new Map([['tab-a', { lastKey: 'move:n1', lastAt: 100 }]]);
+    const kept = endMoveSessions(sessions);
+    const next = clearEndedSessionWindows(histories, sessions, kept);
+    // The 700ms fallback would have merged a drag 300ms later; the cleared
+    // window makes it a fresh undo step.
+    expect(next.get('tab-a')?.lastKey).toBeUndefined();
+    expect(
+      coalesce(next.get('tab-a')?.lastKey, next.get('tab-a')?.lastAt, 'move:n1', 400),
+    ).toBe(false);
+  });
+});
+
+describe('the keyboard typing guard does not swallow keys from a slider', () => {
+  // Minimal element stand-ins: the guard only reads `closest` and `type`.
+  const input = (type: string) =>
+    ({ closest: (scope: string) => (scope === 'input' ? { type } : null) }) as unknown as HTMLElement;
+  const field = (selector: string) =>
+    ({
+      closest: (scope: string) =>
+        scope
+          .split(',')
+          .map((part) => part.trim())
+          .includes(selector)
+          ? {}
+          : null,
+    }) as unknown as HTMLElement;
+
+  it('treats real text controls as typing', () => {
+    expect(isTextEntryTarget(input('text'))).toBe(true);
+    expect(isTextEntryTarget(input('number'))).toBe(true);
+    expect(isTextEntryTarget(field('textarea'))).toBe(true);
+    expect(isTextEntryTarget(field('select'))).toBe(true);
+    expect(isTextEntryTarget(field('[contenteditable="true"]'))).toBe(true);
+  });
+
+  it('does not treat a slider or a checkbox as text entry', () => {
+    // A range input has no native undo; calling it typing swallowed Ctrl+Z
+    // right after a slider pull.
+    expect(isTextEntryTarget(input('range'))).toBe(false);
+    expect(isTextEntryTarget(input('checkbox'))).toBe(false);
+    expect(isTextEntryTarget(input('radio'))).toBe(false);
+    expect(isTextEntryTarget(input('button'))).toBe(false);
+    expect(isTextEntryTarget(null)).toBe(false);
+  });
+});
+
+describe('the synced tab set follows storage, not the merged strip', () => {
+  const tab = (id: string, patch: Partial<FamilyTab> = {}): FamilyTab => ({
+    ...emptyChartState(),
+    id,
+    workbenchId: `wb-${id}`,
+    declaredMarkers: [],
+    weighByQuality: false,
+    familyId: null,
+    title: id,
+    presetId: null,
+    sheet: null,
+    baseline: { ...emptyChartState(), title: id },
+    ...patch,
+  });
+  const draft = (id: string) => tab(id, { persons: [person(id)] });
+
+  it('does not mark a clean tab opened since the last write as synced', () => {
+    const opened = tab('new-tab');
+    const persisted = [tab('saved')];
+    const synced = nextSyncedTabIds(
+      [...persisted, opened],
+      new Set(['saved']),
+      new Set(['saved']),
+    );
+    expect([...synced]).toEqual(['saved']);
+    // Its absence from storage is not a remote close: the next merge keeps it.
+    expect(mergeTabsFromStorage([...persisted, opened], persisted, synced)).toHaveLength(2);
+    // The old merged-strip refresh marked it synced, and the next merge read
+    // that as "closed elsewhere" and dropped it (history pruned with it).
+    expect(
+      mergeTabsFromStorage([...persisted, opened], persisted, new Set(['saved', 'new-tab'])),
+    ).toHaveLength(1);
+  });
+
+  it('does not mark a never-persisted dirty draft as synced, so it is written', () => {
+    const draftTab = draft('draft');
+    const persisted = [tab('saved')];
+    const synced = nextSyncedTabIds(
+      [...persisted, draftTab],
+      new Set(['saved']),
+      new Set(['saved']),
+    );
+    expect([...synced]).toEqual(['saved']);
+    expect(tabsToWrite([...persisted, draftTab], persisted, synced)).toContain(draftTab);
+    // The old merged-strip refresh made tabsToWrite hold it back forever.
+    expect(
+      tabsToWrite([...persisted, draftTab], persisted, new Set(['saved', 'draft'])),
+    ).not.toContain(draftTab);
+  });
+
+  it('keeps a synced dirty draft that storage no longer holds held back', () => {
+    const held = draft('held');
+    const persisted = [tab('saved')];
+    const synced = nextSyncedTabIds(
+      [...persisted, held],
+      new Set(['saved']),
+      new Set(['saved', 'held']),
+    );
+    expect([...synced]).toEqual(['saved', 'held']);
+    expect(tabsToWrite([...persisted, held], persisted, synced)).not.toContain(held);
   });
 });
 

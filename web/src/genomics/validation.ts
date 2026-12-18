@@ -5,6 +5,7 @@
  * unreadable genotype is counted, and a source column nobody mapped is named.
  * The caller decides what to do with the report.
  */
+import { hasObservation } from '../types/genomics';
 import type { ParsedImport } from './import';
 import type { ColumnMapping } from './mapping';
 
@@ -68,9 +69,10 @@ function unclaimedColumns(parsed: ParsedImport, mapping: ColumnMapping): string[
  * Count a parsed import against the mapping that produced it.
  *
  * `records` is every call read; `valid`, `missingValues` and `invalidGenotypes`
- * partition it. A call is valid when it carries a readable allele pair, missing
- * when the source had no genotype, and invalid when the genotype is malformed
- * or claims to be called without one.
+ * partition it. A call is valid when it carries a readable allele pair under a
+ * status that observed it, missing when the source had no genotype, and
+ * invalid when the genotype is malformed, claims to be called without one, or
+ * contradicts a no-call status.
  */
 export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): ImportValidation {
   const markerCounts = new Map<string, number>();
@@ -88,7 +90,9 @@ export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): Im
     if (call.genotype === null) {
       if (call.status === 'Called' || call.status === 'LowQuality') invalidGenotypes += 1;
       else missingValues += 1;
-    } else if (!isReadableGenotype(call.genotype)) {
+    } else if (!isReadableGenotype(call.genotype) || !hasObservation(call.status)) {
+      // A genotype next to NoCall/NotTested/Missing is a contradiction: the
+      // status says nothing was observed, so it is not a usable call.
       invalidGenotypes += 1;
     } else {
       valid += 1;

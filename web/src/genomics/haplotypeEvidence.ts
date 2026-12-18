@@ -10,9 +10,9 @@
  *
  * The assumptions are stated where they bite:
  *   - the group sits on one chromosome and has at least two declared markers;
- *   - a person is read only when their calls are phased (`phased === true`),
- *     called, readable against the marker's REF/ALT, and above the quality
- *     floor. Everyone else is named in `warnings` and left out;
+ *   - a person is read from their called, phased-where-heterozygous calls,
+ *     readable against the marker's REF/ALT, and above the quality floor.
+ *     Everyone else is named in `warnings` and the unreadable row is left out;
  *   - a haplotype's burden is `disease markers / readable markers`, so it is a
  *     fraction in [0, 1], not a recombination-aware probability;
  *   - the two haplotypes are read in the order the store keeps the alleles.
@@ -107,7 +107,7 @@ function readCall(
   const alt = marker.alt?.toUpperCase() ?? '';
   if (!ref || !alt) return { read: null, reason: 'has a marker with no REF/ALT alleles' };
   const disease = diseaseAllele === 'ALT' ? alt : ref;
-  const alleles = allelesOf(call.genotype);
+  const alleles = allelesOf(call.genotype, ref, alt);
   if (alleles === null || alleles.length !== 2) {
     return { read: null, reason: `has genotype ${call.genotype}, which is not a diploid call` };
   }
@@ -207,16 +207,20 @@ export function buildHaplotypeGroup(input: HaplotypeGroupInput): HaplotypeGroupR
         personWarnings.push(`${marker.id}: ${person} has no call.`);
         continue;
       }
-      if (!row.call.phased) {
+      const { read, reason } = readCall(row, marker, draft.diseaseAllele, normaliseMinQuality(draft.minQuality));
+      if (!read) {
+        // A NoCall row has no phase to violate: skip it like any other
+        // unreadable row instead of dropping the whole person.
+        personWarnings.push(`${marker.id}: ${person} ${reason}.`);
+        continue;
+      }
+      if (!row.call.phased && read.heterozygous) {
+        // Phase only matters when the two stored alleles differ; a homozygous
+        // call reads the same either way.
         unphased = true;
         personWarnings.push(
           `${marker.id}: ${person}'s call is unphased, so the two haplotypes cannot be read.`,
         );
-        continue;
-      }
-      const { read, reason } = readCall(row, marker, draft.diseaseAllele, normaliseMinQuality(draft.minQuality));
-      if (!read) {
-        personWarnings.push(`${marker.id}: ${person} ${reason}.`);
         continue;
       }
       reads.push(read);

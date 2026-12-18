@@ -268,6 +268,20 @@ describe('telling absent tabs from unreadable tabs', () => {
     expect(readTabsFrom(storage)).toEqual({ status: 'unreadable' });
   });
 
+  it("reads an empty-string value as unreadable, not absent", () => {
+    // '' is a value that exists (getItem returns null for a missing key) but
+    // is not JSON: reporting it absent would let a storage listener merge it
+    // as an empty strip and drop every clean synced tab as closed elsewhere.
+    expect(readTabs('')).toEqual({ status: 'unreadable' });
+    const storage = memoryStorage();
+    storage.setItem(TABS_STORE_KEY, '');
+    expect(readTabsFrom(storage)).toEqual({ status: 'unreadable' });
+    // Protected like any unreadable value: boot keeps the banner and no write
+    // path may save over it until the user resets it.
+    expect(bootTabs(readTabsFrom(storage)).unreadable).toBe(true);
+    expect(readTabsCached('', null)).toEqual({ read: { status: 'unreadable' }, cache: null });
+  });
+
   it('reads a valid list as ok', () => {
     const tab = makeTab(emptyChartState(), { title: 'One' });
     const storage = memoryStorage();

@@ -229,6 +229,34 @@ export function quickAddPersonRefusal(existingCount: number, addedCount: number)
   return personCapRefusal('Quick add', existingCount + addedCount);
 }
 
+/**
+ * The tab ids storage knows after a merge or a write, in strip order.
+ *
+ * `syncedIds` is "the last write's ids" for the two merge rules: a clean tab
+ * that was synced but is gone from storage was closed elsewhere, and a dirty
+ * one is held back from the next write instead of resurrecting that close.
+ * Refreshing it from the merged strip marked clean tabs opened since the last
+ * write as synced although storage never held them: the next merge read them
+ * as closed elsewhere and dropped them (pruning their undo history), and a
+ * dirty never-persisted draft was held back from storage forever.
+ *
+ * `persistedIds` is what storage actually holds (or what this write actually
+ * wrote). A tab outside it stays synced only when it was synced before and is
+ * still dirty here: that is the deliberate held-back draft, kept in memory but
+ * never written back over the close it survived.
+ */
+export function nextSyncedTabIds(
+  merged: FamilyTab[],
+  persistedIds: ReadonlySet<string>,
+  previousSynced: ReadonlySet<string>,
+): Set<string> {
+  return new Set(
+    merged
+      .filter((tab) => persistedIds.has(tab.id) || (previousSynced.has(tab.id) && isTabDirty(tab)))
+      .map((tab) => tab.id),
+  );
+}
+
 // The selector-string escape lives in `utils/selector` so components can
 // use it without importing the App; re-exported here for its existing tests.
 export { attrSelector, familySelector } from './utils/selector';
@@ -371,6 +399,38 @@ export function endHistorySessionKey(
     if (session.key !== key) kept.set(tabId, session);
   }
   return kept;
+}
+
+/**
+ * Forget the coalescing window of every tab whose gesture session just ended.
+ *
+ * Ending a session drops it from the session map, but the tab's History still
+ * remembers `lastKey`/`lastAt`: two drags (or Shift+Arrow nudges) of the same
+ * person less than 700 ms apart then merged into one undo step, contradicting
+ * "the next gesture opens its own step" (FIX-C 1). Tabs still in a session keep
+ * their window. Returns the same map when no session ended.
+ */
+export function clearEndedSessionWindows<
+  T extends { lastKey?: string; lastAt?: number; sessionAt?: number },
+>(
+  histories: Map<string, T>,
+  before: ReadonlyMap<string, HistorySession>,
+  after: ReadonlyMap<string, HistorySession>,
+): Map<string, T> {
+  let next = histories;
+  for (const tabId of before.keys()) {
+    if (after.has(tabId)) continue;
+    const history = next.get(tabId);
+    if (!history) continue;
+    if (next === histories) next = new Map(histories);
+    next.set(tabId, {
+      ...history,
+      lastKey: undefined,
+      lastAt: undefined,
+      sessionAt: undefined,
+    });
+  }
+  return next;
 }
 
 /**
@@ -675,6 +735,21 @@ function nextLabel(persons: Person[], generation: number): string {
 function isCoarsePointer(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(pointer: coarse)').matches;
+}
+
+/**
+ * Whether a key event comes from text entry.
+ *
+ * A focused range (or checkbox/radio/button) input is not a text field: it has
+ * no caret and no native undo to protect, and treating it as typing swallowed
+ * Ctrl+Z right after a slider pull. Everything else in the old guard is text.
+ */
+export function isTextEntryTarget(target: HTMLElement | null): boolean {
+  if (!target || typeof target.closest !== 'function') return false;
+  if (target.closest('textarea, select, [contenteditable="true"]')) return true;
+  const input = target.closest('input') as HTMLInputElement | null;
+  if (!input) return false;
+  return !['range', 'checkbox', 'radio', 'button'].includes(input.type);
 }
 
 /**
@@ -993,6 +1068,40 @@ export default function App() {
   // Undo and redo belong to the chart, so each tab keeps its own history.
   const histories = useRef(new Map<string, History>());
 
+  /**
+   * Rewrite the title every undo entry of one tab restores.
+   *
+   * A rename outside `commitChart` (the library's Rename dialog, or a rename
+   * adopted from another window) changes the tab and its baseline but leaves
+   * the history snapshots carrying the old title. The next Ctrl+Z would then
+   * spread an old Snapshot back over the tab, reverting the visible title
+   * while `familyId` still names the renamed family, and a later save would
+   * write the old name over the rename.
+   */
+  const retitleHistory = (tabId: string, title: string) => {
+    const history = histories.current.get(tabId);
+    if (!history) return;
+    const withTitle = (entry: Snapshot): Snapshot => ({
+      ...entry,
+      title,
+      baseline: { ...entry.baseline, title },
+    });
+    histories.current.set(tabId, {
+      ...history,
+      past: history.past.map(withTitle),
+      present: withTitle(history.present),
+      future: history.future.map(withTitle),
+      lastKey: undefined,
+      lastAt: undefined,
+    });
+  };
+
+  /**
+   * The next `persons` change came from undo/redo: the snapshot restores the
+   * sheet too, so the auto-fit effect must not grow it straight back.
+   */
+  const suppressSheetFit = useRef(false);
+
   /** Forget undo history for tabs a merge closed; keep every open one. */
   const pruneClosedHistories = (openTabs: FamilyTab[]) => {
     histories.current = openTabHistories(histories.current, openTabs);
@@ -1029,6 +1138,8 @@ export default function App() {
   const titleCancel = useRef(false);
   /** Enter, blur and Escape can overlap; only the first one should count. */
   const titleFinishing = useRef(false);
+  /** Enter/Escape ended the inline rename: focus returns to the chart-name button. */
+  const titleFocusReturn = useRef(false);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const persons = activeTab?.persons ?? [];
@@ -1743,8 +1854,15 @@ export default function App() {
     }
     // What storage now holds is the new sync point: its order is the next
     // flush's reference, and a held-back draft stays "known" so it is not
-    // mistaken for a tab opened since the last write.
-    syncedTabIds.current = new Set(mergedTabs.map((tab) => tab.id));
+    // mistaken for a tab opened since the last write or published back over
+    // the close it survived. Derived from the tabs actually written, not the
+    // merged strip: a tab the merge kept in memory but `tabsToWrite` held
+    // back was never persisted.
+    syncedTabIds.current = nextSyncedTabIds(
+      mergedTabs,
+      new Set(writeableTabs.map((tab) => tab.id)),
+      synced,
+    );
     tabsReadCache.current = {
       raw: writtenRaw,
       read: { status: 'ok', tabs: writeableTabs, tooMany: false, dropped: false },
@@ -1849,6 +1967,7 @@ export default function App() {
       setTabsUnreadable(false);
       const before = tabsRef.current;
       const incoming = read.status === 'ok' ? read.tabs : [];
+      const syncedBefore = syncedTabIds.current;
       // Arm suppression whenever the incoming raw differs from what this
       // window would write back (FINAL-FIX-STORAGE 1), BEFORE the identity
       // early-return below: the identity merge is exactly the dirty-survivor
@@ -1861,7 +1980,7 @@ export default function App() {
       const next = mergeTabsFromStorage(
         before,
         incoming,
-        syncedTabIds.current,
+        syncedBefore,
         closedTabIds.current,
       );
       // Once storage no longer lists a closed tab, the close is recorded
@@ -1870,10 +1989,12 @@ export default function App() {
       closedTabIds.current = new Set(
         [...closedTabIds.current].filter((id) => incomingIds.has(id)),
       );
-      // The merged strip is the new sync point, even on an identity merge:
-      // its order is the next flush's reference, and a dirty survivor is now
-      // "known" so the write path will not mistake it for a tab opened since.
-      syncedTabIds.current = new Set(next.map((tab) => tab.id));
+      // Storage, not the merged strip, is the new sync point: a clean tab
+      // opened here since the last write is absent from storage and must not
+      // be marked synced, or the next merge reads it as closed elsewhere and
+      // drops it. A dirty survivor that WAS synced stays "known" so the write
+      // path still holds it back instead of resurrecting the remote close.
+      syncedTabIds.current = nextSyncedTabIds(next, incomingIds, syncedBefore);
       if (next === before) return;
       // The adoption is storage state, not a local edit (S3-1): declared
       // `adopted` so `setTabsNow` leaves `origin`/`localEdit` untouched, and
@@ -1942,6 +2063,12 @@ export default function App() {
     // it must not disarm a merge suppression armed by the tabs listener.
     // Declared `adopted`; the next genuine edit self-heals the persist.
     setTabsNow(next, { adopted: true });
+    // The tab's undo entries carry the old title too: without this the next
+    // Ctrl+Z restores it while the tab stays bound to the renamed family.
+    for (const tab of next) {
+      const previous = before.find((item) => item.id === tab.id);
+      if (previous && previous.title !== tab.title) retitleHistory(tab.id, tab.title);
+    }
     // The tab stays open as an unsaved copy; say so once, because its next
     // close now asks first instead of dropping the chart silently.
     const wasBound = new Map(before.map((tab) => [tab.id, tab.familyDeleted === true]));
@@ -1967,6 +2094,12 @@ export default function App() {
   // dependency is `persons`, not the set of ids: a new parent link moves people
   // without changing the cast, and a drag only changes `overrides`.
   useEffect(() => {
+    // An undo/redo restored the sheet with the people: the user asked for
+    // that sheet, so growing it back would make Ctrl+Z look like a no-op.
+    if (suppressSheetFit.current) {
+      suppressSheetFit.current = false;
+      return;
+    }
     if (!activeTabId || !persons.length) return;
     const fit = fitSheet(
       persons.map((p) => positions[p.id]).filter((point): point is Point => Boolean(point)),
@@ -1997,7 +2130,7 @@ export default function App() {
     // ends the `notes` session, so two separated note edits are two undo
     // steps — the session must not coalesce every note edit for the tab's
     // lifetime. Belt-and-braces with the `.notebook` focusout branch.
-    historySessions.current = endHistorySessionKey(historySessions.current, 'notes');
+    endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
   }, [activeTabId]);
 
   // Focus the inline rename field as soon as it appears.
@@ -2006,6 +2139,16 @@ export default function App() {
     const input = titleInputRef.current;
     input?.focus();
     input?.select();
+  }, [titleEditing]);
+
+  // Enter/Escape unmount the inline rename's input: hand focus back to the
+  // chart-name button so the keyboard does not drop to <body> and the next
+  // Tab restarts at the top of the page. A blur commit leaves the flag unset:
+  // focus then belongs where the user clicked, not back on the button.
+  useEffect(() => {
+    if (titleEditing || !titleFocusReturn.current) return;
+    titleFocusReturn.current = false;
+    chartNameRef.current?.focus();
   }, [titleEditing]);
 
   // A long chart name is scrolled with the wheel rather than widened. The
@@ -2039,6 +2182,9 @@ export default function App() {
   };
 
   const applySnapshot = (tabId: string, snapshot: Snapshot) => {
+    // The snapshot is a whole view, sheet included: undoing a deliberate
+    // grow keeps the smaller paper, so the auto-fit skips this render.
+    suppressSheetFit.current = true;
     setTabsNow((current) =>
       current.map((tab) => {
         if (tab.id !== tabId) return tab;
@@ -2106,13 +2252,33 @@ export default function App() {
    * every later drag of that person merged into the first drag's undo step.
    */
   const historySessions = useRef(new Map<string, HistorySession>());
+
+  /**
+   * End gesture sessions and close the coalescing window they held open.
+   *
+   * The session map alone was not enough: `endMoveSessions` and
+   * `endHistorySessionKey` drop the session, but the tab's History kept
+   * `lastKey`/`lastAt`, so a second drag (or nudge) of the same person within
+   * 700 ms still merged into the finished gesture's undo step. Ending a
+   * session means the gesture is over: clear its window so the next one opens
+   * its own step (FIX-C 1).
+   */
+  const endSessions = (
+    end: (sessions: Map<string, HistorySession>) => Map<string, HistorySession>,
+  ) => {
+    const before = historySessions.current;
+    const after = end(before);
+    histories.current = clearEndedSessionWindows(histories.current, before, after);
+    historySessions.current = after;
+  };
+
   useEffect(() => {
     const end = (event: FocusEvent | PointerEvent) => {
       const target = event.target as HTMLElement | null;
       // A control change is a session boundary for every range/number input
       // in the inspector, whichever one the gesture touched.
       if (target?.closest('.inspector-column') && target.matches('input[type="range"], input[type="number"]')) {
-        historySessions.current.clear();
+        endSessions(() => new Map());
         return;
       }
       // A text blur ends that field's own keyed session (title/notes typing):
@@ -2120,8 +2286,8 @@ export default function App() {
       // its scope is the chart head — and a blur of any other field (search
       // boxes, dialogs) ends nothing.
       if (target?.closest('.chart-head, .inspector-column') && target.matches('input, textarea, [contenteditable="true"]')) {
-        historySessions.current = endHistorySessionKey(historySessions.current, 'title');
-        historySessions.current = endHistorySessionKey(historySessions.current, 'notes');
+        endSessions((sessions) => endHistorySessionKey(sessions, 'title'));
+        endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
       }
       // FINAL-FIX-STORAGE 3: the notebook editor (`.notebook-editor` inside
       // `.notebook-scroll`) is outside both scopes above, so the `notes`
@@ -2129,12 +2295,12 @@ export default function App() {
       // coalesced into one undo step. A focusout from anywhere inside
       // `.notebook` ends it: two separated note edits are two undo steps.
       if (notebookFocusOutEndsNotesSession(target)) {
-        historySessions.current = endHistorySessionKey(historySessions.current, 'notes');
+        endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
       }
     };
     const onPointerUp = () => {
       // A drag released: end the `move:` sessions (see `endMoveSessions`).
-      historySessions.current = endMoveSessions(historySessions.current);
+      endSessions(endMoveSessions);
     };
     const onKeyUp = (event: KeyboardEvent) => {
       // Shift+Arrow nudges push `move:<id>` sessions (the canvas's onMove);
@@ -2154,7 +2320,7 @@ export default function App() {
           target.closest('input, textarea, select, [contenteditable="true"]'),
       );
       if (keyupEndsMoveSession(event.key, typing)) {
-        historySessions.current = endMoveSessions(historySessions.current);
+        endSessions(endMoveSessions);
       }
     };
     // S3-3: a key held through a window blur (Alt-Tab, a click away) loses
@@ -2163,7 +2329,7 @@ export default function App() {
     // forever. Blur and hiding are the gesture's real end when the keyup
     // never arrives here.
     const onBlur = () => {
-      historySessions.current = endMoveSessions(historySessions.current);
+      endSessions(endMoveSessions);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') onBlur();
@@ -2478,6 +2644,7 @@ export default function App() {
     if (!activeTab) return;
     titleCancel.current = false;
     titleFinishing.current = false;
+    titleFocusReturn.current = false;
     setTitleDraft(activeTab.title);
     setTitleEditing(true);
   };
@@ -2497,7 +2664,7 @@ export default function App() {
     // The blur commit runs after the focusout that ended the session (or
     // creates one itself), so end it here too: two renames far apart must not
     // merge into one undo step.
-    historySessions.current = endHistorySessionKey(historySessions.current, 'title');
+    endSessions((sessions) => endHistorySessionKey(sessions, 'title'));
     setTitleEditing(false);
   };
 
@@ -2926,6 +3093,12 @@ export default function App() {
     // The open tab takes the new name too, and counts it as saved: the
     // library entry it belongs to has already been renamed. Only on success —
     // a refused write leaves the tab's title and baseline as they were.
+    // Its undo entries carry the old title as well, so rewrite them: the next
+    // Ctrl+Z must not revert the rename on screen while familyId still points
+    // at the renamed family (and the next save write the old name back).
+    for (const tab of tabsRef.current) {
+      if (tab.familyId === family.id) retitleHistory(tab.id, trimmed);
+    }
     setTabsNow((current) =>
       current.map((tab) =>
         tab.familyId === family.id
@@ -3078,7 +3251,10 @@ export default function App() {
     setLinking(false);
     setLinkSource(null);
     const generations = computeGenerations(persons);
-    const generation = selected.generation ?? generations.get(selected.id) ?? 0;
+    // The stored generation is written at creation and goes stale when a
+    // parent link moves the person to another row; `computeGenerations`
+    // already treats it as a floor, so its answer is the row layout uses.
+    const generation = generations.get(selected.id) ?? selected.generation ?? 0;
     const id = uniqueId(persons);
     const partner: Person = {
       id,
@@ -3106,8 +3282,8 @@ export default function App() {
     const generations = computeGenerations(persons);
     const generation =
       Math.max(
-        selected.generation ?? generations.get(selected.id) ?? 0,
-        partner?.generation ?? generations.get(partner?.id ?? '') ?? 0,
+        generations.get(selected.id) ?? selected.generation ?? 0,
+        generations.get(partner?.id ?? '') ?? partner?.generation ?? 0,
       ) + 1;
 
     // Roles must be distinct even when a sex is unknown: a child cannot have
@@ -3698,11 +3874,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const typing = Boolean(
-        target &&
-          typeof target.closest === 'function' &&
-          target.closest('input, textarea, select, [contenteditable="true"]'),
-      );
+      const typing = isTextEntryTarget(target);
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
 
@@ -3725,7 +3897,9 @@ export default function App() {
       }
       if (modifier && key === 's') {
         event.preventDefault();
-        if (!pendingAction) saveActiveTab();
+        // A dialog owns the keyboard: saving behind it runs unseen and its
+        // toast is invisible under the modal (Ctrl+Z is blocked the same way).
+        if (!modalOpen && !workspaceDialogOpen) saveActiveTab();
         return;
       }
       // Escape closes the topmost dialog, whatever field the key came from:
@@ -4247,9 +4421,11 @@ export default function App() {
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
+                      titleFocusReturn.current = true;
                       commitTitleEdit();
                     } else if (event.key === 'Escape') {
                       event.preventDefault();
+                      titleFocusReturn.current = true;
                       cancelTitleEdit();
                     }
                   }}
@@ -4776,10 +4952,20 @@ export default function App() {
             return;
           }
           const last = result.persons[result.persons.length - 1];
-          commitChart({
-            persons: [...persons, ...result.persons],
-            selectedId: last?.id ?? selectedId,
-          });
+          if (!activeTab) {
+            // The last tab can be closed. Adding a family then has to open a
+            // fresh chart instead of committing into nowhere and still
+            // reporting the people as added.
+            newTab(
+              { ...emptyChartState(), persons: result.persons, selectedId: last?.id ?? null },
+              'Untitled chart',
+            );
+          } else {
+            commitChart({
+              persons: [...persons, ...result.persons],
+              selectedId: last?.id ?? selectedId,
+            });
+          }
           setQuickAddOpen(false);
           const added = `${result.persons.length} individual${result.persons.length === 1 ? '' : 's'} added.`;
           setNotice({
@@ -4820,7 +5006,7 @@ export default function App() {
           // session (two separated note edits = two undo steps). The
           // `.notebook` focusout branch covers blur-out; this covers a
           // close with focus still in the editor (×/Escape).
-          historySessions.current = endHistorySessionKey(historySessions.current, 'notes');
+          endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
           setNotebookOpen(false);
         }}
         // The pagehide flush commits the note, then persists the tabs

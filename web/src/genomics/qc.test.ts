@@ -125,6 +125,24 @@ describe('kinship from calls', () => {
     expect(pair('child', 'parent')!.sites).toBe(sites);
   });
 
+  it('does not count N as an allele: two N-bearing samples are not identical', () => {
+    const rows: CallRow[] = [];
+    for (let index = 1; index <= 30; index += 1) {
+      rows.push(row('p1', index, 'AN'));
+      rows.push(row('p2', index, 'AN'));
+    }
+    const report = checkQuality(rows, [
+      { id: 'p1', sex: 'Female' },
+      { id: 'p2', sex: 'Female' },
+    ]);
+    // N is "unknown base": A/N is not a het, and N/N shared by both samples is
+    // not identity. Counting it made an all-N pair look like duplicates.
+    expect(report.pairs[0].sites).toBe(0);
+    expect(report.pairs[0].kinship).toBeNull();
+    expect(report.pairs[0].band).toBe('unresolved');
+    expect(report.samples[0].heterozygosity).toBeNull();
+  });
+
   it('ignores X for kinship', () => {
     const xRows = [
       row('a', 1, 'A/B', { chromosome: 'X' }),
@@ -159,6 +177,19 @@ describe('heterozygosity', () => {
     const report = checkQuality([row('p1', 1, 'A/B'), row('p1', 2, 'A/A')], []);
     expect(report.samples[0].heterozygosity).toBeNull();
     expect(report.samples[0].called).toBe(2);
+  });
+
+  it('splits a compact symbolic call with the marker alleles', () => {
+    const rows: CallRow[] = [];
+    for (let index = 1; index <= 30; index += 1) {
+      const entry = row('p1', index, index % 2 === 0 ? '*A' : 'AA');
+      entry.marker = { ...marker(index), ref: '*', alt: 'A' };
+      rows.push(entry);
+    }
+    const report = checkQuality(rows, [{ id: 'p1', sex: 'Female' }]);
+    // Without the marker context `*A` reads as one allele, so every call is a
+    // homozygote and the heterozygosity is zero.
+    expect(report.samples[0].heterozygosity).toBeCloseTo(0.5, 9);
   });
 
   it('reads a separated indel call as heterozygous, not as one haploid token', () => {

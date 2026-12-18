@@ -25,12 +25,14 @@ const UNITS = ['B', 'KB', 'MB', 'GB'] as const;
 export function formatImportBytes(bytes: number): string {
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
+  for (;;) {
+    const rounded = unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+    // The unit is promoted on the rounded value: 1,048,570 bytes is 1024 KB
+    // after rounding, which must print as 1 MB, not 1024 KB.
+    if (rounded < 1024 || unit === UNITS.length - 1) return `${rounded} ${UNITS[unit]}`;
     value /= 1024;
     unit += 1;
   }
-  const rounded = unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
-  return `${rounded} ${UNITS[unit]}`;
 }
 
 /**

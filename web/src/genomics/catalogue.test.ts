@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   GeneCatalogue,
   INHERITANCE_LABEL,
@@ -72,6 +72,23 @@ describe('labels', () => {
     expect(significanceLabel('Uncertain significance')).toBe('Uncertain significance');
     // An unknown value is shown as it stands, not silently dropped.
     expect(significanceLabel('Conflicting')).toBe('Conflicting');
+  });
+});
+
+describe('marker chunk retry', () => {
+  it('retries the marker file after a failed chunk load', async () => {
+    // A fresh module instance: the shared one may already hold the real file.
+    vi.resetModules();
+    let fail = true;
+    vi.doMock('./curated-markers.json', () => {
+      if (fail) throw new Error('chunk failed');
+      return { default: { schema: 1, generated: '', markers: {} } };
+    });
+    const fresh = await import('./catalogue');
+    expect(await fresh.loadMarkerCatalogue()).toBeNull();
+    fail = false;
+    expect(await fresh.loadMarkerCatalogue()).not.toBeNull();
+    vi.doUnmock('./curated-markers.json');
   });
 });
 

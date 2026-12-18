@@ -199,12 +199,6 @@ export function GenomicPanel({ api, person, onOpenImport }: Props) {
 
       <GenomicLegend />
 
-      {markerError && openMarker && (
-        <p className="gx-error">
-          The calls for this marker could not be read: {markerError}
-        </p>
-      )}
-
       <MarkerDetail
         markerId={openMarker ?? ''}
         rows={markerRows.map((row) => ({
@@ -215,6 +209,8 @@ export function GenomicPanel({ api, person, onOpenImport }: Props) {
         }))}
         slices={genotypeDistribution(markerRows)}
         hasMarkerData={markerRows.length > 0}
+        loading={markerRead.loading}
+        error={markerError}
         locus={
           markerRows[0]?.call
             ? {

@@ -136,6 +136,9 @@ export function saveImportConfiguration(
 ): SavedImportConfiguration {
   const name = input.name.trim();
   if (!name) throw new Error('An import configuration needs a name.');
+  if (!isImportFormat(input.format)) {
+    throw new Error('An import configuration needs a known file format.');
+  }
   if (!storage) {
     throw new Error(
       'This browser cannot remember import configurations: localStorage is unavailable.',

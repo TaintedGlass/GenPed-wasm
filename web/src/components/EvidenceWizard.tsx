@@ -49,6 +49,8 @@ interface Draft {
   minQuality: number;
 }
 
+type NumericDraftField = 'errorRate' | 'minQuality';
+
 const DEFAULT_DRAFT: Draft = { diseaseAllele: 'ALT', errorRate: 0.001, minQuality: 0 };
 
 /** "1 marker" / "2 markers", with the irregular plural spelled out. */
@@ -81,6 +83,18 @@ function emptyDrafts(): Record<string, Draft> {
   return Object.create(null) as Record<string, Draft>;
 }
 
+/**
+ * The text still being typed for a numeric field, per marker and field.
+ *
+ * A number input cannot hold a partial value like `0.`: it reports `''`, and
+ * writing the parsed number back erases the decimal point mid-entry. The draft
+ * keeps the raw text until it parses; only the committed number is what the
+ * validation, save and apply steps read.
+ */
+function emptyDraftText(): Record<string, Partial<Record<NumericDraftField, string>>> {
+  return Object.create(null);
+}
+
 interface Props {
   api: GenomicsApi;
   persons: Person[];
@@ -111,6 +125,7 @@ export function EvidenceWizard({
   const [sourceTruncated, setSourceTruncated] = useState(false);
   const [selected, setSelected] = useState<string[]>(initialMarkers ?? []);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(emptyDrafts);
+  const [draftText, setDraftText] = useState(emptyDraftText);
   const [markers, setMarkers] = useState<Map<string, Marker>>(new Map());
   const [configs, setConfigs] = useState<SavedEvidenceConfiguration[]>([]);
   const [configId, setConfigId] = useState('');
@@ -166,6 +181,7 @@ export function EvidenceWizard({
     setStep(initialStep);
     setSelected(initialMarkers ?? []);
     setDrafts(emptyDrafts());
+    setDraftText(emptyDraftText());
     setSearch('');
     setConfigId('');
     setConfigName('');
@@ -198,6 +214,7 @@ export function EvidenceWizard({
     setStep('source');
     setSelected([]);
     setDrafts(emptyDrafts());
+    setDraftText(emptyDraftText());
     setValidations(new Map());
     setHaplotypeGroup(null);
     setApplied(false);
@@ -366,9 +383,47 @@ export function EvidenceWizard({
     setApplied(false);
     setDrafts((current) => {
       const next = emptyDrafts();
-      Object.assign(next, current, { [id]: { ...draftFor(id), ...patch } });
+      // Merge from the updater's own state: two patches to one marker that are
+      // batched together must compose, and a replayed update must not
+      // resurrect an older draft over a newer one.
+      Object.assign(next, current, { [id]: { ...(current[id] ?? draftFor(id)), ...patch } });
       return next;
     });
+  };
+
+  /** The text shown in a numeric field: what is being typed, else the value. */
+  const textOf = (id: string, field: NumericDraftField, value: number): string =>
+    draftText[id]?.[field] ?? String(value);
+
+  const setText = (id: string, field: NumericDraftField, text: string) => {
+    setDraftText((current) => {
+      const next = emptyDraftText();
+      Object.assign(next, current, { [id]: { ...(current[id] ?? {}), [field]: text } });
+      return next;
+    });
+  };
+
+  /** Commit the typed text as a number, clamped, and drop the draft. */
+  const commitText = (id: string, field: NumericDraftField) => {
+    const text = draftText[id]?.[field];
+    if (text === undefined) return;
+    setDraftText((current) => {
+      const next = emptyDraftText();
+      Object.assign(next, current);
+      const entry = { ...(next[id] ?? {}) };
+      delete entry[field];
+      if (Object.keys(entry).length > 0) next[id] = entry;
+      else delete next[id];
+      return next;
+    });
+    // An empty or unreadable entry is discarded, not read as 0: the field
+    // falls back to the value it had.
+    const value = Number(text);
+    if (text.trim() === '' || !Number.isFinite(value)) return;
+    patchDraft(
+      id,
+      field === 'errorRate' ? { errorRate: clampErrorRate(value) } : { minQuality: clampQuality(value) },
+    );
   };
 
   const loadConfig = (config: SavedEvidenceConfiguration) => {
@@ -382,6 +437,7 @@ export function EvidenceWizard({
     }
     setSelected(config.drafts.map((draft) => draft.markerId));
     setDrafts(nextDrafts);
+    setDraftText(emptyDraftText());
     setConfigId(config.id);
     setConfigName(config.name);
     setConfigNote(`Loaded “${config.name}” (${plural(config.drafts.length, 'marker')}).`);
@@ -413,6 +469,9 @@ export function EvidenceWizard({
     // could re-select an older same-named configuration instead of the one
     // just saved (FIX-C 3).
     setConfigId(saved.id);
+    // The name is spent: leaving it in place would let a second click append
+    // an identical configuration, indistinguishable in the select.
+    setConfigName('');
   };
 
   const removeConfig = () => {
@@ -750,30 +809,21 @@ export function EvidenceWizard({
                       <label>
                         Genotyping error rate
                         <input
-                          type="number"
-                          min={0}
-                          max={0.5}
-                          step={0.001}
-                          value={draft.errorRate}
-                          onChange={(event) =>
-                            patchDraft(id, { errorRate: Number(event.target.value) })
-                          }
-                          onBlur={() => patchDraft(id, { errorRate: clampErrorRate(draft.errorRate) })}
+                          type="text"
+                          inputMode="decimal"
+                          value={textOf(id, 'errorRate', draft.errorRate)}
+                          onChange={(event) => setText(id, 'errorRate', event.target.value)}
+                          onBlur={() => commitText(id, 'errorRate')}
                         />
                       </label>
                       <label>
                         Quality floor
                         <input
-                          type="number"
-                          min={0}
-                          step={1}
-                          value={draft.minQuality}
-                          onChange={(event) =>
-                            patchDraft(id, { minQuality: Number(event.target.value) })
-                          }
-                          onBlur={() =>
-                            patchDraft(id, { minQuality: clampQuality(draft.minQuality) })
-                          }
+                          type="text"
+                          inputMode="numeric"
+                          value={textOf(id, 'minQuality', draft.minQuality)}
+                          onChange={(event) => setText(id, 'minQuality', event.target.value)}
+                          onBlur={() => commitText(id, 'minQuality')}
                         />
                       </label>
                     </div>
@@ -794,11 +844,13 @@ export function EvidenceWizard({
               <p className="gx-muted gx-small">Reading the calls for {plural(selected.length, 'marker')}…</p>
             ) : (
               <>
-                <p className="gx-note">
-                  {usableMarkers === 0
-                    ? 'None of the selected markers has a usable call, so nothing can be applied.'
-                    : `${plural(usableMarkers, 'marker')} of ${selected.length} ${selected.length === 1 ? 'is' : 'are'} usable: ${plural(totalUsable, 'call')} read, ${plural(totalUnusable, 'call')} not used.`}
-                </p>
+                {!readError && (
+                  <p className="gx-note">
+                    {usableMarkers === 0
+                      ? 'None of the selected markers has a usable call, so nothing can be applied.'
+                      : `${plural(usableMarkers, 'marker')} of ${selected.length} ${selected.length === 1 ? 'is' : 'are'} usable: ${plural(totalUsable, 'call')} read, ${plural(totalUnusable, 'call')} not used.`}
+                  </p>
+                )}
                 {readError && (
                   <p className="gx-error" role="alert">
                     Reading the calls failed: {readError}

@@ -5,7 +5,7 @@
  * click, a coordinate window and a gene group all narrow the same query, and the
  * breadcrumb always shows where you are so stepping back is one action.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EMPTY_FILTER, filterPath, genotypeDistribution, type GenomicFilter } from '../genomics/filters';
 import { runQuery } from '../genomics/store';
 import { EXPORT_LIMIT, viewToCsv } from '../genomics/csv';
@@ -56,6 +56,9 @@ export function GenomeWorkspace({
   const [mendel, setMendel] = useState<MendelianReport>(EMPTY_MENDELIAN);
   const [demoBusy, setDemoBusy] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
+  /** The chart this workspace is showing now, readable from an in-flight callback. */
+  const scopeRef = useRef(api.scope);
+  scopeRef.current = api.scope;
 
   /**
    * The two effects below are keyed on what they actually read, not on the
@@ -154,7 +157,7 @@ export function GenomeWorkspace({
       const text = await response.text();
       const file = new File([text], 'genomics-sample.csv', { type: 'text/csv' });
       const report = await api.beginImport(file);
-      if (api.scope !== askedFor) return;
+      if (scopeRef.current !== askedFor) return;
       if (!report.ok) {
         setDemoError(report.message);
         return;
@@ -162,7 +165,7 @@ export function GenomeWorkspace({
       queueImportIntent({ step: 4, mapSamplesToFirstPeople: true });
       onOpenImport();
     } catch (cause) {
-      if (api.scope !== askedFor) return;
+      if (scopeRef.current !== askedFor) return;
       setDemoError(cause instanceof Error ? cause.message : 'The bundled sample could not be read.');
     } finally {
       // This component's own flag: always cleared, whichever chart is shown.
@@ -499,6 +502,7 @@ export function GenomeWorkspace({
           }
           slices={genotypeDistribution(markerRows)}
           hasMarkerData={markerRows.length > 0}
+          loading={markerRead.loading}
           overlayActive={api.overlay?.markerId === openMarker}
           onHighlight={() => {
             if (openMarker) void api.showMarkerOnPedigree(openMarker);

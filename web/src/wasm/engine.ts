@@ -9,7 +9,7 @@
  */
 import { analyzePedigree as analyzeWithTypeScript } from '../engine/genetics';
 import type { LeanReport, SolveRequest, WorkerEngine } from '../engine/solver.worker';
-import type { AnalysisReport, PedigreeInput } from '../types/genetics';
+import { MODES, type AnalysisReport, type PedigreeInput } from '../types/genetics';
 import { normaliseReport, sanitiseInput } from './sanitise';
 
 export type SolverBackend = 'wasm' | 'typescript' | 'loading';
@@ -37,7 +37,13 @@ export function solverBackend(): SolverBackend {
  * engine answered without inspecting the module itself.
  */
 export async function loadSolver(): Promise<SolverBackend> {
-  if (loading) return loading;
+  if (loading) {
+    // The stored promise settles once, but the backend can change after it (a
+    // bad report retires the module), so report the current one rather than
+    // the value the first load resolved to.
+    await loading;
+    return backend;
+  }
   loading = (async () => {
     try {
       const loaded = (await import('./generated/solver_core.js')) as unknown as WasmModule;
@@ -135,6 +141,43 @@ function isUsableReport(report: unknown): report is AnalysisReport {
         (typeof mode.target.id === 'string' && Array.isArray(mode.target.posteriors))) &&
       (mode.couple == null ||
         (typeof mode.couple.partnerId === 'string' && Boolean(mode.couple.childRisk))),
+  );
+}
+
+const LEAN_MODES: ReadonlySet<unknown> = new Set(MODES.map((mode) => mode.id));
+// The ModeStatus union: a status becomes a label and a summary line.
+const LEAN_STATUSES: ReadonlySet<unknown> = new Set([
+  'Compatible',
+  'RuledOut',
+  'PossibleWithIncompletePenetranceOrDeNovo',
+  'TooComplex',
+]);
+
+/**
+ * A lean summary the UI can paint.
+ *
+ * The summary crosses the worker boundary like a full report, so it is checked
+ * the same way: a stale module must not paint an unknown mode or status, a NaN
+ * likelihood, or a non-finite carrier risk onto the live report. -Infinity is a
+ * legitimate likelihood for a ruled-out model; NaN and +Infinity are not.
+ */
+function isUsableLean(lean: unknown): lean is LeanReport {
+  if (!lean || typeof lean !== 'object') return false;
+  const candidate = lean as Partial<LeanReport>;
+  if (candidate.targetId !== null && typeof candidate.targetId !== 'string') return false;
+  return (
+    Array.isArray(candidate.modes) &&
+    candidate.modes.every(
+      (mode) =>
+        mode &&
+        LEAN_MODES.has(mode.mode) &&
+        LEAN_STATUSES.has(mode.status) &&
+        typeof mode.logLikelihood === 'number' &&
+        !Number.isNaN(mode.logLikelihood) &&
+        mode.logLikelihood !== Number.POSITIVE_INFINITY &&
+        (mode.carrierRisk === null ||
+          (typeof mode.carrierRisk === 'number' && Number.isFinite(mode.carrierRisk))),
+    )
   );
 }
 
@@ -258,7 +301,15 @@ function getSolverWorker(): Worker | null {
       if (lean) {
         // Lean requests are coalesced inside the worker, so a reply for an
         // older position is already stale: only the newest id paints.
-        if (id === latestLeanId) leanCallback?.({ engine: engine ?? 'typescript', ...lean });
+        if (id === latestLeanId) {
+          if (isUsableLean(lean)) {
+            leanCallback?.({ engine: engine ?? 'typescript', ...lean });
+          } else {
+            console.warn(
+              'The lean solver returned a summary in an unexpected shape; waiting for the full solve.',
+            );
+          }
+        }
         return;
       }
       if (error && id === latestLeanId && !pendingSolves.has(id)) {

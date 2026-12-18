@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnMapping } from './mapping';
+import type { ImportFormat } from './formats';
 import {
   deleteImportConfiguration,
   IMPORT_CONFIGURATIONS_KEY,
@@ -89,6 +90,19 @@ describe('import configurations', () => {
     expect(() =>
       saveImportConfiguration({ name: '   ', format: 'csv', mapping: MAPPING }, new MemoryStorage()),
     ).toThrow(/needs a name/);
+  });
+
+  it('refuses an unknown format instead of saving one that reload would drop', () => {
+    // The loader drops entries whose format it does not know: saving one would
+    // report success and lose the preset on the next read.
+    const storage = new MemoryStorage();
+    expect(() =>
+      saveImportConfiguration(
+        { name: 'Bad', format: 'excel' as ImportFormat, mapping: MAPPING },
+        storage,
+      ),
+    ).toThrow(/format/);
+    expect(loadImportConfigurations(storage)).toEqual([]);
   });
 
   it('survives corrupt or foreign JSON', () => {

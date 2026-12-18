@@ -70,6 +70,16 @@ describe('sanitiseNoteHtml', () => {
     expect(sanitiseNoteHtml('before <!-- closed --> after')).toBe('before  after');
   });
 
+  it('ends a comment at every terminator a browser recognises', () => {
+    // A browser also closes a comment at `--!>`, and closes an empty one
+    // abruptly at `<!-->` / `<!--->`. Recognising only `-->` treated the text
+    // after them as comment and dropped it on the next sanitise pass.
+    expect(sanitiseNoteHtml('a<!-->b')).toBe('ab');
+    expect(sanitiseNoteHtml('a<!--->b')).toBe('ab');
+    expect(sanitiseNoteHtml('a<!-- x --!>b')).toBe('ab');
+    expect(sanitiseNoteHtml('a<!-- x -->b')).toBe('ab');
+  });
+
   it('does not double-escape image alt text on repeated passes', () => {
     // innerHTML hands back `a&amp;b` for an alt of `a&b`; escaping the
     // ampersand again used to grow the note on every pass.

@@ -88,45 +88,198 @@ function looksBinary(text: string): boolean {
   return /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/.test(text);
 }
 
+function gzipError(detail = 'it is not a valid gzip stream'): Error {
+  return new Error(`The gzip data could not be decompressed: ${detail}.`);
+}
+
+/** Little-endian u32: the gzip trailer stores CRC-32 and ISIZE this way. */
+function u32le(bytes: Uint8Array, index: number): number {
+  return (
+    (bytes[index] | (bytes[index + 1] << 8) | (bytes[index + 2] << 16) | (bytes[index + 3] << 24)) >>>
+    0
+  );
+}
+
+let crcTable: Uint32Array | null = null;
+
+/** Fold one chunk into a running CRC-32 (start `0xffffffff`, xor the result). */
+function crc32Update(crc: number, chunk: Uint8Array): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let value = n;
+      for (let bit = 0; bit < 8; bit += 1) {
+        value = (value & 1) !== 0 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+      }
+      crcTable[n] = value >>> 0;
+    }
+  }
+  let value = crc;
+  for (let i = 0; i < chunk.length; i += 1) {
+    value = crcTable[(value ^ chunk[i]) & 0xff] ^ (value >>> 8);
+  }
+  return value >>> 0;
+}
+
+/**
+ * The length of the gzip member at `offset` when its own header states it.
+ *
+ * BGZF, the container of almost every real .vcf.gz written by bcftools or
+ * tabix, is a series of independent gzip members whose `BC` extra subfield
+ * stores the block size. That is the only exact member boundary available
+ * without re-implementing inflate.
+ */
+function statedMemberSize(bytes: Uint8Array, offset: number): number | null {
+  if ((bytes[offset + 3] & 0x04) === 0) return null;
+  const xlen = bytes[offset + 10] | (bytes[offset + 11] << 8);
+  const end = Math.min(offset + 12 + xlen, bytes.length);
+  let i = offset + 12;
+  while (i + 4 <= end) {
+    const length = bytes[i + 2] | (bytes[i + 3] << 8);
+    if (bytes[i] === 0x42 && bytes[i + 1] === 0x43 && length === 2 && i + 6 <= end) {
+      return (bytes[i + 4] | (bytes[i + 5] << 8)) + 1;
+    }
+    i += 4 + length;
+  }
+  return null;
+}
+
+interface DecodedMember {
+  chunks: Uint8Array[];
+  /** Uncompressed bytes, and their CRC-32, of the member that was read. */
+  size: number;
+  crc: number;
+  /** The decoder's error when it stopped before the end of its input. */
+  error: unknown;
+}
+
+/**
+ * Decode the first gzip member at the start of `input`.
+ *
+ * The platform decoder reads one member: given a concatenated file it either
+ * stops at the member's end (ignoring the rest) or reports the rest as
+ * trailing junk. Both are handled by keeping the chunks read so far and
+ * letting the caller locate the next member from the trailer.
+ */
+async function decodeMember(
+  input: Uint8Array,
+  remaining: number,
+  limit: number,
+): Promise<DecodedMember> {
+  const stream = new Blob([input.slice().buffer as ArrayBuffer])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'));
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let crc = 0xffffffff;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > remaining) {
+        await reader.cancel();
+        // A distinct error, so no caller blames corrupt gzip for the cap.
+        throw new RangeError(decompressedTooLarge(limit));
+      }
+      crc = crc32Update(crc, value);
+      chunks.push(value);
+    }
+  } catch (cause) {
+    if (cause instanceof RangeError) throw cause;
+    return { chunks, size, crc: (crc ^ 0xffffffff) >>> 0, error: cause };
+  }
+  return { chunks, size, crc: (crc ^ 0xffffffff) >>> 0, error: null };
+}
+
+/**
+ * Decompress a gzip file, member by member.
+ *
+ * A plain `DecompressionStream('gzip')` reads one member and rejects (or
+ * drops) everything after it, so a BGZF .vcf.gz or a `cat a.gz b.gz` file
+ * would import as its first block only. BGZF states each member's size in its
+ * header; for other concatenated files the next member is found by matching
+ * the previous member's CRC-32 and uncompressed size against the trailer in
+ * front of a gzip magic.
+ */
 async function gunzip(bytes: Uint8Array, limit: number): Promise<string> {
   if (typeof DecompressionStream === 'undefined') {
     throw new Error(
       'This file is gzip-compressed, but this browser cannot decompress it. Unzip the file first, or use a browser that supports DecompressionStream.',
     );
   }
-  let stream: ReadableStream<Uint8Array>;
-  try {
-    stream = new Blob([bytes.slice().buffer as ArrayBuffer])
-      .stream()
-      .pipeThrough(new DecompressionStream('gzip'));
-  } catch (cause) {
-    throw new Error(
-      `The gzip data could not be decompressed: ${cause instanceof Error ? cause.message : 'it is not a valid gzip stream'}.`,
-    );
-  }
   const decoder = new TextDecoder();
-  let text = '';
+  const parts: string[] = [];
   let total = 0;
+  let offset = 0;
   try {
-    const reader = stream.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > limit) {
-        await reader.cancel();
-        // A distinct error, so the catch below does not blame corrupt gzip.
-        throw new RangeError(decompressedTooLarge(limit));
+    while (offset < bytes.length) {
+      if (bytes[offset] !== 0x1f || bytes[offset + 1] !== 0x8b) {
+        // Trailing bytes that are not a member: padding, which a single-member
+        // decoder also ignored. Nothing is lost because it holds no member.
+        break;
       }
-      text += decoder.decode(value, { stream: true });
+      if (offset + 10 > bytes.length) throw gzipError('the gzip stream is truncated');
+      if (bytes[offset + 2] !== 0x08) {
+        throw gzipError('it uses an unsupported compression method');
+      }
+      const memberSize = statedMemberSize(bytes, offset);
+      if (memberSize !== null) {
+        const end = offset + memberSize;
+        if (end > bytes.length) throw gzipError('the gzip stream is truncated');
+        const member = await decodeMember(bytes.subarray(offset, end), limit - total, limit);
+        if (member.error !== null) {
+          throw gzipError(member.error instanceof Error ? member.error.message : undefined);
+        }
+        total += member.size;
+        for (const chunk of member.chunks) parts.push(decoder.decode(chunk, { stream: true }));
+        offset = end;
+        continue;
+      }
+      // Member size unknown: decode what the platform reads as the first
+      // member, then locate the next member from the trailer it just left.
+      const member = await decodeMember(bytes.subarray(offset), limit - total, limit);
+      total += member.size;
+      for (const chunk of member.chunks) parts.push(decoder.decode(chunk, { stream: true }));
+      let next = -1;
+      let firstMagic = -1;
+      for (let candidate = offset + 18; candidate + 8 <= bytes.length; candidate += 1) {
+        if (bytes[candidate] !== 0x1f || bytes[candidate + 1] !== 0x8b || bytes[candidate + 2] !== 0x08) {
+          continue;
+        }
+        if (firstMagic === -1) firstMagic = candidate;
+        if (u32le(bytes, candidate - 4) === member.size && u32le(bytes, candidate - 8) === member.crc) {
+          next = candidate;
+          break;
+        }
+      }
+      if (next !== -1) {
+        offset = next;
+        continue;
+      }
+      if (u32le(bytes, bytes.length - 4) === member.size && u32le(bytes, bytes.length - 8) === member.crc) {
+        // The member just read ends the file.
+        break;
+      }
+      if (firstMagic !== -1) {
+        throw gzipError('a gzip member after the first one could not be read');
+      }
+      if (member.error !== null) {
+        // The decoder failed and no readable member follows: the stream is
+        // corrupt, so partial text must not be returned as a whole file.
+        throw gzipError(member.error instanceof Error ? member.error.message : undefined);
+      }
+      // No member follows: the rest is padding, ignored as before.
+      break;
     }
-    return text + decoder.decode();
   } catch (cause) {
     if (cause instanceof RangeError) throw cause;
-    throw new Error(
-      `The gzip data could not be decompressed: ${cause instanceof Error ? cause.message : 'it is not a valid gzip stream'}.`,
-    );
+    throw cause instanceof Error && cause.message.startsWith('The gzip data')
+      ? cause
+      : gzipError(cause instanceof Error ? cause.message : undefined);
   }
+  return parts.join('') + decoder.decode();
 }
 
 function looksLikeVcf(text: string): boolean {

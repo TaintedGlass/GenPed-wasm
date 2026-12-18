@@ -14,12 +14,13 @@
  * the 50+ person path needs, and it is the same maths for every inheritance
  * mode.
  *
- * The factors are a tree whenever the pedigree is a tree (including multiple
- * partners, who are separate children through the same person). Pedigrees with
- * consanguinity carry a loop, where tree peeling is not valid; for those the
- * same factors are eliminated one variable at a time (bucket elimination),
- * which is the general, exact form of peeling. Both paths return identical
- * quantities.
+ * The factors are a tree whenever the pedigree is a tree with no couple
+ * having two or more children (multiple partners are fine: they are separate
+ * children through the same person). Pedigrees with consanguinity carry a
+ * loop, and two children of one couple close a loop through their shared
+ * parents; where tree peeling is not valid the same factors are eliminated
+ * one variable at a time (bucket elimination), which is the general, exact
+ * form of peeling. Both paths return identical quantities.
  */
 
 import type { Person, Sex } from '../types/genetics';
@@ -60,7 +61,10 @@ export interface PeelOptions {
   ignorePhenotypes?: Set<string>;
   /** Person ids whose marginal genotype distribution is accumulated. */
   accumulate?: string[];
-  /** Person ids whose joint distribution is accumulated, in order. */
+  /**
+   * Person ids whose joint distribution is accumulated, in order. Exactly two
+   * ids are read; any other length is ignored.
+   */
   accumulateJoint?: string[];
   /**
    * Only the likelihood is wanted.
@@ -103,6 +107,10 @@ export interface PeelResult {
   /**
    * True when `z` underflowed and the fallback ran. The marginals and joint are
    * then already normalised probabilities, not unnormalised weights.
+   *
+   * A single bucket whose linear query lost entries is redone in log space and
+   * comes back normalised even when this is false; each bucket stays internally
+   * consistent, and consumers already renormalise per bucket.
    */
   marginalsNormalized: boolean;
   validAssignments: number;
@@ -111,7 +119,10 @@ export interface PeelResult {
   tooComplex?: boolean;
   /** Why the answer is partial, when it is. */
   truncationReason?: string;
-  /** Keyed by the accumulate ids joined with "|". */
+  /**
+   * Keyed by the genotype labels of the two accumulate ids joined with "|",
+   * the first id's genotype first (the keys the couple risk reads).
+   */
   joint: Map<string, number>;
   /** Marginal genotype weight per person id. */
   marginals: Map<string, Map<string, number>>;
@@ -121,6 +132,17 @@ interface Factor {
   /** Person indices, ascending and unique. */
   scope: number[];
   table: Float64Array;
+}
+
+/**
+ * Set when a linear table lost entries: a product underflowed to zero with
+ * every input positive, or an entry overflowed to Infinity or NaN.
+ *
+ * The final z can still look ordinary after such a loss, so the caller reruns
+ * the graph in log space whenever this is set, instead of trusting z alone.
+ */
+interface NumericIssues {
+  degraded: boolean;
 }
 
 /**
@@ -214,6 +236,7 @@ function multiplyMany(
   card: number[],
   personCount: number,
   limit: number,
+  issues?: NumericIssues,
 ): Factor {
   if (factors.length === 0) return { scope: [], table: Float64Array.of(1) };
   if (factors.length === 1) return factors[0];
@@ -242,15 +265,32 @@ function multiplyMany(
       for (let k = 0; k < factor.scope.length; k += 1) {
         local += states[factor.scope[k]] * localStrides[f][k];
       }
-      product *= factor.table[local];
-      if (product === 0) break;
+      const value = factor.table[local];
+      product *= value;
+      if (!Number.isFinite(product)) {
+        // Infinity or NaN poisons every belief and joint entry built from it.
+        if (issues) issues.degraded = true;
+        break;
+      }
+      if (product === 0) {
+        // A genuine zero is a genuine zero, but a positive product that became
+        // zero underflowed: the terms it dropped are gone for good.
+        if (value > 0 && issues) issues.degraded = true;
+        break;
+      }
     }
     table[index] = product;
   }
   return { scope, table };
 }
 
-function sumOut(factor: Factor, variable: number, card: number[], personCount: number): Factor {
+function sumOut(
+  factor: Factor,
+  variable: number,
+  card: number[],
+  personCount: number,
+  issues?: NumericIssues,
+): Factor {
   const scope = factor.scope.filter((v) => v !== variable);
   const table = new Float64Array(sizeOf(scope, card));
   const strides = stridesOf(scope, card);
@@ -273,6 +313,7 @@ function sumOut(factor: Factor, variable: number, card: number[], personCount: n
       }
       sum += factor.table[local];
     }
+    if (!Number.isFinite(sum) && issues) issues.degraded = true;
     table[index] = sum;
   }
   return { scope, table };
@@ -472,6 +513,7 @@ function eliminate(
   card: number[],
   personCount: number,
   limit: number,
+  issues?: NumericIssues,
 ): EliminationResult {
   let pool = factors.slice();
 
@@ -500,15 +542,18 @@ function eliminate(
     }
 
     const involved = pool.filter((factor) => factor.scope.includes(best));
-    const merged = multiplyMany(involved, card, personCount, limit);
-    const reduced = sumOut(merged, best, card, personCount);
+    const merged = multiplyMany(involved, card, personCount, limit, issues);
+    const reduced = sumOut(merged, best, card, personCount, issues);
     pool = pool.filter((factor) => !involved.includes(factor));
     pool.push(reduced);
   }
 
   // See eliminateLog: a refused table throws, so a returned elimination is
   // never truncated. Matches the Rust engine.
-  return { factor: multiplyMany(pool, card, personCount, limit), truncated: false };
+  return {
+    factor: multiplyMany(pool, card, personCount, limit, issues),
+    truncated: false,
+  };
 }
 
 /** Parents that are actually present in the pedigree. */
@@ -555,10 +600,13 @@ function toCountFactor(factor: Factor): Factor {
 }
 
 /**
- * True when the factor graph is a forest (no pedigree loop).
+ * True when the factor graph is a forest.
  *
  * A union–find pass over factor↔person edges: any edge that closes a cycle
  * means tree peeling is not valid and the caller must use bucket elimination.
+ * A consanguineous loop closes one, and so does a couple with two or more
+ * children (their per-child transmission factors share both parents), so
+ * ordinary sibling pedigrees eliminate instead of message-passing.
  */
 function isForest(factors: Factor[], personCount: number): boolean {
   const factorCount = factors.length;
@@ -604,7 +652,11 @@ function messageBeliefs(
   card: number[],
   personCount: number,
   limit: number,
-): Beliefs {
+): Beliefs | null {
+  // A message entry can overflow or underflow while the whole answer stays
+  // ordinary; a non-finite belief would then leak Infinity or NaN into every
+  // posterior. Report failure instead and let the caller eliminate per query.
+  const issues: NumericIssues = { degraded: false };
   const factorCount = factors.length;
   const total = personCount + factorCount;
   const adjacency: number[][] = Array.from({ length: total }, () => []);
@@ -661,10 +713,10 @@ function messageBeliefs(
           table: incoming ?? new Float64Array(card[u]).fill(1),
         });
       }
-      const merged = multiplyMany(parts, card, personCount, limit);
+      const merged = multiplyMany(parts, card, personCount, limit, issues);
       let reduced = merged;
       for (const u of merged.scope.filter((v) => v !== to)) {
-        reduced = sumOut(reduced, u, card, personCount);
+        reduced = sumOut(reduced, u, card, personCount, issues);
       }
       return reduced.table;
     }
@@ -674,7 +726,10 @@ function messageBeliefs(
       if (g === to) continue;
       const incoming = get(g, from);
       if (!incoming) continue;
-      for (let s = 0; s < out.length; s += 1) out[s] *= incoming[s] ?? 1;
+      for (let s = 0; s < out.length; s += 1) {
+        out[s] *= incoming[s] ?? 1;
+        if (!Number.isFinite(out[s])) issues.degraded = true;
+      }
     }
     return out;
   };
@@ -697,10 +752,14 @@ function messageBeliefs(
     for (const neighbour of adjacency[v]) {
       const incoming = get(neighbour, v);
       if (!incoming) continue;
-      for (let s = 0; s < belief.length; s += 1) belief[s] *= incoming[s] ?? 1;
+      for (let s = 0; s < belief.length; s += 1) {
+        belief[s] *= incoming[s] ?? 1;
+        if (!Number.isFinite(belief[s])) issues.degraded = true;
+      }
     }
     beliefs.push(belief);
   }
+  if (issues.degraded) return null;
   return { beliefs, component };
 }
 
@@ -744,6 +803,12 @@ export function peel(
 
   const personCount = persons.length;
   const index = new Map(persons.map((p, i) => [p.id, i]));
+  if (index.size !== personCount) {
+    // Duplicate ids make the id-keyed marginals ambiguous: one person's bucket
+    // would overwrite another's. Malformed input gets no answer, exactly like a
+    // cyclic pedigree.
+    return emptyResult();
+  }
   const spaces = persons.map((person) => model.stateSpace(person.sex));
   const card = spaces.map((space) => space.length);
   if (card.some((size) => size === 0)) return emptyResult();
@@ -763,21 +828,43 @@ export function peel(
         ? buildLogFactor(scope, card, personCount, fill)
         : buildFactor(scope, card, personCount, fill);
     const sameGenotypePairs = options.sameGenotypePairs ?? [];
-    // The equality factor fixes one member of each MZ pair, so that member's
-    // base factor is skipped: the pair contributes one prior, not two.
+    // The equality factors fix every member of an MZ class to one genotype, so
+    // the class contributes one base factor: one prior, not one per member and
+    // not one per pair. Overlapping pairs (a person linked twice) are unioned
+    // into classes first: choosing per pair independently could keep two full
+    // priors or skip the same person twice.
     //
-    // Which member is skipped must not depend on person order. An MZ pair is
-    // one zygote with one sex: when one member's sex is recorded and the other
-    // is unknown, the unknown member's base factor carries the half prior for
-    // a sex the co-twin already fixes, so it is the one to skip. Two unknown
-    // members keep the half prior once (their shared sex is still unknown),
-    // and the larger index decides deterministically.
-    const skippedBase = new Set<number>();
+    // Which member is kept must not depend on person order. An MZ class is one
+    // zygote with one sex: if any member's sex is recorded, the class keeps the
+    // smallest-index recorded-sex member's base factor, because an unknown-sex
+    // member's half prior is for a sex the class already fixes. With no
+    // recorded sex the half prior is kept once, at the smallest index.
+    const mzParent = Array.from({ length: personCount }, (_, i) => i);
+    const findMz = (x: number): number => {
+      while (mzParent[x] !== x) {
+        mzParent[x] = mzParent[mzParent[x]];
+        x = mzParent[x];
+      }
+      return x;
+    };
     for (const [a, b] of sameGenotypePairs) {
       if (a === b) continue;
-      if (persons[a].sex === 'Unknown' && persons[b].sex !== 'Unknown') skippedBase.add(a);
-      else if (persons[b].sex === 'Unknown' && persons[a].sex !== 'Unknown') skippedBase.add(b);
-      else skippedBase.add(Math.max(a, b));
+      const ra = findMz(a);
+      const rb = findMz(b);
+      if (ra !== rb) mzParent[ra] = rb;
+    }
+    const mzClasses = new Map<number, number[]>();
+    for (let i = 0; i < personCount; i += 1) {
+      const root = findMz(i);
+      const members = mzClasses.get(root) ?? [];
+      members.push(i);
+      mzClasses.set(root, members);
+    }
+    const skippedBase = new Set<number>();
+    for (const members of mzClasses.values()) {
+      if (members.length < 2) continue;
+      const kept = members.find((i) => persons[i].sex !== 'Unknown') ?? members[0];
+      for (const member of members) if (member !== kept) skippedBase.add(member);
     }
     for (let i = 0; i < personCount; i += 1) {
       const person = persons[i];
@@ -817,7 +904,7 @@ export function peel(
       const phenotypeIgnored = ignore.has(person.id);
       const genotypeWeight = model.genotypeWeight;
       const logGenotypeWeight = model.logGenotypeWeight;
-      if (!phenotypeIgnored || genotypeWeight) {
+      if (!phenotypeIgnored || genotypeWeight || logGenotypeWeight) {
         factors.push(
           build([i], (states) => {
             const genotype = spaces[i][states[i]];
@@ -858,19 +945,25 @@ export function peel(
    */
   let tooComplex = false;
   let truncationReason: string | undefined;
+  let truncated = false;
   const guard = <T,>(run: () => T): T | null => {
     try {
       return run();
     } catch (error) {
       if (!(error instanceof FactorTooLargeError)) throw error;
       tooComplex = true;
+      // The answer is partial: the refused section is missing.
+      truncated = true;
       truncationReason ??= factorTooLargeReason(error.entries, error.limit);
       return null;
     }
   };
 
   const factors = buildFactors(false);
-  const likelihood = guard(() => eliminate(factors, new Set(), card, personCount, limit));
+  const likelihoodIssues: NumericIssues = { degraded: false };
+  const likelihood = guard(() =>
+    eliminate(factors, new Set(), card, personCount, limit, likelihoodIssues),
+  );
   if (!likelihood) {
     // Nothing could be computed. Say so: a refused solve must never read as a
     // verdict about the model.
@@ -882,7 +975,7 @@ export function peel(
     };
   }
   let z = likelihood.factor.table[0] ?? 0;
-  let truncated = likelihood.truncated;
+  truncated = truncated || likelihood.truncated;
 
   // When the linear answer underflowed or overflowed, redo the same graph in
   // log space. The floor catches subnormals too: a value that small has
@@ -891,12 +984,16 @@ export function peel(
   // overflowed to Infinity is just as unusable: its posteriors would be
   // Infinity/Infinity = NaN. In log space a possible model has a finite logZ
   // instead of reading as impossible; a truly impossible one is -Infinity.
+  //
+  // An intermediate table can also lose entries while the final z stays
+  // ordinary: a product that underflows to zero is flagged by the elimination
+  // (NumericIssues), and the log rerun recovers the dropped terms.
   const UNDERFLOW_FLOOR = 1e-300;
   let logZ = z > 0 ? Math.log(z) : NEG_INF;
   let marginalsNormalized = false;
   let countFactors = factors;
   let logFactors: Factor[] | null = null;
-  if (!Number.isFinite(z) || !(z > UNDERFLOW_FLOOR)) {
+  if (likelihoodIssues.degraded || !Number.isFinite(z) || !(z > UNDERFLOW_FLOOR)) {
     logFactors = buildFactors(true);
     const logLikelihoodResult = guard(() =>
       eliminateLog(logFactors!, new Set(), card, personCount, limit),
@@ -948,6 +1045,19 @@ export function peel(
   const validAssignments = counts ? Math.round(counts.factor.table[0] ?? 0) : 0;
   if (counts) truncated = truncated || counts.truncated;
 
+  /**
+   * One query elimination in log space, for a linear query that lost entries.
+   *
+   * The log graph is rebuilt on demand and the result is read the way the
+   * fallback reads it, normalised by logZ: z is already the exact likelihood
+   * on this path, so a log query is directly comparable.
+   */
+  const queryInLog = (keep: Set<number>): Factor | null => {
+    const built = logFactors ?? buildFactors(true);
+    const result = guard(() => eliminateLog(built, keep, card, personCount, limit));
+    return result ? result.factor : null;
+  };
+
   const marginals = new Map<string, Map<string, number>>();
   // A forest gives every marginal in one upward/downward sweep. A cyclic
   // pedigree (consanguinity) needs one bucket elimination per query. The
@@ -997,13 +1107,34 @@ export function peel(
         bucket.set(space[s], value === NEG_INF ? 0 : Math.exp(value - logZ));
       }
     } else {
-      const query = guard(() =>
-        eliminate(factors, new Set([personIndex]), card, personCount, limit),
+      const keep = new Set([personIndex]);
+      const issues: NumericIssues = { degraded: false };
+      let fromLog = false;
+      let query = guard(() =>
+        eliminate(factors, keep, card, personCount, limit, issues),
       );
+      if (query && issues.degraded) {
+        // The linear query lost entries to underflow or overflow; the same
+        // query in log space is exact.
+        const redone = Number.isFinite(logZ) ? queryInLog(keep) : null;
+        if (!redone) query = null;
+        else {
+          query = { factor: redone, truncated: query.truncated };
+          fromLog = true;
+        }
+      }
       if (!query) continue;
       truncated = truncated || query.truncated;
-      for (let s = 0; s < space.length; s += 1) {
-        bucket.set(space[s], query.factor.table[s] ?? 0);
+      if (fromLog) {
+        if (!Number.isFinite(logZ)) continue;
+        for (let s = 0; s < space.length; s += 1) {
+          const value = query.factor.table[s] ?? NEG_INF;
+          bucket.set(space[s], value === NEG_INF ? 0 : Math.exp(value - logZ));
+        }
+      } else {
+        for (let s = 0; s < space.length; s += 1) {
+          bucket.set(space[s], query.factor.table[s] ?? 0);
+        }
       }
     }
     marginals.set(id, bucket);
@@ -1015,12 +1146,24 @@ export function peel(
     const a = index.get(jointIds[0]);
     const b = index.get(jointIds[1]);
     if (a !== undefined && b !== undefined) {
-      const query = guard(() =>
-        logFactors
-          ? eliminateLog(logFactors!, new Set([a, b]), card, personCount, limit)
-          : eliminate(factors, new Set([a, b]), card, personCount, limit),
+      const keep = new Set([a, b]);
+      const issues: NumericIssues = { degraded: false };
+      let fromLog = logFactors !== null;
+      let query = guard(() =>
+        fromLog
+          ? eliminateLog(logFactors!, keep, card, personCount, limit)
+          : eliminate(factors, keep, card, personCount, limit, issues),
       );
-      if (query && (!logFactors || Number.isFinite(logZ))) {
+      if (query && issues.degraded) {
+        // See the marginal loop: a lost linear query is redone in log space.
+        const redone = Number.isFinite(logZ) ? queryInLog(keep) : null;
+        if (!redone) query = null;
+        else {
+          query = { factor: redone, truncated: query.truncated };
+          fromLog = true;
+        }
+      }
+      if (query && (!fromLog || Number.isFinite(logZ))) {
         truncated = truncated || query.truncated;
         const scope = query.factor.scope;
         const strides = stridesOf(scope, card);
@@ -1036,7 +1179,7 @@ export function peel(
           // The old search only ever recorded a joint pair it reached with a
           // positive weight; a zero entry means the mode is impossible, and the
           // UI must not offer an offspring risk for it.
-          const weight = logFactors ? (raw === NEG_INF ? 0 : Math.exp(raw - logZ)) : raw;
+          const weight = fromLog ? (raw === NEG_INF ? 0 : Math.exp(raw - logZ)) : raw;
           if (!(weight > 0)) continue;
           const key = `${spaces[a][states[a] ?? 0]}|${spaces[b][states[b] ?? 0]}`;
           joint.set(key, (joint.get(key) ?? 0) + weight);

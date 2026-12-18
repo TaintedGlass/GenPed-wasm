@@ -194,10 +194,33 @@ describe('applyMapping: table', () => {
     expect(outcome).toEqual({ ok: false, error: 'Map a chromosome column before importing.' });
   });
 
+  it('keeps an explicit empty sample selection empty', () => {
+    // Unchecking every sample column is a choice, not the absence of one: the
+    // detected columns must not be resurrected.
+    const outcome = applyMapping('chromosome,position,S1\n1,100,AG\n', mappingOf({}), {
+      samplesExplicit: true,
+    });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toMatch(/No sample columns/);
+  });
+
   it('refuses to import when no sample column is mapped', () => {
     const outcome = applyMapping('rsid,chromosome,position\nrs1,1,100\n', mappingOf({}));
     expect(outcome.ok).toBe(false);
     if (!outcome.ok) expect(outcome.error).toMatch(/No sample columns/);
+  });
+
+  it('imports its own suggestion for a wide table with a lone sample column', () => {
+    // `Individual` names a long-table sample column, but there is no genotype
+    // column: the table is wide, and the lone field must be a warning, not a
+    // hard error that refuses the mapping the detector itself proposed.
+    const text = 'chromosome,position,Individual,S1,S2\n1,100,p1,AG,AA\n';
+    const suggestion = suggestMapping(text);
+    expect(suggestion.layout).toBe('wide');
+    const outcome = applyMapping(text, suggestion.mapping);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['S1', 'S2']);
+    expect(outcome.result.warnings.join(' ')).toMatch(/Individual/);
   });
 
   it('warns about a mapped column that the header does not carry', () => {
@@ -250,6 +273,71 @@ describe('applyMapping: table', () => {
   });
 });
 
+describe('applyMapping: explicit table shape', () => {
+  const MIXED = 'chromosome,position,individual,genotype,S1\n1,100,p1,AG,AA\n';
+
+  it('lets a wide choice win over a detected long table', () => {
+    const outcome = applyMapping(MIXED, mappingOf({ samples: { S1: 'p1' } }), { layout: 'wide' });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.format).toBe('wide');
+    expect(outcome.result.samples).toEqual(['p1']);
+    expect(outcome.result.warnings.join(' ')).toMatch(/set to wide/);
+  });
+
+  it('reads a long table when long is chosen explicitly', () => {
+    const outcome = applyMapping(MIXED, mappingOf({}), { layout: 'long' });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.format).toBe('long');
+    expect(outcome.result.samples).toEqual(['p1']);
+  });
+
+  it('refuses a long choice without a sample or genotype column', () => {
+    const outcome = applyMapping('chromosome,position,S1\n1,100,AG\n', mappingOf({}), {
+      layout: 'long',
+    });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toMatch(/long table needs both/);
+  });
+
+  it('keeps the detected shape when no layout is passed', () => {
+    const outcome = applyMapping(MIXED, mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.format).toBe('long');
+  });
+});
+
+describe('applyMapping: explicit delimiter', () => {
+  it('lets an explicit tab delimiter win over detection', () => {
+    // The header holds more commas (in the sample label) than tabs, so
+    // detection alone would split on comma and lose the coordinate columns.
+    const text = 'chromosome\tposition\tS1,a,b,c,d,e,f\n1\t100\tAG\n';
+    expect(applyMapping(text, mappingOf({})).ok).toBe(false);
+    const outcome = applyMapping(text, mappingOf({ samples: { 'S1,a,b,c,d,e,f': 'p1' } }), {
+      delimiter: '\t',
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['p1']);
+    expect(outcome.result.calls[0]).toMatchObject({ sample: 'p1', genotype: 'AG' });
+  });
+
+  it('lets an explicit csv delimiter win over detection', () => {
+    // More tabs than commas on the header: detection would choose tab.
+    const text = 'chromosome,position,S1\ta\tb\tc\td\te\n1,100,AG\n';
+    expect(applyMapping(text, mappingOf({})).ok).toBe(false);
+    const outcome = applyMapping(text, mappingOf({ samples: { 'S1\ta\tb\tc\td\te': 'p1' } }), {
+      delimiter: ',',
+    });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['p1']);
+  });
+
+  it('keeps detection when no delimiter is passed', () => {
+    const outcome = applyMapping('chromosome\tposition\tS1\n1\t100\tAG\n', mappingOf({}));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['S1']);
+  });
+});
+
 describe('applyMapping: VCF', () => {
   it('renames and drops samples through the mapping', () => {
     const outcome = applyMapping(VCF, mappingOf({ samples: { S1: 'p1', S2: '' } }));
@@ -262,6 +350,13 @@ describe('applyMapping: VCF', () => {
     const outcome = applyMapping(VCF, mappingOf({}));
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.samples).toEqual(['S1', 'S2']);
+  });
+
+  it('drops every VCF sample when the explicit selection is empty', () => {
+    const outcome = applyMapping(VCF, mappingOf({}), { samplesExplicit: true });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual([]);
+    expect(outcome.result.calls).toEqual([]);
   });
 
   it('drops a VCF sample that is absent from an explicit sample map', () => {
@@ -329,6 +424,18 @@ describe('applyMapping: PLINK .raw', () => {
     expect(outcome.result.warnings.join(' ')).toMatch(/named only one allele/);
   });
 
+  it('never reads a fractional dosage as a homozygous call', () => {
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE 1:100:A:G\nF1 S1 0 0 1 -9 0.5\nF2 S2 0 0 1 -9 1.5\nF3 S3 0 0 1 -9 2\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const bySample = Object.fromEntries(outcome.result.calls.map((call) => [call.sample, call]));
+    expect(bySample.S1.genotype).toBeNull();
+    expect(bySample.S2.genotype).toBeNull();
+    expect(bySample.S3.genotype).toBe('GG');
+  });
+
   it('disambiguates duplicated IID values with the family id', () => {
     const outcome = applyMapping(
       'FID IID PAT MAT SEX PHENOTYPE rs1_A rs1_G\nF1 S1 0 0 1 -9 1 1\nF2 S1 0 0 1 -9 2 0\n',
@@ -370,6 +477,25 @@ describe('applyMapping: bounded and injective projections', () => {
     );
     expect(outcome.ok).toBe(false);
     if (!outcome.ok) expect(outcome.error).toContain('more than 1 rows');
+  });
+
+  it('accepts a projection exactly at the row cap', () => {
+    // Two source rows and two sample columns project to five records (header +
+    // 4 calls): the source row cap is already enforced, so the re-parse must
+    // not count the projection against it.
+    const outcome = applyMapping(
+      'chrom,pos,S1,S2\n1,100,AG,AA\n1,200,AG,AA\n',
+      mappingOf({ chromosome: 'chrom', position: 'pos', samples: { S1: 'p1', S2: 'p2' } }),
+      { limits: { rows: 2 } },
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.calls).toHaveLength(4);
+  });
+
+  it('accepts a PLINK projection exactly at the row cap', () => {
+    const outcome = applyMapping(PLINK, mappingOf({}), { limits: { rows: 3 } });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.calls).toHaveLength(3);
   });
 
   it('refuses a projection past the call cap before writing every line', () => {

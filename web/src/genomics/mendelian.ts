@@ -11,7 +11,7 @@
  * half-done.
  */
 import type { Person } from '../types/genetics';
-import type { CallRow } from '../types/genomics';
+import type { CallRow, Marker } from '../types/genomics';
 import { allelesOf } from './markerEvidence';
 import { isAutosome } from './qc';
 
@@ -47,16 +47,26 @@ export const EMPTY_MENDELIAN: MendelianReport = {
   warnings: [],
 };
 
-/** A two-allele reading of a stored genotype, or null when it cannot be read. */
-function allelePair(genotype: string | null): [string, string] | null {
+/**
+ * A two-allele reading of a stored genotype, or null when it cannot be read.
+ *
+ * The marker's own alleles are passed through so a symbolic REF/ALT stored
+ * compactly (`*A`) is split like the importer split it. `N` (unknown base) is
+ * not an allele: a call carrying it is uninformative, and treating it as a
+ * concrete base reports false violations and can hide real ones.
+ */
+function allelePair(genotype: string | null, marker: Marker | null): [string, string] | null {
   if (!genotype) return null;
-  const parts = allelesOf(genotype);
+  const parts = allelesOf(genotype, marker?.ref, marker?.alt);
   if (!parts) return null;
-  if (parts.length === 2) return [parts[0], parts[1]];
+  let pair: [string, string] | null = null;
+  if (parts.length === 2) pair = [parts[0], parts[1]];
   // A single token is a haploid or unseparated call; read it as a homozygote,
   // as the QC checks do, rather than dropping a real record.
-  if (parts.length === 1) return [parts[0], parts[0]];
-  return null;
+  else if (parts.length === 1) pair = [parts[0], parts[0]];
+  if (!pair) return null;
+  if (pair[0] === 'N' || pair[1] === 'N') return null;
+  return pair;
 }
 
 const pairKey = ([a, b]: [string, string]): string => (a <= b ? `${a}/${b}` : `${b}/${a}`);
@@ -80,7 +90,7 @@ export function checkMendel(
   for (const row of rows) {
     const { call } = row;
     if (call.status !== 'Called' || !isAutosome(call.chromosome)) continue;
-    const pair = allelePair(call.genotype);
+    const pair = allelePair(call.genotype, row.marker);
     if (!pair) continue;
     const perMarker = calls.get(call.markerId) ?? new Map();
     perMarker.set(call.individualId, { pair, raw: call.genotype ?? '' });

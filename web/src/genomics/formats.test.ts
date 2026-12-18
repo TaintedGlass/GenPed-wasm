@@ -21,6 +21,39 @@ async function gzip(text: string): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+/** Several gzip members back to back, as `cat a.gz b.gz` or pigz writes them. */
+async function gzipMembers(...texts: string[]): Promise<Uint8Array> {
+  const members = await Promise.all(texts.map(gzip));
+  const joined = new Uint8Array(members.reduce((sum, member) => sum + member.length, 0));
+  let at = 0;
+  for (const member of members) {
+    joined.set(member, at);
+    at += member.length;
+  }
+  return joined;
+}
+
+/**
+ * Rebuild a gzip member as a BGZF block: FEXTRA carrying the `BC` subfield
+ * whose value is the block size minus one, as bgzip/tabix write it.
+ */
+function asBgzf(member: Uint8Array): Uint8Array {
+  const block = new Uint8Array(member.length + 8);
+  block.set(member.subarray(0, 10));
+  block[3] |= 0x04;
+  block[10] = 6; // XLEN
+  block[11] = 0;
+  block[12] = 0x42; // 'B'
+  block[13] = 0x43; // 'C'
+  block[14] = 2; // subfield length
+  block[15] = 0;
+  const bsize = block.length - 1;
+  block[16] = bsize & 0xff;
+  block[17] = bsize >>> 8;
+  block.set(member.subarray(10), 18);
+  return block;
+}
+
 describe('readImportFile', () => {
   it('detects a VCF from its header', async () => {
     const read = await readImportFile(fileOf(VCF, 'calls.vcf'), 'auto');
@@ -49,6 +82,30 @@ describe('readImportFile', () => {
   it('gunzips even when the user chose auto and the name has no .gz', async () => {
     const read = await readImportFile(fileOf(await gzip(VCF), 'calls.vcf'), 'auto');
     expect(read.kind).toBe('vcf');
+  });
+
+  it('reads every member of a concatenated gzip file', async () => {
+    // `cat a.gz b.gz` (and pigz) writes several members; a single-member
+    // decoder keeps only the first and drops the rest.
+    const two = await gzipMembers(
+      '##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n',
+      '1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\n',
+    );
+    const read = await readImportFile(fileOf(two, 'calls.vcf.gz'), 'auto');
+    expect(read.kind).toBe('vcf');
+    expect(read.text).toContain('#CHROM');
+    expect(read.text).toContain('1\t100\trs1');
+  });
+
+  it('reads every BGZF block of a real-world .vcf.gz', async () => {
+    // BGZF is independent gzip members; its BC extra field states each
+    // block's size.
+    const block = asBgzf(await gzip(VCF));
+    const two = new Uint8Array(block.length * 2);
+    two.set(block);
+    two.set(block, block.length);
+    const read = await readImportFile(fileOf(two, 'calls.vcf.gz'), 'vcf.gz');
+    expect(read.text).toBe(VCF + VCF);
   });
 
   it('refuses a declared vcf.gz that is not gzip', async () => {

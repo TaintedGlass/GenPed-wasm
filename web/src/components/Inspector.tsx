@@ -175,6 +175,8 @@ export function Inspector({
   // Deleting a person silently rewrites every descent line they anchor, so it
   // asks first; the confirmation replaces the button in place.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  /** Whether the remove disclosure itself is open, independent of confirming. */
+  const [removeOpen, setRemoveOpen] = useState(false);
   const removeSummaryRef = useRef<HTMLElement | null>(null);
   /** Close the remove confirm without deleting, restoring focus to its summary.
    *
@@ -185,17 +187,35 @@ export function Inspector({
    * does the same here so both close paths behave identically. */
   const cancelRemove = () => {
     setConfirmRemove(null);
+    setRemoveOpen(false);
     requestAnimationFrame(() => removeSummaryRef.current?.focus());
   };
   const railRef = useRef<HTMLElement | null>(null);
   /** Set when the rail itself chose the person, so the rail does not jump. */
   const fromRail = useRef(false);
+  /** Set when the mode detail chose the person, so it does not fold shut. */
+  const fromDetail = useRef(false);
   const selectFromRail = (id: string) => {
+    // A report can outlive its chart: after a failed solve it still names
+    // people who have since been deleted, and selecting one would leave the
+    // chart with a selection that no longer exists.
+    if (!persons.some((person) => person.id === id)) return;
     // Re-selecting the open person is not a rail choice that should survive
     // into the next chart selection.
     fromRail.current = id !== selected?.id;
     onSelect(id);
   };
+  const selectFromDetail = (id: string) => {
+    // Clicking a conflict chip or an advisor row inside the open detail must
+    // not fold it shut under the pointer. A stale report can name a person who
+    // no longer exists; that selection is refused below, so do not arm the
+    // keep-open flag for it.
+    if (id !== selected?.id && persons.some((person) => person.id === id)) {
+      fromDetail.current = true;
+    }
+    selectFromRail(id);
+  };
+  const [railSection, setRailSection] = useState<RailSection>('person');
 
   // A new selection is a new question: put the rail back at its top and on the
   // person, instead of leaving the answer 1,300px above the viewport.
@@ -212,11 +232,13 @@ export function Inspector({
     setRailSection('person');
   }, [selected?.id]);
 
-  // A remove confirmation belongs to the selection that raised it: leaving
-  // and coming back must not reopen it.
+  // A remove confirmation belongs to one selection and one rail visit:
+  // leaving either and coming back must not reopen it (its Cancel button
+  // takes focus), so the disclosure resets with them.
   useEffect(() => {
     setConfirmRemove(null);
-  }, [selected?.id]);
+    setRemoveOpen(false);
+  }, [selected?.id, railSection]);
   /**
    * The advisor's answers, or null before it has run. On-demand because each
    * row costs two exact re-solves; cleared whenever its question changes.
@@ -232,9 +254,12 @@ export function Inspector({
    */
   const [modeDetailOpen, setModeDetailOpen] = useState(false);
   useEffect(() => {
+    if (fromDetail.current) {
+      fromDetail.current = false;
+      return;
+    }
     setModeDetailOpen(false);
   }, [focusedMode, selected?.id]);
-  const [railSection, setRailSection] = useState<RailSection>('person');
   /** The last refused edit, printed under the editor instead of a toast. */
   const [editError, setEditError] = useState<string | null>(null);
   const edit = (patch: Partial<Person>, key?: string) => {
@@ -254,16 +279,70 @@ export function Inspector({
     setEditError(null);
   }, [selected?.id]);
 
+  // Spoken selection changes, kept apart from the visible person line: a
+  // live region wrapped around the editable name re-reads the whole person
+  // on every keystroke of the label field.
+  const announcedId = useRef<string | null>(selected?.id ?? null);
+  const [selectionAnnouncement, setSelectionAnnouncement] = useState('');
+  useEffect(() => {
+    const id = selected?.id ?? null;
+    if (id === announcedId.current) return;
+    announcedId.current = id;
+    setSelectionAnnouncement(
+      selected
+        ? `Selected ${selected.label}, ${selected.sex.toLowerCase()}, ${phenotypeLabel(selected)}`
+        : 'No person selected',
+    );
+  }, [selected]);
+
+  // The founder-inbreeding field keeps a draft while it is typed: a number
+  // input that commits on every keystroke cannot hold "0." (Number("0.") is
+  // 0, so the next digit read as "05" and clamped to 1). It parses and clamps
+  // on blur or Enter, ignores an empty draft, and remembers the last
+  // committed value so the checkbox round-trips instead of resetting.
+  const [founderDraft, setFounderDraft] = useState<string | null>(null);
+  const lastFounderInbreeding = useRef(0.0625);
+  useEffect(() => {
+    if (config.founder_inbreeding !== null) {
+      lastFounderInbreeding.current = config.founder_inbreeding;
+    }
+  }, [config.founder_inbreeding]);
+  const commitFounderInbreeding = () => {
+    if (founderDraft === null) return;
+    const parsed = Number(founderDraft);
+    if (founderDraft.trim() !== '' && Number.isFinite(parsed)) {
+      const clamped = Math.min(1, Math.max(0, parsed));
+      lastFounderInbreeding.current = clamped;
+      onConfigChange({ founder_inbreeding: clamped });
+    }
+    setFounderDraft(null);
+  };
+
+  // --- Finding 4 + 6: one advisor run at a time, dropped when inputs move ---
+  // The pending run is cleared when its inputs change or the rail unmounts,
+  // so a solve started for an older chart can never write its answer over
+  // the panel of the current one. `couples` is an input because the advisor
+  // passes it to every re-solve.
+  const advisorTimeout = useRef<number | null>(null);
   useEffect(() => {
     setAdvisor(null);
     setAdvisorError(null);
-  }, [focusedMode, persons, config, markerEvidence]);
+    setAdvisorBusy(false);
+    return () => {
+      if (advisorTimeout.current !== null) {
+        window.clearTimeout(advisorTimeout.current);
+        advisorTimeout.current = null;
+      }
+    };
+  }, [focusedMode, persons, couples, config, markerEvidence]);
 
   const runAdvisor = () => {
+    if (advisorTimeout.current !== null) window.clearTimeout(advisorTimeout.current);
     setAdvisorBusy(true);
     setAdvisorError(null);
     // Let the busy label paint before the synchronous solves.
-    window.setTimeout(() => {
+    advisorTimeout.current = window.setTimeout(() => {
+      advisorTimeout.current = null;
       try {
         setAdvisor(
           phenotypeAdvisor(persons, couples, config, focusedMode, {
@@ -362,6 +441,10 @@ export function Inspector({
           canBePartners(selected.sex, p.sex),
       )
     : [];
+  // A pending choice is only an action while its person is still an option:
+  // after an undo the select would render blank while the stale id kept the
+  // Link button armed against someone no longer in the chart.
+  const chosenPartner = partnerOptions.find((p) => p.id === partnerChoice) ?? null;
   const motherOptions = selected
     ? persons.filter(
         (p) =>
@@ -393,8 +476,18 @@ export function Inspector({
   const twinCandidates = selected
     ? persons.filter((p) => p.id !== selected.id && sameParents(selected, p))
     : [];
+  const chosenTwin = twinCandidates.find((p) => p.id === twinChoice) ?? null;
+  // The solver reads a pair as MZ only when both people record MZ, so the
+  // select and the chip share that effective reading instead of each trusting
+  // its own side of a half-declared pair.
+  const effectiveTwinZygosity: TwinZygosity =
+    selected?.twin_zygosity === 'MZ' && linkedTwin?.twin_zygosity === 'MZ'
+      ? 'MZ'
+      : linkedTwin
+        ? 'DZ'
+        : (selected?.twin_zygosity ?? 'DZ');
   const twinZygosityValue: '' | TwinZygosity = selected?.twin_id
-    ? (selected.twin_zygosity ?? 'DZ')
+    ? effectiveTwinZygosity
     : twinDraft;
   const twinIsPartner =
     selected && linkedTwin ? selectedPartnerIds.has(linkedTwin.id) : false;
@@ -430,13 +523,17 @@ export function Inspector({
   // Posterior over inheritance models, with equal priors.
   const posteriorByMode = new Map(report.modelPosterior.map((m) => [m.mode, m.weight]));
   const focusedPosterior = posteriorByMode.get(focusedMode) ?? 0;
-  // Two conditions, both required: a pedigree to weigh, and at least one
-  // recorded phenotype. With every phenotype unknown the six models are
-  // indistinguishable, and printing `COMPATIBLE` for all six would be an
-  // artefact of the default rather than a result.
+  // Two conditions, both required: a pedigree to weigh, and something
+  // recorded to weigh it against (a phenotype or a declared marker). With
+  // neither, the six models are indistinguishable, and printing
+  // `COMPATIBLE` for all six would be an artefact of the default rather than
+  // a result.
   const hasRecordedPhenotype = persons.some((p) => p.affected !== null);
+  const hasMarkerEvidence = (markerEvidence?.length ?? 0) > 0;
   const everyPhenotypeRecorded = persons.length > 0 && persons.every((p) => p.affected !== null);
-  const hasEvidence = persons.length >= 2 && hasRecordedPhenotype;
+  // A declared marker is evidence too: the engine moves posteriors and can
+  // rule a model out from dosages alone, even with no phenotype recorded.
+  const hasEvidence = persons.length >= 2 && (hasRecordedPhenotype || hasMarkerEvidence);
   // The verdict strip is one line; this sentence (all six models still fit)
   // explains the mode detail instead of widening the strip.
   const allSixFit =
@@ -449,7 +546,11 @@ export function Inspector({
   const sexLinkedMode = SEX_LINKED_MODES.has(focusedMode);
   const marginalisesSex = (person: Person | undefined): boolean =>
     Boolean(person && person.sex === 'Unknown' && sexLinkedMode);
-  const focusedIndividuals = report.modes.find((m) => m.mode === focusedMode)?.individuals ?? [];
+  // A stale report can still list people who were deleted after it was
+  // solved; their rows would offer a selection that no longer exists.
+  const focusedIndividuals = (
+    report.modes.find((m) => m.mode === focusedMode)?.individuals ?? []
+  ).filter((entry) => byId.has(entry.id));
   const focusedHasFit = focusedIndividuals.some((entry) =>
     entry.posteriors.some((g) => g.prob > 0),
   );
@@ -519,13 +620,19 @@ export function Inspector({
           ))}
         </div>
         {selected && (
-          <div className="rail-person" aria-live="polite">
+          <div className="rail-person">
             <strong>{selected.label}</strong>
             <span>
               {selected.sex} · {phenotypeLabel(selected)}
             </span>
           </div>
         )}
+        {/* Announce the selection, not every keystroke of the label field:
+            a live region wrapped around the editable name re-reads the whole
+            person on each character. */}
+        <span className="visually-hidden" aria-live="polite">
+          {selectionAnnouncement}
+        </span>
       </div>
       {reportStale && (
         <p className="stale-note">
@@ -697,9 +804,7 @@ export function Inspector({
                       <span>Co-twin</span>
                       <span className="partner-chip">
                         {linkedTwin.label}
-                        <span className="partner-sex">
-                          {linkedTwin.twin_zygosity === 'MZ' ? 'MZ' : 'DZ'}
-                        </span>
+                        <span className="partner-sex">{effectiveTwinZygosity}</span>
                         <button
                           type="button"
                           className="partner-remove"
@@ -717,7 +822,7 @@ export function Inspector({
                     <label className="field">
                       <span>Co-twin</span>
                       <select
-                        value={twinChoice}
+                        value={chosenTwin?.id ?? ''}
                         onChange={(event) => {
                           setTwinChoice(event.target.value);
                           setTwinError('');
@@ -741,7 +846,7 @@ export function Inspector({
                     A twin must be a sibling: someone with the same recorded parents.
                   </p>
                 )}
-                {!selected.twin_id && twinChoice && (
+                {!selected.twin_id && chosenTwin && (
                   <div className="link-row">
                     <button type="button" className="small-button" onClick={linkTwin}>
                       Link twin
@@ -817,7 +922,7 @@ export function Inspector({
                 )}
                 <div className="link-row">
                   <select
-                    value={partnerChoice}
+                    value={chosenPartner?.id ?? ''}
                     onChange={(event) => setPartnerChoice(event.target.value)}
                     aria-label="Choose an existing person to link as a partner"
                   >
@@ -828,12 +933,12 @@ export function Inspector({
                       </option>
                     ))}
                   </select>
-                  {partnerChoice ? (
+                  {chosenPartner ? (
                     <button
                       type="button"
                       className="small-button"
                       onClick={() => {
-                        onLinkPartner(selected.id, partnerChoice);
+                        onLinkPartner(selected.id, chosenPartner.id);
                         setPartnerChoice('');
                       }}
                     >
@@ -870,17 +975,14 @@ export function Inspector({
             </div>
             <details
               className="remove-details"
-              open={confirmRemove === selected.id}
+              open={removeOpen}
               onToggle={(event) => {
-                // The summary is always visible, so a click on it toggles the
-                // DOM natively against the React-driven `open` prop. Sync the
-                // state so the disclosure does not stay mounted shut (or
-                // open) until the next render happens to reconcile it.
-                // Focus is already on the summary for this path, so no
-                // explicit refocus is needed — only the state sync.
-                if (!event.currentTarget.open && confirmRemove === selected.id) {
-                  setConfirmRemove(null);
-                }
+                // The summary toggles the DOM natively against the
+                // React-driven `open` prop, so mirror it here: otherwise the
+                // state and the DOM disagree and a remount reopens the
+                // confirmation with focus on Cancel.
+                setRemoveOpen(event.currentTarget.open);
+                if (!event.currentTarget.open) setConfirmRemove(null);
               }}
             >
                 <summary className="remove-summary" ref={removeSummaryRef}>Remove person</summary>
@@ -899,6 +1001,7 @@ export function Inspector({
                     className="danger-button"
                     onClick={() => {
                       setConfirmRemove(null);
+                      setRemoveOpen(false);
                       onDelete(selected.id);
                     }}
                   >
@@ -1091,13 +1194,15 @@ export function Inspector({
           <p className="mode-explanation">
             {hasEvidence && modeReport
               ? modeReport.explanation
-              : hasRecordedPhenotype
+              : hasRecordedPhenotype || hasMarkerEvidence
                 ? 'Add at least two people to screen this model. A single person carries no inheritance evidence to weigh.'
                 : 'No phenotype recorded yet. Set anyone to affected or unaffected to screen the six models.'}
           </p>
           {allSixFit && (
             <p className="footnote">
-              All six models fit: no affected phenotype yet separates them.
+              {hasMarkerEvidence
+                ? 'All six models fit: the recorded phenotypes and markers do not separate them.'
+                : 'All six models fit: no affected phenotype yet separates them.'}
             </p>
           )}
           {selected && (
@@ -1179,7 +1284,7 @@ export function Inspector({
                       type="button"
                       key={id}
                       className="conflict-chip"
-                      onClick={() => selectFromRail(id)}
+                      onClick={() => selectFromDetail(id)}
                     >
                       {person?.label ?? id}
                     </button>
@@ -1228,7 +1333,7 @@ export function Inspector({
                     <button
                       type="button"
                       className="advisor-person"
-                      onClick={() => selectFromRail(entry.id)}
+                      onClick={() => selectFromDetail(entry.id)}
                     >
                       {entry.label}
                     </button>
@@ -1335,7 +1440,12 @@ export function Inspector({
                 </select>
               )}
               {selectedPartners.length <= 1 && (
-                <span className="panel-note">with {partners.get(couple.partnerId)}</span>
+                <span className="panel-note">
+                  with{' '}
+                  {partners.get(couple.partnerId) ??
+                    byId.get(couple.partnerId)?.label ??
+                    couple.partnerId}
+                </span>
               )}
             </div>
             <table className="risk-table">
@@ -1558,7 +1668,7 @@ export function Inspector({
           label="De novo mutation"
           value={config.de_novo_rate}
           min={0}
-          max={5}
+          max={100}
           step={0.05}
           onChange={(de_novo_rate) => onConfigChange({ de_novo_rate })}
           hint="Per-transmission chance the child gains a new disease allele."
@@ -1567,7 +1677,7 @@ export function Inspector({
           label="Phenocopy"
           value={config.phenocopy_rate}
           min={0}
-          max={10}
+          max={100}
           step={0.1}
           onChange={(phenocopy_rate) => onConfigChange({ phenocopy_rate })}
           hint="Chance an unaffected genotype still shows the phenotype."
@@ -1576,7 +1686,7 @@ export function Inspector({
           label="Founder allele frequency q"
           value={config.allele_freq_q}
           min={0}
-          max={10}
+          max={100}
           step={0.1}
           onChange={(allele_freq_q) => onConfigChange({ allele_freq_q })}
           hint="Population frequency of the disease allele in founders."
@@ -1591,7 +1701,9 @@ export function Inspector({
               checked={config.founder_inbreeding !== null}
               onChange={(event) =>
                 onConfigChange({
-                  founder_inbreeding: event.target.checked ? 0.0625 : null,
+                  founder_inbreeding: event.target.checked
+                    ? lastFounderInbreeding.current
+                    : null,
                 })
               }
             />
@@ -1604,15 +1716,15 @@ export function Inspector({
               min={0}
               max={1}
               step={0.01}
-              value={config.founder_inbreeding ?? 0.0625}
+              value={founderDraft ?? config.founder_inbreeding ?? lastFounderInbreeding.current}
               disabled={config.founder_inbreeding === null}
-              onChange={(event) => {
-                const next = Number(event.target.value);
-                onConfigChange({
-                  founder_inbreeding: Number.isFinite(next)
-                    ? Math.min(1, Math.max(0, next))
-                    : 0,
-                });
+              onChange={(event) => setFounderDraft(event.target.value)}
+              onBlur={commitFounderInbreeding}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitFounderInbreeding();
+                }
               }}
             />
           </label>

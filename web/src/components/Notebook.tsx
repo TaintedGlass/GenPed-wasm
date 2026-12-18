@@ -82,6 +82,13 @@ export function Notebook({
   /** The chart the editor's content was loaded from. */
   const loadedChart = useRef<string | null>(null);
   /**
+   * The last html this editor itself wrote to the chart, tied to the editor
+   * node that wrote it. A prop equal to it is the echo of our own commit, not
+   * an external change: mirroring or cancelling on it would drop a keystroke
+   * typed before the passive effect ran.
+   */
+  const written = useRef<{ html: string; editor: HTMLDivElement } | null>(null);
+  /**
    * The newest note prop of this render.
    *
    * A debounced commit was typed against the note as it was; if an undo or
@@ -109,11 +116,20 @@ export function Notebook({
   useEffect(() => {
     const editor = editorRef.current;
     if (!open || !editor) return;
-    if (loadedChart.current !== null && loadedChart.current !== chartId) {
+    const switched = loadedChart.current !== null && loadedChart.current !== chartId;
+    if (switched) {
       // Another chart is taking over the editor: the pending draft belongs to
       // the chart it was typed into, so commit it there before switching.
       commits.flush();
-    } else {
+      // What was written belongs to the chart just left: the mirror below
+      // loads the new chart's note, which is not our own write.
+      written.current = null;
+    }
+    // The echo of this editor's own commit is not an external change. A
+    // keystroke typed before this effect runs leaves a pending draft, and the
+    // committed html must not cancel it and overwrite the typed text.
+    const own = written.current?.editor === editor ? written.current.html : null;
+    if (!switched && html !== own) {
       // The note on screen is being replaced from outside: a debounced commit
       // still holding the old text must not write it back over the change.
       commits.cancel();
@@ -122,7 +138,7 @@ export function Notebook({
     // The browser's serialisation of what we wrote is not byte-identical to
     // the sanitiser's (attribute quoting, `<br>`), and rewriting innerHTML for
     // that would move the caret to the start after every commit.
-    if (!sameNoteHtml(editor.innerHTML, safe)) editor.innerHTML = safe;
+    if (html !== own && !sameNoteHtml(editor.innerHTML, safe)) editor.innerHTML = safe;
     loadedChart.current = chartId;
     editor.focus();
   }, [open, html, chartId, commits]);
@@ -191,7 +207,11 @@ export function Notebook({
     if (!decision.commit) return;
     // A blur with no edits is not a change: committing it would push an
     // identical snapshot and make the first Undo appear to do nothing.
-    if (next !== baseHtml) write(next);
+    if (next !== baseHtml) {
+      write(next);
+      const editor = editorRef.current;
+      written.current = editor ? { html: next, editor } : null;
+    }
   };
 
   /** Commit the editor's current content at once (blur, close, toolbar). */

@@ -191,14 +191,58 @@ export async function exportPng(svg: SVGSVGElement, name = 'genped-pedigree'): P
 }
 
 /**
+ * Why these people cannot form a readable pedigree, or null.
+ *
+ * The JSON importer refuses each of these, and the exporter must not write a
+ * file the importer would refuse: a stored chart can carry a dangling parent
+ * id (`normalizePersons` keeps any string), a self-parent, two same-sex
+ * parents or a parent cycle. One check for both directions keeps what is
+ * written and what is read back agreeing on what a valid pedigree is.
+ */
+function structureProblem(persons: Person[]): string | null {
+  const byId = new Map(persons.map((person) => [person.id, person]));
+  for (const person of persons) {
+    for (const parentId of [person.mother_id, person.father_id]) {
+      if (parentId && !byId.has(parentId)) {
+        return `"${person.label}" references missing parent "${parentId}".`;
+      }
+    }
+    if (person.mother_id === person.id || person.father_id === person.id) {
+      return `"${person.label}" cannot be their own parent.`;
+    }
+    if (person.mother_id && person.mother_id === person.father_id) {
+      return `"${person.label}" lists the same person as both parents.`;
+    }
+  }
+
+  // Two men, or two women, cannot reproduce, so a child cannot have two
+  // parents of the same sex.
+  for (const person of persons) {
+    if (!person.mother_id || !person.father_id) continue;
+    const mother = byId.get(person.mother_id);
+    const father = byId.get(person.father_id);
+    if (!mother || !father) continue;
+    if (!canBePartners(mother.sex, father.sex)) {
+      return `"${person.label}" has two ${mother.sex === 'Male' ? 'male' : 'female'} parents (${mother.label} and ${father.label}), which cannot reproduce.`;
+    }
+  }
+
+  // The same cycle refusal the PED import applies, through the one shared
+  // check in relationships.ts, before a cycle can reach layout or the solver.
+  return parentCycleProblem(persons);
+}
+
+/**
  * Why this chart cannot be written as a PED table, or a file the app could
- * read back. One message per offending person id.
+ * read back. One message per offending person id, plus one for broken parent
+ * links.
  *
  * The PED writer and the JSON writer both serve the app's own importers, and
- * both importers refuse a `|`, whitespace or a bare `0` in an id. A stored
- * chart can still contain such ids (it was written by an older build before
- * the import refused them), so export must refuse rather than write a file
- * that reimports as a different pedigree.
+ * both importers refuse a `|`, whitespace or a bare `0` in an id, a dangling
+ * or impossible parent link, and a parent cycle. A stored chart can still
+ * contain them (it was written by an older build before the import refused
+ * them), so export must refuse rather than write a file that reimports as an
+ * error or as a different pedigree.
  */
 export function pedigreeExportBlockers(persons: Person[]): string[] {
   // The importers refuse a file with no people, so exporting one would write a
@@ -206,12 +250,19 @@ export function pedigreeExportBlockers(persons: Person[]): string[] {
   if (persons.length === 0) {
     return ['This chart has no people, so there is no pedigree to export.'];
   }
-  return persons.flatMap((person) => {
+  const blockers = persons.flatMap((person) => {
     const problem = personIdProblem(person.id);
     return problem
       ? [`Person id “${person.id}” ${problem}; a pedigree file holding it could not be imported again.`]
       : [];
   });
+  const structure = structureProblem(persons);
+  if (structure) {
+    blockers.push(
+      `This chart cannot be imported again: ${structure} Fix the parent links before exporting.`,
+    );
+  }
+  return blockers;
 }
 
 /**
@@ -536,43 +587,18 @@ export function parsePedigreeFile(text: string): PedigreeFile {
     };
   });
   const byId = new Map(persons.map((p) => [p.id, p]));
-  for (const person of persons) {
-    for (const parentId of [person.mother_id, person.father_id]) {
-      if (parentId && !seen.has(parentId)) {
-        throw new Error(`"${person.label}" references missing parent "${parentId}".`);
-      }
-    }
-    if (person.mother_id === person.id || person.father_id === person.id) {
-      throw new Error(`"${person.label}" cannot be their own parent.`);
-    }
-    if (person.mother_id && person.mother_id === person.father_id) {
-      throw new Error(`"${person.label}" lists the same person as both parents.`);
-    }
-  }
+  const structure = structureProblem(persons);
+  if (structure) throw new Error(structure);
 
-  // Two men, or two women, cannot reproduce, so a child cannot have two
-  // parents of the same sex.
-  for (const person of persons) {
-    if (!person.mother_id || !person.father_id) continue;
-    const mother = byId.get(person.mother_id);
-    const father = byId.get(person.father_id);
-    if (!mother || !father) continue;
-    if (!canBePartners(mother.sex, father.sex)) {
-      throw new Error(
-        `"${person.label}" has two ${mother.sex === 'Male' ? 'male' : 'female'} parents (${mother.label} and ${father.label}), which cannot reproduce.`,
-      );
-    }
-  }
-
-  // The same cycle refusal the PED import applies, through the one shared
-  // check in relationships.ts, before a cycle can reach layout or the solver.
-  const cycle = parentCycleProblem(persons);
-  if (cycle) throw new Error(cycle);
-
-  // Absent is an old file; anything present must be an array. A string such as
-  // "a|b" used to read as no couples at all, while a malformed element inside
-  // an array was refused: the two spellings of the same mistake disagreed.
-  if (candidate.couples !== undefined && !Array.isArray(candidate.couples)) {
+  // Absent or null is "no couples" (the schema allows null); anything else
+  // present must be an array. A string such as "a|b" used to read as no
+  // couples at all, while a malformed element inside an array was refused:
+  // the two spellings of the same mistake disagreed.
+  if (
+    candidate.couples !== undefined &&
+    candidate.couples !== null &&
+    !Array.isArray(candidate.couples)
+  ) {
     throw new Error('The "couples" field must be an array of partner pairs.');
   }
   const rawCouples = candidate.couples ?? [];
@@ -623,6 +649,16 @@ export function parsePedigreeFile(text: string): PedigreeFile {
   }
 
   const config = candidate.config;
+  // Absent or null keeps the defaults an old file was written against; a
+  // present config must be an object. A string or array used to read as all
+  // defaults, so a typo'd file imported as a different pedigree silently.
+  if (
+    config !== undefined &&
+    config !== null &&
+    (typeof config !== 'object' || Array.isArray(config))
+  ) {
+    throw new Error('The "config" field must be an object of solver settings.');
+  }
   const founderInbreeding = config?.founder_inbreeding;
   return {
     schema_version: 1,

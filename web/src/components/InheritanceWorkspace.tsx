@@ -181,10 +181,14 @@ export function InheritanceWorkspace({
    *
    * Coverage, not id equality: a marker inside a merged haplotype group is
    * already evidence, and offering to "declare" it again would replace that
-   * group. The page-marker list reads it the same way.
+   * group. The group's own key matches directly, so "Inspect" on a merged
+   * declaration opens the group block instead of a marker that does not exist.
+   * The page-marker list reads coverage the same way.
    */
   const declaredEntry = openMarker
-    ? evidence.find((entry) => declarationCovers(entry, openMarker)) ?? null
+    ? evidence.find(
+        (entry) => entry.markerId === openMarker || declarationCovers(entry, openMarker),
+      ) ?? null
     : null;
   const declaredHere = declaredEntry !== null;
   const declaredTable = declaredEntry ? dosage.get(declaredEntry.markerId) ?? null : null;
@@ -827,11 +831,19 @@ export function InheritanceWorkspace({
               adding a second kind of evidence. A shared genotype still does not prove an
               inheritance path, pathogenicity or a diagnosis.
             </p>
-            <p className="gx-muted gx-small">
-              {distribution.length > 0
-                ? `Observed: ${distribution.map((slice) => `${slice.label} ×${slice.count}`).join(' · ')}.`
-                : 'No called genotype for this marker.'}
-            </p>
+            {markerRead.error ? (
+              <p className="gx-error" role="alert">
+                The calls for this marker could not be read: {markerRead.error}
+              </p>
+            ) : (
+              <p className="gx-muted gx-small">
+                {markerRead.loading
+                  ? 'Reading the calls for this marker…'
+                  : distribution.length > 0
+                    ? `Observed: ${distribution.map((slice) => `${slice.label} ×${slice.count}`).join(' · ')}.`
+                    : 'No called genotype for this marker.'}
+              </p>
+            )}
           <ul className="gx-marker-people">
             {markerRead.rows.map((row) => (
               <li key={row.call.individualId}>

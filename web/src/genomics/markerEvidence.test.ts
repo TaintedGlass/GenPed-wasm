@@ -78,6 +78,13 @@ describe('allelesOf: the form the store actually keeps', () => {
     expect(allelesOf('AT/AT')).toEqual(['AT', 'AT']);
   });
 
+  it('splits a compact symbolic call when the marker alleles say so', () => {
+    // REF `*` / ALT `A` is stored as `*A`, the same compact form as `AG`.
+    expect(allelesOf('*A', '*', 'A')).toEqual(['*', 'A']);
+    // Without the marker, `*A` is indistinguishable from one indel allele.
+    expect(allelesOf('*A')).toEqual(['*A']);
+  });
+
   it('refuses a genotype with three alleles', () => {
     expect(allelesOf('A/G/T')).toBeNull();
   });
@@ -100,6 +107,19 @@ describe('observeDosages: the genotype form the importer writes', () => {
     expect(table.observed_dosages).toEqual({ p1: 0, p2: 1, p3: 2 });
     expect(table.warnings).toEqual([]);
     expect(table.unusable).toBe(0);
+  });
+});
+
+describe('observeDosages: symbolic alleles', () => {
+  it('counts a symbolic REF/ALT call stored compactly', () => {
+    const symbolic: Marker = { ...MARKER, ref: '*', alt: 'A' };
+    const table = observeDosages([{ ...call('p1', '*A'), marker: symbolic }], symbolic, {
+      markerId: 'rs334',
+      diseaseAllele: 'ALT',
+      errorRate: 0,
+    });
+    expect(table.observed_dosages).toEqual({ p1: 1 });
+    expect(table.warnings).toEqual([]);
   });
 });
 

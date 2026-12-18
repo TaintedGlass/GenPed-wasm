@@ -10,11 +10,17 @@ import {
   MAX_EXACT_ASSIGNMENTS,
   mzTwinSexConflict,
   mzTwinSexConflictHint,
+  twinLinks,
 } from './genetics';
 import { partnerIds } from './relationships';
 import { peel, type PeelModel } from './peeling';
 import { PRESETS } from './presets';
-import { DEFAULT_CONFIG, type Person, type SolverConfig } from '../types/genetics';
+import {
+  DEFAULT_CONFIG,
+  type PedigreeInput,
+  type Person,
+  type SolverConfig,
+} from '../types/genetics';
 
 function p(
   id: string,
@@ -1181,5 +1187,41 @@ describe('refusedSelection', () => {
     // Nothing else about the chart's answer moved.
     expect(refused.logLikelihood).toBe(base.logLikelihood);
     expect(refused.individuals).toEqual(base.individuals);
+  });
+});
+
+describe('twin links', () => {
+  it('reads an empty parent id as no parent when comparing twin parentage', () => {
+    // A stale store can write "" where another record has null: both mean
+    // "no parent", so an MZ pair must not be refused over the difference.
+    const persons: Person[] = [
+      { ...p('T1', 'Female', null), twin_id: 'T2', twin_zygosity: 'MZ', mother_id: '' },
+      { ...p('T2', 'Female', null), twin_id: 'T1', twin_zygosity: 'MZ', mother_id: null },
+    ];
+    const links = twinLinks(persons);
+    expect(links.warnings).toEqual([]);
+    expect(links.pairs).toEqual([{ a: 'T1', b: 'T2', zygosity: 'MZ' }]);
+  });
+});
+
+describe('target modes from the payload', () => {
+  it('drops unknown mode members like the Wasm boundary', () => {
+    const report = analyzePedigree({
+      schema_version: 1,
+      persons: [p('A', 'Female', false)],
+      config: { ...DEFAULT_CONFIG },
+      target_modes: ['AutosomalDominant', 'Bogus'] as unknown as PedigreeInput['target_modes'],
+    });
+    expect(report.modes.map((m) => m.mode)).toEqual(['AutosomalDominant']);
+  });
+
+  it('reads a non-array target_modes as no restriction', () => {
+    const report = analyzePedigree({
+      schema_version: 1,
+      persons: [p('A', 'Female', false)],
+      config: { ...DEFAULT_CONFIG },
+      target_modes: 'AutosomalDominant' as unknown as PedigreeInput['target_modes'],
+    });
+    expect(report.modes).toHaveLength(6);
   });
 });

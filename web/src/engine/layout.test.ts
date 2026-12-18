@@ -189,6 +189,40 @@ describe('couples and layout', () => {
     expect(positions.b.y).toBe(positions.a.y);
   });
 
+  it('does not let an extra link claim a partner who is already paired', () => {
+    const family = [
+      p('other', 'Female'),
+      p('dad', 'Male'),
+      p('mom', 'Female'),
+      p('kid', 'Unknown', { mother_id: 'mom', father_id: 'dad' }),
+    ];
+    const partners = findPartners(family, [['other', 'dad']]);
+    expect(partners.get('dad')).toBe('mom');
+    expect(partners.get('mom')).toBe('dad');
+    expect(partners.has('other')).toBe(false);
+    // The real couple still draws side by side even though `other` comes first.
+    const { positions } = layoutPedigree(family, [['other', 'dad']]);
+    expect(Math.abs(positions.dad.x - positions.mom.x)).toBe(92);
+  });
+
+  it('keeps shared-child partners symmetric when a parent has children with two partners', () => {
+    const family = [
+      p('f2', 'Male'),
+      p('m', 'Female'),
+      p('f1', 'Male'),
+      p('kid1', 'Unknown', { mother_id: 'm', father_id: 'f1' }),
+      p('kid2', 'Unknown', { mother_id: 'm', father_id: 'f2' }),
+    ];
+    const partners = findPartners(family);
+    // An involution: nobody claims a parent who is paired with someone else.
+    for (const [id, partnerId] of partners) expect(partners.get(partnerId)).toBe(id);
+    expect(partners.get('m')).toBe('f1');
+    expect(partners.has('f2')).toBe(false);
+    // Whichever order persons arrive in, m is drawn beside its first partner.
+    const { positions } = layoutPedigree(family);
+    expect(Math.abs(positions.m.x - positions.f1.x)).toBe(92);
+  });
+
   it('spreads siblings evenly, in order and at least one node gap apart', () => {
     const family = [
       p('dad', 'Male'),

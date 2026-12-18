@@ -398,6 +398,48 @@ describe('the Wasm boundary', () => {
     expect(updates).toHaveLength(1);
   });
 
+  it('drops a lean reply with an unknown mode, status or non-finite number', async () => {
+    const engine = await freshEngine();
+    const updates: unknown[] = [];
+    engine.evaluatePedigreeLean(largeInput(), (update) => updates.push(update));
+    const worker = FakeWorker.instances[0];
+    const request = worker.posted[0] as { id: number };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const valid = {
+      mode: 'AutosomalDominant',
+      status: 'Compatible',
+      logLikelihood: -1,
+      carrierRisk: 0,
+    };
+    worker.reply({
+      id: request.id,
+      engine: 'wasm',
+      lean: {
+        targetId: null,
+        modes: [
+          { ...valid, mode: 'NotAMode' },
+          { ...valid, status: 'NotAStatus' },
+          { ...valid, logLikelihood: Number.NaN },
+          { ...valid, logLikelihood: Number.POSITIVE_INFINITY },
+          { ...valid, carrierRisk: Number.NaN },
+          { ...valid, carrierRisk: Number.POSITIVE_INFINITY },
+        ],
+      },
+    });
+    expect(updates).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    // A usable reply still paints, including a legitimately infinite likelihood.
+    worker.reply({
+      id: request.id,
+      engine: 'wasm',
+      lean: {
+        targetId: null,
+        modes: [{ ...valid, status: 'RuledOut', logLikelihood: Number.NEGATIVE_INFINITY }],
+      },
+    });
+    expect(updates).toHaveLength(1);
+  });
+
   it('reports a lean error instead of dropping it silently', async () => {
     const engine = await freshEngine();
     const updates: unknown[] = [];
@@ -566,6 +608,16 @@ describe('the Wasm boundary', () => {
     const error = await solving;
     expect(error).toBeInstanceOf(engine.SolverDeadlineError);
     expect(worker.terminated).toBe(true);
+  });
+
+  it('reports the current backend when loaded again after the module is retired', async () => {
+    const engine = await freshEngine();
+    expect(await engine.loadSolver()).toBe('wasm');
+    evaluate.mockReturnValue(JSON.stringify({ nonsense: true }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    engine.evaluatePedigree(input());
+    expect(engine.solverBackend()).toBe('typescript');
+    expect(await engine.loadSolver()).toBe('typescript');
   });
 
   it('retires the module after one bad report, for the rest of the session', async () => {

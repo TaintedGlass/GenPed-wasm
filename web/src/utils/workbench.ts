@@ -582,11 +582,15 @@ export function createReleaseRetryQueue(
         handle: undefined as unknown,
         run,
       };
+      // Register before setting the timer: an injected timer may fire the
+      // callback synchronously, and a re-schedule made inside run() would
+      // otherwise be overwritten by this stale entry - pending() would list an
+      // id with no timer and later schedule() calls would no-op.
+      timersById.set(id, entry);
       entry.handle = timers.set(() => {
         timersById.delete(id);
         run(id);
       }, delay);
-      timersById.set(id, entry);
       return true;
     },
     cancel(id) {

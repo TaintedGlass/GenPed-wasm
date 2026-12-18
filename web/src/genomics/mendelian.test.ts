@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Person } from '../types/genetics';
-import type { CallRow } from '../types/genomics';
+import type { CallRow, Marker } from '../types/genomics';
 import { checkMendel } from './mendelian';
 
 function person(
@@ -24,10 +24,14 @@ function row(
   individualId: string,
   markerId: string,
   genotype: string | null,
-  extra: { chromosome?: string; status?: CallRow['call']['status'] } = {},
+  extra: {
+    chromosome?: string;
+    status?: CallRow['call']['status'];
+    marker?: Marker | null;
+  } = {},
 ): CallRow {
   return {
-    marker: null,
+    marker: extra.marker ?? null,
     call: {
       id: `${markerId}::${individualId}`,
       scope: '',
@@ -80,6 +84,40 @@ describe('checkMendel', () => {
     );
     expect(report.violations[0]?.reason).toBe('shares-no-allele');
     expect(report.violations[0]?.fatherId).toBeNull();
+  });
+
+  it('treats an unknown base as uninformative, not a violation', () => {
+    // N is "no base read", not an allele: a child AN against AA parents is
+    // not evidence that the parent link is wrong.
+    const report = checkMendel(
+      [row('M', 'rs1', 'AA'), row('F', 'rs1', 'AA'), row('C', 'rs1', 'AN')],
+      trio,
+    );
+    expect(report.violations).toEqual([]);
+  });
+
+  it('splits a compact symbolic call with the marker alleles', () => {
+    // REF `*` / ALT `A` is stored as `*A`; without the marker it reads as one
+    // allele and a valid het child looks like a homozygote no parent can make.
+    const symbolic: Marker = {
+      id: 'rs1',
+      rsid: 'rs1',
+      chromosome: '1',
+      position: 100,
+      ref: '*',
+      alt: 'A',
+      gene: null,
+      assembly: 'GRCh38',
+    };
+    const report = checkMendel(
+      [
+        row('M', 'rs1', '**', { marker: symbolic }),
+        row('F', 'rs1', 'AA', { marker: symbolic }),
+        row('C', 'rs1', '*A', { marker: symbolic }),
+      ],
+      trio,
+    );
+    expect(report.violations).toEqual([]);
   });
 
   it('skips sex chromosomes and non-called rows', () => {

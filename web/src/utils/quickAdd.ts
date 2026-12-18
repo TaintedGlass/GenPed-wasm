@@ -73,6 +73,22 @@ function nextId(taken: Set<string>): string {
   }
 }
 
+/**
+ * Split one entry into its person part and its parent part at the `:`.
+ *
+ * A label may itself contain a colon (`II:1`), and so may a parent name, so
+ * only a colon with whitespace on one side (or ending the line) separates:
+ * a label's colon is glued to the rest of the label. `II:1 F affected` is
+ * one person, `II:1 F affected : I:1` is a person and a parent.
+ */
+function splitParents(line: string): [head: string, parents: string] {
+  const after = line.search(/:(?=\s|$)/);
+  const before = line.search(/\s:/);
+  const at = after >= 0 ? after : before >= 0 ? before + 1 : -1;
+  if (at < 0) return [line, ''];
+  return [line.slice(0, at), line.slice(at + 1)];
+}
+
 export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult {
   const warnings: string[] = [];
   const persons: Person[] = [];
@@ -94,7 +110,7 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
 
   for (const { text: line, line: lineNumber } of lines) {
     const at = `Line ${lineNumber}`;
-    const [headPart, parentPart = ''] = line.split(':');
+    const [headPart, parentPart] = splitParents(line);
     const tokens = headPart.trim().split(/\s+/).filter(Boolean);
     const label = tokens[0];
     if (!label) {
@@ -105,7 +121,11 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
     const sex = parseSex(tokens[1]);
     if (!tokens[1]) warnings.push(`${at}: "${label}" has no sex; read as unknown.`);
     const affected = parsePhenotype(tokens[2]);
-    const carrier = parseCarrier(tokens[3]);
+    // The carrier flag may follow the phenotype (`I-2 F affected carrier`) or
+    // stand in its place (`I-2 F carrier`), so every token after the sex is
+    // checked: reading only the fourth token silently dropped the flag when
+    // the phenotype was omitted.
+    const carrier = tokens.slice(2).some((token) => parseCarrier(token));
 
     const parents: Person[] = [];
     for (const name of parentPart.split(/[,\s]+/).filter(Boolean)) {

@@ -21,16 +21,35 @@ import {
   splitRecords,
   unescapeFormulaGuard,
   type ImportLimits,
+  type ImportOptions,
   type ParseOutcome,
   type ParsedImport,
 } from './import';
 
 /** What a caller can tune when a mapping is applied. */
-interface MappingOptions {
+export interface MappingOptions {
   assembly?: string | null;
   qualityFloor?: number;
   /** Tighter import caps, forwarded to the parser and the projection. */
   limits?: Partial<ImportLimits>;
+  /**
+   * True when `mapping.samples` is the user's explicit choice, even when it is
+   * empty: an empty explicit map means every sample column was unchecked, not
+   * "no override".
+   */
+  samplesExplicit?: boolean;
+  /**
+   * The table shape the caller chose. When set, it wins over detection: a
+   * wide choice never reads a sample/genotype column as a long table, and a
+   * long choice requires both. Delimited tables only; VCF and PLINK keep
+   * their fixed shapes. Unset keeps the detected shape.
+   */
+  layout?: 'long' | 'wide';
+  /**
+   * The delimiter the user chose for a delimited table, overriding detection.
+   * Unset keeps detection. VCF and PLINK ignore it.
+   */
+  delimiter?: '\t' | ',';
 }
 
 export interface ColumnMapping {
@@ -142,7 +161,7 @@ interface TableText {
 }
 
 /** Header plus data rows of a delimited table, comments and blanks skipped. */
-function tableText(text: string): TableText | null {
+function tableText(text: string, delimiter?: '\t' | ','): TableText | null {
   const { lines, truncated: lineCap } = splitLines(text, MAX_IMPORT_ROWS + 2);
   if (lineCap) return { header: [], rows: [], truncated: true };
   // PLINK .raw is whitespace-separated, not comma- or tab-separated. Its header
@@ -159,8 +178,12 @@ function tableText(text: string): TableText | null {
     return { header, rows, truncated: false };
   }
 
-  const delimiter = detectDelimiter(text);
-  const { records, truncated } = splitRecords(text, delimiter, MAX_IMPORT_ROWS + 1);
+  // The user's explicit choice wins over detection when the caller knows it.
+  const { records, truncated } = splitRecords(
+    text,
+    delimiter ?? detectDelimiter(text),
+    MAX_IMPORT_ROWS + 1,
+  );
   // Comments are already dropped by `splitRecords`; a quoted `#` row is data.
   const headerIndex = records.findIndex((record) =>
     record.some((cell) => cell.trim() !== ''),
@@ -185,7 +208,11 @@ function resolveColumn(header: string[], name: string | null | undefined): numbe
   return loose === -1 ? null : loose;
 }
 
-function mergeMapping(detected: ColumnMapping, override: ColumnMapping): ColumnMapping {
+function mergeMapping(
+  detected: ColumnMapping,
+  override: ColumnMapping,
+  samplesExplicit = false,
+): ColumnMapping {
   // Object.assign onto a null-prototype seed, never a spread: `{ ...samples }`
   // copies an own "__proto__" safely but the copy is a plain object again, so
   // the next assignment into it would be lost (see sampleMap.ts).
@@ -198,8 +225,9 @@ function mergeMapping(detected: ColumnMapping, override: ColumnMapping): ColumnM
     if (typeof value === 'string' && value.trim() !== '') merged[field] = value;
   }
   // An explicit sample map replaces the proposal; merging would resurrect
-  // columns the user removed.
-  if (Object.keys(override.samples).length > 0) {
+  // columns the user removed. `samplesExplicit` marks an explicit map even
+  // when it is empty (every column unchecked), which {} alone cannot say.
+  if (samplesExplicit || Object.keys(override.samples).length > 0) {
     merged.samples = Object.assign(emptySampleMap(), override.samples);
   }
   return merged;
@@ -338,8 +366,9 @@ function applyVcfMapping(
   if (!outcome.ok) return outcome;
   // An explicit sample map replaces the proposal, exactly as it does for a
   // table: a sample the user unchecked is absent from the map, so it must not
-  // survive as an unmentioned column. An empty map means "keep every sample".
-  if (Object.keys(mapping.samples).length > 0) {
+  // survive as an unmentioned column. `samplesExplicit` marks an explicit map
+  // that is empty (every sample unchecked); an absent map keeps every sample.
+  if (options.samplesExplicit === true || Object.keys(mapping.samples).length > 0) {
     const selected = new Set(
       Object.entries(mapping.samples)
         .filter(([, label]) => label.trim() !== '')
@@ -382,7 +411,10 @@ function dosage(raw: string | undefined): number | null {
   const token = (raw ?? '').trim();
   if (!token || /^(na|nan|\.|-9|null|none)$/i.test(token)) return null;
   const value = Number(token);
-  return Number.isFinite(value) && value >= 0 && value <= 2 ? value : null;
+  // A dosage is a count of alleles: 0, 1 or 2. An imputed 0.5 or 1.5 is not a
+  // hard call, and rounding it into one would store a genotype the file never
+  // stated (0.5 once became a homozygous ALT).
+  return Number.isInteger(value) && value >= 0 && value <= 2 ? value : null;
 }
 
 function canonicalAlleles(alleles: string[]): string {
@@ -468,6 +500,18 @@ function decodeVariant(
     return { genotype: canonicalAlleles(alleles), partial: false, unreadable: false };
   }
   return { genotype: null, partial: false, unreadable: true };
+}
+
+/**
+ * Parser options for a generated projection.
+ *
+ * The projection is written comma-separated, so the source delimiter must not
+ * reach its parser. The row cap is the projection's own line count: the source
+ * rows were already checked and the calls are capped separately.
+ */
+function projectionOptions(options: MappingOptions, rows: number): ImportOptions {
+  const { delimiter: _sourceDelimiter, ...forwarded } = options;
+  return { ...forwarded, limits: { ...options.limits, rows } };
 }
 
 function applyPlinkMapping(
@@ -566,9 +610,16 @@ function applyPlinkMapping(
     }
   });
 
-  const outcome = parseGenomicFile(lines.join('\n'), options);
+  // The projection is the parsed table, not the source file: its header and
+  // projected lines must fit the row cap, which already bounded the source
+  // rows above. Passing the source cap again would refuse a projection that is
+  // exactly at the cap (or wider than it, one line per row × variant).
+  const outcome = parseGenomicFile(lines.join('\n'), projectionOptions(options, lines.length));
   if (!outcome.ok) return outcome;
-  outcome.result.columns = header;
+  // The PLINK reader consumed every source column: the metadata names the
+  // sample and the per-allele dosage columns are the variants. Keeping them on
+  // the result made validation report a clean import as unmapped.
+  outcome.result.columns = [];
   if (withoutCoordinates > 0) {
     outcome.result.warnings.push(
       `${withoutCoordinates} PLINK variant(s) carry no coordinates and were imported on chromosome 0 at position 0.`,
@@ -603,7 +654,7 @@ function applyTableMapping(
       error: `The file has more than ${rowCap.toLocaleString()} rows. Split it or import a smaller region.`,
     };
   }
-  const merged = mergeMapping(suggestTable(header).mapping, override);
+  const merged = mergeMapping(suggestTable(header).mapping, override, options.samplesExplicit === true);
   const warnings: string[] = [];
   const headerCounts = new Map<string, number>();
   for (const column of header) headerCounts.set(column, (headerCounts.get(column) ?? 0) + 1);
@@ -675,14 +726,32 @@ function applyTableMapping(
     };
   }
 
-  const longRequested = Boolean(merged.sample || merged.genotype);
-  if (longRequested && (!merged.sample || !merged.genotype)) {
+  // One rule here and in suggestTable: a table is long only when it has both
+  // a sample column and a genotype column. A lone field is ignored with a
+  // warning, not a hard error: a wide table with an `Individual` column must
+  // still import through the mapping detection proposed for it. An explicit
+  // choice from the caller wins over both: the toggle says what the file is,
+  // and the detected fields must not quietly turn a chosen wide table long.
+  const hasSample = Boolean(merged.sample);
+  const hasGenotype = Boolean(merged.genotype);
+  const layout: 'long' | 'wide' = options.layout ?? (hasSample && hasGenotype ? 'long' : 'wide');
+  if (layout === 'long' && (!hasSample || !hasGenotype)) {
     return {
       ok: false,
       error: 'A long table needs both a sample column and a genotype column. Map both, or map sample columns instead.',
     };
   }
-  const layout: 'long' | 'wide' = longRequested ? 'long' : 'wide';
+  if (options.layout === 'wide' && (hasSample || hasGenotype)) {
+    warnings.push(
+      'The table shape was set to wide, so the mapped sample and genotype column(s) were ignored: a wide table reads one column per person.',
+    );
+  } else if (options.layout === undefined && hasSample !== hasGenotype) {
+    warnings.push(
+      hasSample
+        ? `The sample column “${merged.sample}” was mapped without a genotype column and was ignored. Map a genotype column too, or map sample columns instead.`
+        : `The genotype column “${merged.genotype}” was mapped without a sample column and was ignored. Map a sample column too.`,
+    );
+  }
 
   const cell = (row: string[], column: number | null): string =>
     column === null ? '' : (row[column] ?? '').trim();
@@ -763,7 +832,10 @@ function applyTableMapping(
     }
   }
 
-  const outcome = parseGenomicFile(lines.join('\n'), options);
+  // Same as the PLINK projection: the parser sees the generated table, so the
+  // row cap is already satisfied by the source check above, and one line per
+  // row × sample can legitimately outnumber the source rows.
+  const outcome = parseGenomicFile(lines.join('\n'), projectionOptions(options, lines.length));
   if (!outcome.ok) return outcome;
   outcome.result.columns = header;
   for (const warning of warnings) outcome.result.warnings.push(warning);
@@ -784,7 +856,7 @@ export function applyMapping(
   const body = text.replace(/^\uFEFF/, '');
   if (!body.trim()) return { ok: false, error: 'The file is empty.' };
   if (looksLikeVcf(body)) return applyVcfMapping(body, mapping, options);
-  const table = tableText(body);
+  const table = tableText(body, options.delimiter);
   if (!table) return { ok: false, error: 'The file has no header row.' };
   if (table.truncated) {
     return {

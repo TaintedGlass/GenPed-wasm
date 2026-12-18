@@ -73,6 +73,19 @@ describe('matchesCall', () => {
     expect(matchesCall(call(), null, filter({ positionFrom: 43044200, positionTo: 43044300 }))).toBe(true);
   });
 
+  it('falls back to the marker chromosome when the call carries none', () => {
+    const bare = call({ chromosome: '' });
+    expect(matchesCall(bare, marker({ chromosome: '17' }), filter({ chromosome: '17' }))).toBe(true);
+    expect(matchesCall(bare, marker({ chromosome: '13' }), filter({ chromosome: '17' }))).toBe(false);
+    // Neither carries a chromosome: the row cannot be proven to match.
+    expect(matchesCall(bare, null, filter({ chromosome: '17' }))).toBe(false);
+  });
+
+  it('consults the marker gene when the call carries none', () => {
+    expect(matchesCall(call({ gene: null }), marker({ gene: 'BRCA1' }), filter({ gene: 'BRCA1' }))).toBe(true);
+    expect(matchesCall(call({ gene: null }), marker({ gene: 'BRCA2' }), filter({ gene: 'BRCA1' }))).toBe(false);
+  });
+
   it('never matches an unannotated marker to a named gene', () => {
     expect(matchesCall(call({ gene: null }), null, filter({ gene: 'BRCA1' }))).toBe(false);
     // An empty gene is not a filter at all, so everything passes.
@@ -110,6 +123,8 @@ describe('filter helpers', () => {
     expect(filterIsActive(filter({ search: '  ' }))).toBe(false);
     expect(filterIsActive(filter({ status: 'Any' }))).toBe(false);
     expect(filterIsActive(filter({ chromosome: 'X' }))).toBe(true);
+    // A person-scoped filter is a filter: the panel sets individualId on every open.
+    expect(filterIsActive(filter({ individualId: 'p1' }))).toBe(true);
   });
 
   it('builds the breadcrumb path', () => {

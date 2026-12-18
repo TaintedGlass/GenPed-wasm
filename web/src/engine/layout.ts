@@ -114,15 +114,22 @@ export function findPartners(
   for (const p of persons) {
     if (!p.mother_id || !p.father_id) continue;
     if (!byId.has(p.mother_id) || !byId.has(p.father_id)) continue;
-    if (!partners.has(p.mother_id)) partners.set(p.mother_id, p.father_id);
-    if (!partners.has(p.father_id)) partners.set(p.father_id, p.mother_id);
+    // A parent can have children with more than one partner. Pair only when
+    // both are free, and always both ways: a one-sided entry is not an
+    // involution, so layout could draw the already-paired parent with the
+    // newcomer and split the real couple, depending on persons order.
+    if (partners.has(p.mother_id) || partners.has(p.father_id)) continue;
+    partners.set(p.mother_id, p.father_id);
+    partners.set(p.father_id, p.mother_id);
   }
   if (extra) {
     for (const [a, b] of extra) {
-      if (a !== b && byId.has(a) && byId.has(b)) {
-        if (!partners.has(a)) partners.set(a, b);
-        if (!partners.has(b)) partners.set(b, a);
-      }
+      if (a === b || !byId.has(a) || !byId.has(b)) continue;
+      // An extra link must not claim an already-paired partner, or it would
+      // split a couple the shared-child pass formed.
+      if (partners.has(a) || partners.has(b)) continue;
+      partners.set(a, b);
+      partners.set(b, a);
     }
   }
   return partners;

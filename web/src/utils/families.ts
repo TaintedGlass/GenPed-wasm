@@ -359,25 +359,31 @@ export function normalizeDeclaredMarkers(raw: unknown): DeclaredMarker[] {
         : 0.001;
     // A merged haplotype group carries its members; dropping them on a
     // library save/load would silently turn one declaration into a bare marker.
-    const members = Array.isArray(item.haplotype?.members)
-      ? item.haplotype.members
-          .filter(
-            (member): member is HaplotypeMember =>
-              Boolean(member) &&
-              typeof member.markerId === 'string' &&
-              (member.diseaseAllele === 'REF' || member.diseaseAllele === 'ALT'),
-          )
-          .map((member) => ({
-            markerId: member.markerId,
-            diseaseAllele: member.diseaseAllele,
-            ...(typeof member.errorRate === 'number' && Number.isFinite(member.errorRate)
-              ? { errorRate: Math.min(0.5, Math.max(0, member.errorRate)) }
-              : {}),
-            ...(typeof member.minQuality === 'number' && member.minQuality > 0
-              ? { minQuality: member.minQuality }
-              : {}),
-          }))
-      : [];
+    // Members get the same trim, non-empty and duplicate check as the
+    // declaration itself: a member that names no marker would be queried as
+    // markerId '' and could make the whole group non-viable, so it would
+    // contribute no evidence at all - where a bare declaration is dropped.
+    const members: HaplotypeMember[] = [];
+    if (Array.isArray(item.haplotype?.members)) {
+      const memberIds = new Set<string>();
+      for (const member of item.haplotype.members) {
+        if (!member || typeof member !== 'object') continue;
+        const markerId = typeof member.markerId === 'string' ? member.markerId.trim() : '';
+        if (!markerId || memberIds.has(markerId)) continue;
+        if (member.diseaseAllele !== 'REF' && member.diseaseAllele !== 'ALT') continue;
+        memberIds.add(markerId);
+        members.push({
+          markerId,
+          diseaseAllele: member.diseaseAllele,
+          ...(typeof member.errorRate === 'number' && Number.isFinite(member.errorRate)
+            ? { errorRate: Math.min(0.5, Math.max(0, member.errorRate)) }
+            : {}),
+          ...(typeof member.minQuality === 'number' && member.minQuality > 0
+            ? { minQuality: member.minQuality }
+            : {}),
+        });
+      }
+    }
     seen.add(markerId);
     kept.push({
       markerId,
@@ -491,6 +497,7 @@ export function readFamilyStore(text: string | null): FamilyStoreRead {
     }
     const seen = new Set<string>();
     const families: SavedFamily[] = [];
+    const deleted = normalizeDeleted(raw.deleted);
     let tooMany = false;
     let dropped = false;
     for (const entry of raw.families) {
@@ -510,11 +517,16 @@ export function readFamilyStore(text: string | null): FamilyStoreRead {
         dropped = true;
         continue;
       }
+      // A tombstone at or after the family's last edit wins, as in the merge
+      // and the holder reader: a stale window can write a deleted family back
+      // next to its tombstone, and booting it would make it the active chart
+      // until the first write-effect merge dropped it. This is not `dropped`:
+      // the family is deliberately gone, not unreadable.
+      if (Object.hasOwn(deleted, family.id) && deleted[family.id] >= family.updatedAt) continue;
       if (seen.has(family.id)) continue;
       seen.add(family.id);
       families.push(family);
     }
-    const deleted = normalizeDeleted(raw.deleted);
     const activeId =
       typeof raw.activeId === 'string' && families.some((f) => f.id === raw.activeId)
         ? raw.activeId

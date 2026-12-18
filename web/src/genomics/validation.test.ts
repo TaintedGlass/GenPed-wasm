@@ -126,6 +126,28 @@ describe('validateParsed', () => {
     expect(report.warnings).toContain('The file does not state a reference assembly.');
   });
 
+  it('does not count a readable genotype under a non-observing status as valid', () => {
+    // The status says the cell was not observed; a genotype next to it is a
+    // contradiction, not a usable call.
+    const report = validateParsed(
+      parsedOf({ calls: [callOf({ status: 'NoCall' })] }),
+      mappingOf({}),
+    );
+    expect(report.valid).toBe(0);
+    expect(report.invalidGenotypes).toBe(1);
+  });
+
+  it('does not report PLINK metadata and dosage columns as unmapped', () => {
+    // The PLINK reader consumes FID/PAT/… and the per-allele dosage columns:
+    // reporting them as unmapped warns about a clean import.
+    const text = 'FID IID PAT MAT SEX PHENOTYPE rs1_A rs1_G\nF1 S1 0 0 1 -9 1 1\n';
+    const mapping = mappingOf({ sample: 'IID' });
+    const outcome = applyMapping(text, mapping);
+    if (!outcome.ok) throw new Error(outcome.error);
+    const report = validateParsed(outcome.result, mapping);
+    expect(report.unrecognisedColumns).toEqual([]);
+  });
+
   it('accepts indel genotypes with a separator and rejects junk', () => {
     const report = validateParsed(
       parsedOf({

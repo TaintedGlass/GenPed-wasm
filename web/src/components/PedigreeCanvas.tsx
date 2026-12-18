@@ -170,6 +170,7 @@ export function PedigreeCanvas({
   const COLORS = useThemeColors();
   const drag = useRef<{
     id: string;
+    pointerId: number;
     startX: number;
     startY: number;
     originX: number;
@@ -181,6 +182,7 @@ export function PedigreeCanvas({
   /** Set when a long-press gesture turned into a chart pan. */
   const panned = useRef(false);
   const pan = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     centerX: number;
@@ -223,6 +225,23 @@ export function PedigreeCanvas({
    */
   const [focusId, setFocusId] = useState<string | null>(null);
   const nodeRefs = useRef(new Map<string, SVGGElement>());
+  /**
+   * One stable ref callback per node. An inline arrow is a new function every
+   * render, so React detaches and reattaches every node ref on each render,
+   * including every pointermove of a pan or drag.
+   */
+  const nodeRefCallbacks = useRef(new Map<string, (element: SVGGElement | null) => void>());
+  const nodeRef = (id: string) => {
+    let callback = nodeRefCallbacks.current.get(id);
+    if (!callback) {
+      callback = (element) => {
+        if (element) nodeRefs.current.set(id, element);
+        else nodeRefs.current.delete(id);
+      };
+      nodeRefCallbacks.current.set(id, callback);
+    }
+    return callback;
+  };
   const rovingId =
     (focusId && persons.some((person) => person.id === focusId) ? focusId : null) ??
     (selectedId && persons.some((person) => person.id === selectedId) ? selectedId : null) ??
@@ -285,47 +304,6 @@ export function PedigreeCanvas({
   };
 
   const generations = useMemo(() => computeGenerations(persons), [persons]);
-
-  /**
-   * How many characters a node's label may keep.
-   *
-   * Sibling nodes sit as close as 92px apart, and a 24-character label is
-   * 279px wide: it used to run over both neighbours. The slot is the gap to
-   * the nearest node on the same row, at roughly 6.4px per character. The
-   * full text stays in the node's <title>.
-   */
-  const labelSlots = useMemo(() => {
-    const slots = new Map<string, number>();
-    const points = persons
-      .map((person) => ({ id: person.id, point: positions[person.id] }))
-      .filter((entry): entry is { id: string; point: Point } => Boolean(entry.point));
-    // Nodes on one row differ by a row height in y, so grouping by y turns the
-    // all-pairs gap search into one sort per row: the nearest neighbour on a
-    // sorted row is the adjacent entry. The 1px tolerance keeps a hand-dragged
-    // node on the row it visually shares.
-    const rows: { id: string; x: number }[][] = [];
-    let rowY = Number.NaN;
-    for (const entry of [...points].sort((a, b) => a.point.y - b.point.y)) {
-      const row = rows[rows.length - 1];
-      if (!row || Math.abs(entry.point.y - rowY) > 1) {
-        rows.push([]);
-        rowY = entry.point.y;
-      }
-      rows[rows.length - 1].push({ id: entry.id, x: entry.point.x });
-    }
-    for (const row of rows) {
-      row.sort((a, b) => a.x - b.x);
-      for (let index = 0; index < row.length; index += 1) {
-        const left = index > 0 ? Math.abs(row[index].x - row[index - 1].x) : Infinity;
-        const right =
-          index < row.length - 1 ? Math.abs(row[index + 1].x - row[index].x) : Infinity;
-        const gap = Math.min(left, right);
-        const width = Number.isFinite(gap) ? gap : 184;
-        slots.set(row[index].id, Math.max(6, Math.floor((width - 12) / 6.4)));
-      }
-    }
-    return slots;
-  }, [persons, positions]);
 
   const couples = useMemo(() => {
     const byId = new Map(persons.map((p) => [p.id, p]));
@@ -395,6 +373,17 @@ export function PedigreeCanvas({
     y: Math.min(Math.max(point.y, box.y + INSET_TOP), box.y + box.height - INSET_BOTTOM),
   });
 
+  /**
+   * Whether a centre is the default one. `null` means "the sheet centre", and
+   * a clamped pan at the zoom-out floor stores that same point explicitly:
+   * both are the default view and must compare equal, or the zoom pill reports
+   * a phantom deviation and a window resize stops refitting.
+   */
+  const atSheetCenter = (point: Point | null) =>
+    point === null ||
+    (Math.abs(point.x - (box.x + box.width / 2)) <= 0.5 &&
+      Math.abs(point.y - (box.y + box.height / 2)) <= 0.5);
+
   const conflictSet = new Set(showConflicts ? conflictIds : []);
   const personById = useMemo(() => new Map(persons.map((p) => [p.id, p])), [persons]);
   const maxGen = persons.length ? Math.max(...persons.map((p) => generations.get(p.id) ?? 0)) : 0;
@@ -452,7 +441,8 @@ export function PedigreeCanvas({
   const openingFactor = defaultFactorRef.current;
   const zoomed =
     openingFactor !== null &&
-    (Math.abs(zoom - openingFactor) > 0.001 * Math.max(1, openingFactor) || center !== null);
+    (Math.abs(zoom - openingFactor) > 0.001 * Math.max(1, openingFactor) ||
+      !atSheetCenter(center));
   const zoomPercent = Math.round((zoom / (openingFactor ?? 1)) * 100);
 
   /**
@@ -470,6 +460,53 @@ export function PedigreeCanvas({
   const labelFontScale = renderScale > 0 && renderScale < 1 ? Math.min(1 / renderScale, 2.2) : 1;
   const labelFontSize = 12.5 * labelFontScale;
   const labelOpacity = renderScale > 0 && 12.5 * renderScale * labelFontScale < 6 ? 0.45 : 1;
+
+  /**
+   * How many characters a node's label may keep.
+   *
+   * Sibling nodes sit as close as 92px apart, and a 24-character label is
+   * 279px wide: it used to run over both neighbours. The slot is the gap to
+   * the nearest node on the same row, at roughly 6.4px per character at the
+   * base font size. The label font is counter-scaled up to 2.2x on a wide or
+   * zoomed-out chart (above), so each character is up to 2.2x wider and the
+   * budget shrinks by the same factor. The full text stays in the node's
+   * <title>.
+   */
+  const labelSlots = useMemo(() => {
+    const slots = new Map<string, number>();
+    const points = persons
+      .map((person) => ({ id: person.id, point: positions[person.id] }))
+      .filter((entry): entry is { id: string; point: Point } => Boolean(entry.point));
+    // Nodes on one row differ by a row height in y, so grouping by y turns the
+    // all-pairs gap search into one sort per row: the nearest neighbour on a
+    // sorted row is the adjacent entry. The 1px tolerance keeps a hand-dragged
+    // node on the row it visually shares.
+    const rows: { id: string; x: number }[][] = [];
+    let rowY = Number.NaN;
+    for (const entry of [...points].sort((a, b) => a.point.y - b.point.y)) {
+      const row = rows[rows.length - 1];
+      if (!row || Math.abs(entry.point.y - rowY) > 1) {
+        rows.push([]);
+        rowY = entry.point.y;
+      }
+      rows[rows.length - 1].push({ id: entry.id, x: entry.point.x });
+    }
+    for (const row of rows) {
+      row.sort((a, b) => a.x - b.x);
+      for (let index = 0; index < row.length; index += 1) {
+        const left = index > 0 ? Math.abs(row[index].x - row[index - 1].x) : Infinity;
+        const right =
+          index < row.length - 1 ? Math.abs(row[index + 1].x - row[index].x) : Infinity;
+        const gap = Math.min(left, right);
+        const width = Number.isFinite(gap) ? gap : 184;
+        slots.set(
+          row[index].id,
+          Math.max(6, Math.floor((width - 12) / (6.4 * labelFontScale))),
+        );
+      }
+    }
+    return slots;
+  }, [labelFontScale, persons, positions]);
 
   /**
    * Capture the opening factor once per chart identity, from the *settled*
@@ -508,7 +545,7 @@ export function PedigreeCanvas({
     // factor was exactly 1.
     const previousDefault = defaultFactorRef.current;
     const wasAtDefault =
-      centerRef.current === null &&
+      atSheetCenter(centerRef.current) &&
       previousDefault !== null &&
       Math.abs(zoomRef.current - previousDefault) <= 0.001 * Math.max(1, previousDefault);
     // Cap the captured default at MAX_ZOOM: the rendered factor is clamped
@@ -534,6 +571,14 @@ export function PedigreeCanvas({
     if (defaultIdentityRef.current !== identity) {
       defaultIdentityRef.current = identity;
       applyDefault(openingFactorFor(frame));
+      // A view kept from the previous chart identity (a preset swap, an undo
+      // to a different cast) may be centred off the new sheet and would draw
+      // blank until Reset. Clamp the kept centre against the new box.
+      const kept = centerRef.current;
+      if (kept) {
+        const factor = clampZoom(zoomRef.current);
+        applyView(factor, clampCenter(kept, box.width / factor, box.height / factor));
+      }
       return;
     }
     // Same identity: only a genuine window resize refits, and only from the
@@ -546,7 +591,7 @@ export function PedigreeCanvas({
       const rect = svg.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const atDefault =
-        centerRef.current === null &&
+        atSheetCenter(centerRef.current) &&
         defaultFactorRef.current !== null &&
         Math.abs(zoomRef.current - defaultFactorRef.current) <=
           0.001 * Math.max(1, defaultFactorRef.current);
@@ -617,7 +662,11 @@ export function PedigreeCanvas({
     // preserveAspectRatio is `meet`, so the drawing scales uniformly by the
     // smaller ratio; one chart unit is the same number of pixels on both axes.
     const scale = Math.max(view.width / rect.width, view.height / rect.height);
+    // A leftover long-press from an earlier gesture must not fire into this
+    // one and mark it active after the fact.
+    if (pan.current?.timer) clearTimeout(pan.current.timer);
     pan.current = {
+      pointerId,
       startX: clientX,
       startY: clientY,
       centerX: view.x + view.width / 2,
@@ -691,6 +740,9 @@ export function PedigreeCanvas({
     if (!svg) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      // A zoom mid-gesture would move the viewBox under a drag or pan whose
+      // start coordinates are still in the old transform, snapping the node.
+      if (drag.current || pan.current) return;
       const factor = Math.exp(-event.deltaY * 0.0016);
       zoomAtClientFactor(event.clientX, event.clientY, factor);
     };
@@ -711,6 +763,10 @@ export function PedigreeCanvas({
 
   const changeZoom = (factor: number) => {
     const next = clampZoom(zoomRef.current * factor);
+    // Already at the zoom limit: writing a clamped centre anyway would make
+    // the view look non-default (phantom pill percentage, resize refit
+    // disabled) although nothing on screen changed.
+    if (next === zoomRef.current) return;
     applyView(
       next,
       centerRef.current
@@ -731,12 +787,23 @@ export function PedigreeCanvas({
     setZoomMode(false);
   };
 
+  /** Drops any in-flight press, drag or pan without selecting or moving anything. */
+  const endGesture = () => {
+    if (pan.current?.timer) clearTimeout(pan.current.timer);
+    pan.current = null;
+    drag.current = null;
+    paperPress.current = null;
+    setPanning(false);
+  };
+
   const handlePointerDown = (event: PointerEvent<SVGGElement>, id: string) => {
     event.stopPropagation();
     if (zoomMode) return;
     // A secondary button produces no click to clear these one-shot flags, so
     // it must not set them; a new press always starts a fresh gesture.
-    if (event.button !== 0) return;
+    // Only the primary pointer drives the gesture: a second finger must not
+    // replace the first one's drag or pan.
+    if (event.button !== 0 || !event.isPrimary) return;
     handledByPointer.current = false;
     panned.current = false;
     const position = positions[id];
@@ -744,6 +811,7 @@ export function PedigreeCanvas({
     const local = toSvgPoint(event.clientX, event.clientY);
     drag.current = {
       id,
+      pointerId: event.pointerId,
       startX: local.x,
       startY: local.y,
       originX: position.x,
@@ -757,25 +825,35 @@ export function PedigreeCanvas({
 
   /** Long-press anywhere on the chart: drag the whole viewport, like a file. */
   const handleCanvasPointerDown = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.button !== 0 || zoomMode) return;
+    if (event.button !== 0 || !event.isPrimary || zoomMode) return;
     panned.current = false;
     paperPress.current = { x: event.clientX, y: event.clientY };
     startPan(event.clientX, event.clientY, event.pointerId);
   };
 
   const handlePointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    // A move from a second finger must not steer the first finger's gesture.
+    const activePointer = pan.current?.pointerId ?? drag.current?.pointerId;
+    if (activePointer !== undefined && event.pointerId !== activePointer) return;
+    // A pointerup can be missed (release outside the window, lost capture,
+    // alt-tab); a move with no button held means the gesture is over, so the
+    // node must not keep following the cursor.
+    if (event.buttons === 0) {
+      endGesture();
+      return;
+    }
     if (pan.current) {
       const dx = event.clientX - pan.current.startX;
       const dy = event.clientY - pan.current.startY;
       if (!pan.current.active) {
         // A normal click or an early drag is not a pan. Drop the pending pan
-        // and let the movement below handle it, so dragging a node still works.
+        // once the movement is clearly a drag and let the movement below
+        // handle it; small moves fall through too, so a node drag tracks from
+        // its own 3px threshold instead of snapping after 8px.
         if (Math.hypot(dx, dy) > 8) {
           if (pan.current.timer) clearTimeout(pan.current.timer);
           pan.current = null;
           setPanning(false);
-        } else {
-          return;
         }
       } else {
         panned.current = true;
@@ -812,11 +890,13 @@ export function PedigreeCanvas({
   };
 
   const handlePointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    // A second finger lifting must not tear down the first finger's gesture.
+    const activePointer = pan.current?.pointerId ?? drag.current?.pointerId;
+    if (activePointer !== undefined && event.pointerId !== activePointer) return;
     // A press on the empty paper with no drag and no pan is a click on the
     // background. Pointer capture retargets the native click to the <svg>, so
     // the paper rect's own onClick never sees it; handle it here.
     const press = paperPress.current;
-    paperPress.current = null;
     const wasPan = Boolean(pan.current?.active);
     if (
       press &&
@@ -831,21 +911,17 @@ export function PedigreeCanvas({
     }
     // A click that never became a drag selects the node. Selecting on
     // pointer-down as well would fire the selection twice, which in *Link
-    // people* mode would reject the second click of every link.
-    if (drag.current && !drag.current.moved) {
+    // people* mode would reject the second click of every link. A long-press
+    // that activated a pan is not a click, the same as on the paper.
+    if (drag.current && !drag.current.moved && !wasPan) {
       handledByPointer.current = true;
       // Pointer select: hand the roving stop back to the selection below
       // rather than the node last reached by arrow keys (FIX-C 6).
       setFocusId(null);
       onSelect(drag.current.id);
     }
-    if (pan.current) {
-      if (pan.current.timer) clearTimeout(pan.current.timer);
-      if (pan.current.active) panned.current = true;
-      pan.current = null;
-      setPanning(false);
-    }
-    drag.current = null;
+    if (pan.current?.active) panned.current = true;
+    endGesture();
     if (event.pointerId !== undefined) {
       try {
         svgRef.current?.releasePointerCapture(event.pointerId);
@@ -853,6 +929,31 @@ export function PedigreeCanvas({
         // The capture may already be gone; nothing to release.
       }
     }
+  };
+
+  const handlePointerCancel = (event: PointerEvent<SVGSVGElement>) => {
+    // A second finger being cancelled must not tear down the first one's gesture.
+    const activePointer = pan.current?.pointerId ?? drag.current?.pointerId;
+    if (activePointer !== undefined && event.pointerId !== activePointer) return;
+    // The browser took the gesture (an OS gesture, scrolling, capture loss):
+    // nothing completed, so no selection and no pan outcome may be reported.
+    panned.current = false;
+    handledByPointer.current = false;
+    endGesture();
+    try {
+      svgRef.current?.releasePointerCapture(event.pointerId);
+    } catch {
+      // Cancel releases the capture implicitly; nothing to release.
+    }
+  };
+
+  const handleLostPointerCapture = (event: PointerEvent<SVGSVGElement>) => {
+    // Capture can end without a pointerup (the element hidden, the OS taking
+    // the pointer): the gesture is over either way, so drop it rather than
+    // leave a drag following the cursor with no button held.
+    const activePointer = pan.current?.pointerId ?? drag.current?.pointerId;
+    if (activePointer !== undefined && event.pointerId !== activePointer) return;
+    endGesture();
   };
 
   return (
@@ -868,7 +969,8 @@ export function PedigreeCanvas({
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handleLostPointerCapture}
       >
       <title>Pedigree chart</title>
       <desc>
@@ -1053,10 +1155,7 @@ export function PedigreeCanvas({
               data-evidence-role={evidenceRole}
               role="button"
               tabIndex={person.id === rovingId ? 0 : -1}
-              ref={(element) => {
-                if (element) nodeRefs.current.set(person.id, element);
-                else nodeRefs.current.delete(person.id);
-              }}
+              ref={nodeRef(person.id)}
               aria-label={`${person.label}, ${person.sex}, ${phenotypeLabel(person)}${
                 person.obligate_carrier ? ', known carrier' : ''
               }${person.deceased ? ', deceased' : ''}${twinText}${
@@ -1078,10 +1177,13 @@ export function PedigreeCanvas({
                   zoomAtClient(event.clientX, event.clientY);
                   return;
                 }
-                // A pointer gesture already selected the node.
+                // A pointer gesture already selected the node. Clicks with
+                // detail 0 come from assistive tech or scripts and have no
+                // pointer gesture behind them, so the flag must not swallow
+                // them.
                 if (handledByPointer.current) {
                   handledByPointer.current = false;
-                  return;
+                  if (event.detail > 0) return;
                 }
                 // Pointer select (FIX-C 6): the selection becomes the roving
                 // stop; a keyboard `focusId` from earlier is stale now.

@@ -84,8 +84,17 @@ export function normaliseMinQuality(minQuality: number | null | undefined): numb
  * rejected every real genotype, which is exactly what used to happen — every
  * call in every imported table came back as "does not match REF/ALT" the
  * moment it was declared as evidence.
+ *
+ * `ref`/`alt` are the marker's own alleles, when the caller has them. A
+ * symbolic allele is stored compactly the same way (`*A` for REF `*`, ALT
+ * `A`), and only the marker says that `*` is an allele rather than half of an
+ * indel token.
  */
-export function allelesOf(genotype: string): string[] | null {
+export function allelesOf(
+  genotype: string,
+  ref?: string | null,
+  alt?: string | null,
+): string[] | null {
   const trimmed = genotype.trim().toUpperCase();
   if (!trimmed) return null;
   const parts = trimmed
@@ -93,15 +102,21 @@ export function allelesOf(genotype: string): string[] | null {
     .map((part) => part.trim())
     .filter((part) => part !== '');
   if (parts.length === 0 || parts.length > 2) return null;
-  // One token of two single-base characters is a bare diploid call. A longer
+  // One token of two single characters is a bare diploid call. A longer
   // single token is an indel allele in full, which is what an export means by
   // it, and it stays whole.
   // ponytail: a homozygous indel written unseparated (ref 'AT', call 'ATAT')
   // therefore reads as one allele that matches nothing and the call is dropped,
   // never miscounted. Widen this if an indel table ever has to be read as
   // evidence: pair the token against ref and alt before splitting.
-  if (parts.length === 1 && parts[0].length === 2 && /^[ACGTN]{2}$/.test(parts[0])) {
-    return parts[0].split('');
+  if (parts.length === 1 && parts[0].length === 2) {
+    const reference = ref?.toUpperCase() ?? '';
+    const alternate = alt?.toUpperCase() ?? '';
+    const known = (allele: string) =>
+      /^[ACGTN]$/.test(allele) ||
+      (allele !== '' && (allele === reference || allele === alternate));
+    const [first, second] = parts[0];
+    if (known(first) && known(second)) return [first, second];
   }
   return parts;
 }
@@ -111,7 +126,7 @@ export function allelesOf(genotype: string): string[] | null {
  * allele the marker does not list (a different variant, or a misaligned build).
  */
 function copiesOf(genotype: string, allele: string, ref: string, alt: string): number | null {
-  const alleles = allelesOf(genotype);
+  const alleles = allelesOf(genotype, ref, alt);
   if (alleles === null) return null;
   let copies = 0;
   for (const base of alleles) {

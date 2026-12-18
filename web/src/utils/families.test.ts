@@ -340,6 +340,30 @@ describe('merging two windows’ libraries', () => {
     expect(deleteFamilyFromStore(back, 'f1', 200).deleted).toEqual({ f1: 200 });
   });
 
+  it('does not boot a family its tombstone still suppresses', () => {
+    const live = family('live', 200);
+    const dead = family('dead', 100);
+    const tied = family('tied', 300);
+    const r = readFamilyStore(
+      JSON.stringify({
+        version: 1,
+        families: [dead, live, tied],
+        // Equal timestamps: the tombstone wins, as in the merge.
+        deleted: { dead: 150, tied: 300 },
+        activeId: 'dead',
+      }),
+    );
+    const parsed = r.status === 'ok' ? r.store : emptyFamilyStore();
+    expect(parsed.families.map((entry) => entry.id)).toEqual(['live']);
+    // The dead active chart falls back instead of staying active.
+    expect(parsed.activeId).toBe('live');
+    // The tombstones stay in the store, so a stale window still cannot
+    // resurrect the families on merge.
+    expect(parsed.deleted).toEqual({ dead: 150, tied: 300 });
+    // A deleted chart is deliberate, not unreadable: no banner.
+    expect(r.status === 'ok' && r.dropped).toBe(false);
+  });
+
   it('ignores malformed tombstones, keeps a valid active id, and keeps __proto__', () => {
     // Built as JSON: an object literal with __proto__ sets the prototype
     // instead of creating a key, so the old test never reached the parser.
@@ -590,6 +614,30 @@ describe('person-count cap on stored charts (FIX-B 2)', () => {
 });
 
 describe('declared markers from storage (FIX-B 4 reader)', () => {
+  it('normalises haplotype members like a declaration: trimmed, non-empty, unique', () => {
+    const kept = normalizeDeclaredMarkers([
+      {
+        markerId: 'haplotype:rs1,rs2',
+        diseaseAllele: 'ALT',
+        haplotype: {
+          members: [
+            { markerId: ' rs1 ', diseaseAllele: 'ALT' },
+            // A duplicate after trimming keeps the first declaration.
+            { markerId: 'rs1', diseaseAllele: 'REF', errorRate: 0.2 },
+            // Naming no marker would be queried as '' and sink the group.
+            { markerId: '', diseaseAllele: 'ALT' },
+            { markerId: '   ', diseaseAllele: 'ALT' },
+            { markerId: 'rs2', diseaseAllele: 'REF' },
+          ],
+        },
+      },
+    ]);
+    expect(kept[0].haplotype?.members).toEqual([
+      { markerId: 'rs1', diseaseAllele: 'ALT' },
+      { markerId: 'rs2', diseaseAllele: 'REF' },
+    ]);
+  });
+
   it('keeps only well-formed declarations', () => {
     const kept = normalizeDeclaredMarkers([
       { markerId: 'rs1', diseaseAllele: 'ALT', errorRate: 0.01 },
@@ -634,11 +682,12 @@ describe('merge edge cases', () => {
         '{"id":"f2","name":"Neg","persons":[],"createdAt":-1,"updatedAt":-5}],"deleted":{"f1":2,"bad":1e999}}',
     );
     const parsed = r.status === 'ok' ? r.store : emptyFamilyStore();
-    expect(parsed.families[0].updatedAt).toBe(1);
-    expect(parsed.families[1].createdAt).toBeGreaterThan(0);
-    expect(parsed.families[1].updatedAt).toBe(parsed.families[1].createdAt);
+    // f1's 1e999 updatedAt normalised down to its createdAt (1), so the
+    // tombstone (2) suppresses it at read time instead of booting it.
+    expect(parsed.families.map((entry) => entry.id)).toEqual(['f2']);
+    expect(parsed.families[0].createdAt).toBeGreaterThan(0);
+    expect(parsed.families[0].updatedAt).toBe(parsed.families[0].createdAt);
     expect(parsed.deleted).toEqual({ f1: 2 });
-    // The normalised family no longer outranks the tombstone.
     expect(mergeFamilyStores(parsed, parsed).families.map((entry) => entry.id)).toEqual(['f2']);
   });
 

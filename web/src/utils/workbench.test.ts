@@ -630,4 +630,38 @@ describe('history trimming and renewal throttling', () => {
     expect(queue.pending()).toEqual([]);
     expect(timers[1].run).toBeNull();
   });
+
+  it('keeps a retry re-scheduled inside run() when the timer fires synchronously', () => {
+    const waiting: { run: (() => void) | null }[] = [];
+    let sync = true;
+    const queue = createReleaseRetryQueue(1000, {
+      set: (run) => {
+        if (sync) {
+          // An injected timer is allowed to fire before set returns.
+          run();
+          return -1;
+        }
+        waiting.push({ run });
+        return waiting.length - 1;
+      },
+      clear: (handle) => {
+        if (handle === -1) return;
+        waiting[handle as number].run = null;
+      },
+    });
+    const fired: string[] = [];
+    queue.schedule('wb-1', (id) => {
+      fired.push(id);
+      sync = false;
+      // The retry itself schedules the next attempt.
+      queue.schedule(id, (next) => fired.push(`again:${next}`));
+    });
+    expect(fired).toEqual(['wb-1']);
+    // The queue must hold the timer made inside run(), not the fired one.
+    expect(queue.pending()).toEqual(['wb-1']);
+    expect(queue.schedule('wb-1', () => fired.push('third'))).toBe(false);
+    queue.cancel('wb-1');
+    expect(waiting[0].run).toBeNull();
+    expect(queue.pending()).toEqual([]);
+  });
 });

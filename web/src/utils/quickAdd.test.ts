@@ -95,6 +95,29 @@ describe('parseQuickAdd', () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it('keeps a colon inside a label instead of treating it as the parent separator', () => {
+    // `II:1` is a label, not person `II` with `1` as a parent name: splitting at
+    // the first colon misread the line and produced bogus parent warnings.
+    const result = parseQuickAdd('I:1 M U\nI:2 F U\nII:1 F affected : I:1, I:2', []);
+    expect(result.warnings).toEqual([]);
+    expect(result.persons.map((p) => p.label)).toEqual(['I:1', 'I:2', 'II:1']);
+    expect(result.persons[2]).toMatchObject({
+      mother_id: result.persons[1].id,
+      father_id: result.persons[0].id,
+    });
+  });
+
+  it('reads a carrier flag with or without a phenotype', () => {
+    // `A F carrier` used to drop the flag silently: the carrier keyword was
+    // only read from the fourth token, the one after a phenotype.
+    const result = parseQuickAdd('A F carrier\nB M affected carrier\nC M U', []);
+    expect(result.persons.map((p) => [p.affected, p.obligate_carrier])).toEqual([
+      [null, true],
+      [true, true],
+      [false, false],
+    ]);
+  });
+
   it('warns when a new label repeats an existing one', () => {
     const result = parseQuickAdd('A M A', [person('p1', 'A', 'Female')]);
     expect(result.persons[0].label).toBe('A');

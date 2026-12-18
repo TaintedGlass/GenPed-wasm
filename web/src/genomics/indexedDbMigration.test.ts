@@ -174,6 +174,12 @@ describe('IndexedDB v4 → v5', () => {
     expect(page.total).toBe(2);
     // v4 marker rows were keyed `${scope}::${id}` and must still resolve.
     expect(page.rows.every((row) => row.marker?.rsid === 'rs1')).toBe(true);
+    // The v4 row carries its storage key as id and no markerId: a search must
+    // still resolve the plain id, or its hits can never join a call.
+    expect((await store.searchMarkerIds('rs1')).ids).toEqual(['rs1']);
+    expect(
+      (await runQuery(store, { ...EMPTY_FILTER, search: 'rs1' }, { limit: 50 })).total,
+    ).toBe(2);
 
     const raw = await openRaw();
     const transaction = raw.transaction('attachment', 'readonly');

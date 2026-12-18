@@ -76,10 +76,16 @@ export function resolveColors(): ThemeColors {
     'position:absolute;left:-9999px;top:0;width:0;height:0;overflow:hidden;pointer-events:none;';
   document.body.appendChild(probe);
   try {
+    // A missing token makes `var(--x)` invalid at computed-value time, and the
+    // browser then resolves it to the inherited colour (the body's), not to
+    // ''. So a non-empty value does not mean the token exists: the fallback is
+    // read through a sentinel and recognised by its resolved colour.
+    const SENTINEL = 'rgb(1, 2, 3)';
     const read = (token: string, fallback: string) => {
-      probe.style.color = `var(${token})`;
+      probe.style.color = `var(${token}, ${SENTINEL})`;
       const value = getComputedStyle(probe).color.trim();
-      return value || fallback;
+      const unresolved = value.replace(/\s+/g, '') === 'rgb(1,2,3)';
+      return !value || unresolved ? fallback : value;
     };
     return {
       ink: read('--ink', COLORS.ink),

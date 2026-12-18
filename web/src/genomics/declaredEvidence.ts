@@ -151,6 +151,23 @@ export async function collectDeclaredEvidence(
 ): Promise<DeclaredEvidence> {
   if (requests.length === 0) return EMPTY_EVIDENCE;
 
+  // A saved group can lose members (a stored entry that no longer validates),
+  // and a legacy one can hold a single marker. That is not a haplotype any
+  // more: read the marker it still names as an individual declaration. The
+  // group key is not a marker id, so keeping it would query calls that cannot
+  // exist and silently drop the declaration's evidence.
+  const readable = requests.map((request): DeclaredMarker => {
+    const members = request.haplotype?.members ?? [];
+    if (members.length !== 1) return request;
+    const [member] = members;
+    return {
+      markerId: member.markerId,
+      diseaseAllele: member.diseaseAllele,
+      errorRate: member.errorRate ?? request.errorRate,
+      minQuality: member.minQuality ?? request.minQuality,
+    };
+  });
+
   // One record per marker. Two entries for the same marker are the same
   // observation, not two independent ones: counting both would square its
   // likelihood and sharpen a genotype the calls do not support. The last
@@ -158,7 +175,7 @@ export async function collectDeclaredEvidence(
   // in place instead of listing it twice.
   const unique: DeclaredMarker[] = [];
   const positionOf = new Map<string, number>();
-  for (const request of requests) {
+  for (const request of readable) {
     const at = positionOf.get(request.markerId);
     if (at === undefined) {
       positionOf.set(request.markerId, unique.length);

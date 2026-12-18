@@ -20,22 +20,34 @@ interface Props {
   rs: string | null;
 }
 
+/**
+ * One lookup's outcome, tagged with the rsID it answers for.
+ *
+ * Keying the state by rs means a changed marker never renders the previous
+ * marker's note, even for the render before the effect runs.
+ */
+interface CatalogueNoteState {
+  rs: string;
+  marker: CuratedMarker | null;
+  /** The catalogue chunk could not be read, so null is not "no entry". */
+  failed: boolean;
+}
+
 export function CatalogueNote({ rs }: Props) {
-  const [marker, setMarker] = useState<CuratedMarker | null>(null);
-  const [ready, setReady] = useState(false);
+  const [note, setNote] = useState<CatalogueNoteState | null>(null);
 
   useEffect(() => {
     if (!rs) {
-      setMarker(null);
-      setReady(false);
+      setNote(null);
       return;
     }
     let cancelled = false;
-    setReady(false);
-    void loadMarkerCatalogue().then(() => {
+    void loadMarkerCatalogue().then((catalogue) => {
       if (cancelled) return;
-      setMarker(curatedMarker(rs));
-      setReady(true);
+      // A null catalogue is a failed load, not an empty catalogue: saying
+      // "no recorded association" for it would turn a read error into a
+      // clinical claim.
+      setNote({ rs, marker: catalogue ? curatedMarker(rs) : null, failed: catalogue === null });
     });
     return () => {
       cancelled = true;
@@ -43,14 +55,22 @@ export function CatalogueNote({ rs }: Props) {
   }, [rs]);
 
   if (!rs) return null;
-  if (!ready) {
+  if (!note || note.rs !== rs) {
     return (
       <p className="gx-muted gx-small" aria-live="polite">
         Reading the curated catalogue…
       </p>
     );
   }
-  if (!marker) {
+  if (note.failed) {
+    return (
+      <p className="gx-muted gx-small">
+        The curated catalogue could not be read, so it says nothing about {rs}. That is a failed
+        lookup, not a missing association.
+      </p>
+    );
+  }
+  if (!note.marker) {
     return (
       <p className="gx-muted gx-small">
         The curated catalogue holds no entry for {rs}. That means it has no recorded association
@@ -59,6 +79,7 @@ export function CatalogueNote({ rs }: Props) {
     );
   }
 
+  const marker = note.marker;
   const modes = [...new Set(marker.inheritance)];
   return (
     <div className="gx-catalogue">

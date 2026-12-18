@@ -155,6 +155,15 @@ describe('pedigree file round-trip', () => {
     ).toThrow(/must be an array/);
   });
 
+  it('reads a null couples field as no couples, as the schema defines it', () => {
+    // schema/pedigree.json allows ["array", "null"], and PedigreeInput.couples
+    // is CouplePair[] | null: null means "no couples", not a malformed file.
+    const parsed = parsePedigreeFile(
+      JSON.stringify({ schema_version: 1, persons, config, couples: null }),
+    );
+    expect(parsed.couples).toEqual([]);
+  });
+
   it('rejects person ids that cannot form an unambiguous partner key', () => {
     const bar = { ...persons[0], id: 'x|y' };
     expect(() =>
@@ -444,6 +453,23 @@ describe('pedigree file round-trip', () => {
     }
   });
 
+  it('refuses a config that is present but not an object instead of reading defaults', () => {
+    // A string or array used to read as every default, so a typo'd file
+    // imported as a different pedigree with no complaint.
+    for (const bad of ['fast', 3, [], true]) {
+      expect(() =>
+        parsePedigreeFile(JSON.stringify({ schema_version: 1, persons, config: bad })),
+      ).toThrow(/"config" field must be an object/);
+    }
+    // Absent and null still mean the defaults an old file was written against.
+    for (const none of [undefined, null]) {
+      const parsed = parsePedigreeFile(
+        JSON.stringify({ schema_version: 1, persons, config: none }),
+      );
+      expect(parsed.config.penetrance).toBe(1);
+    }
+  });
+
   it('refuses an over-cap file with the cap sentence before any cycle walk (FINAL-FIX-IMPORT 2)', () => {
     // One past the cap, and also a parent cycle: the count check runs right
     // after `persons` is built, so the refusal names the size, not the
@@ -557,6 +583,40 @@ describe('export refusals', () => {
   it('refuses to write a JSON file whose ids its own importer rejects', () => {
     expect(() => toPedigreeFile([{ ...persons[0], id: '0' }], config)).toThrow(/“0”/);
     expect(() => toPedigreeFile([{ ...persons[0], id: 'a|b' }], config)).toThrow(/contains “\|”/);
+  });
+
+  it('refuses to export parent links its own importer rejects', () => {
+    // A stored chart keeps dangling parent ids (normalizePersons keeps any
+    // string), and the JSON writer used to write them verbatim: the export
+    // reimported as "references missing parent". The PED writer degrades a
+    // dangling parent to 0, so the shared gate must refuse before either.
+    const dangling = { ...persons[0], father_id: 'ghost' };
+    expect(pedigreeExportBlockers([dangling])[0]).toMatch(/missing parent "ghost"/);
+    expect(() => toPedigreeFile([dangling], config)).toThrow(/missing parent "ghost"/);
+
+    const selfParent = { ...persons[0], mother_id: persons[0].id };
+    expect(pedigreeExportBlockers([selfParent])[0]).toMatch(/own parent/);
+    expect(() => toPedigreeFile([selfParent], config)).toThrow(/own parent/);
+
+    const bothParents = [
+      { ...persons[0], id: 'a', mother_id: 'b', father_id: 'b' },
+      { ...persons[0], id: 'b' },
+    ];
+    expect(pedigreeExportBlockers(bothParents)[0]).toMatch(/both parents/);
+
+    const sameSex = [
+      { ...persons[0], id: 'a', sex: 'Male' as const },
+      { ...persons[0], id: 'b', sex: 'Male' as const },
+      { ...persons[0], id: 'c', sex: 'Male' as const, mother_id: 'a', father_id: 'b' },
+    ];
+    expect(pedigreeExportBlockers(sameSex)[0]).toMatch(/cannot reproduce/);
+
+    const cycle = [
+      { ...persons[0], id: 'a', father_id: 'b' },
+      { ...persons[0], id: 'b', father_id: 'a' },
+    ];
+    expect(pedigreeExportBlockers(cycle)[0]).toMatch(/cycle/);
+    expect(() => toPedigreeFile(cycle, config)).toThrow(/cycle/);
   });
 });
 

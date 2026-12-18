@@ -94,6 +94,26 @@ describe('a haplotype group as one solver record', () => {
     expect(evidence.recordsByRequest[1]).toBe(evidence.records[0]);
   });
 
+  it('reads a one-member group as its marker, not as the group key', async () => {
+    // A saved group that lost a member still names one marker. The group key
+    // is not a marker id, so reading it as an individual request queried
+    // nothing and dropped all of the evidence.
+    const store = await storeFromVcf();
+    const evidence = await collectDeclaredEvidence(store, [
+      {
+        markerId: 'haplotype:rs1',
+        diseaseAllele: 'ALT',
+        errorRate: 0.001,
+        haplotype: { members: [{ markerId: 'rs1', diseaseAllele: 'ALT' }] },
+      },
+    ]);
+    expect(evidence.requests.map((entry) => entry.markerId)).toEqual(['rs1']);
+    expect(evidence.records).toHaveLength(1);
+    expect(evidence.records[0].marker_id).toBe('rs1');
+    expect(evidence.records[0].observed_dosages).toEqual({ p1: 1, p2: 1, p3: 0 });
+    expect(evidence.tables[0].warnings.join(' ')).not.toContain('not in the loaded dataset');
+  });
+
   it('drops an individual record for a marker already inside the group', async () => {
     const store = await storeFromVcf();
     const evidence = await collectDeclaredEvidence(store, [

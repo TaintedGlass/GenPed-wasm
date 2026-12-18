@@ -45,6 +45,15 @@ describe('parsePed', () => {
     expect(parsed.persons[1]).toMatchObject({ id: '2', sex: 'Female', affected: true });
   });
 
+  it('reads classic-Mac CR line endings instead of swallowing every row after the first', () => {
+    // Splitting only on LF read the whole table as one row: every person
+    // after the first vanished into "genotype columns".
+    const parsed = parsePed('F 1 0 0 1 0\rF 2 0 0 2 0\rF 3 1 2 1 1');
+    expect(parsed.persons.map((p) => p.id)).toEqual(['1', '2', '3']);
+    expect(parsed.persons[2]).toMatchObject({ father_id: '1', mother_id: '2' });
+    expect(parsed.couples).toEqual([['1', '2']]);
+  });
+
   it('rejects a row with too few columns', () => {
     expect(() => parsePed('FAM 1 0 0 1')).toThrow(/needs at least six/);
   });

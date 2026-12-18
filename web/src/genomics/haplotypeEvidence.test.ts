@@ -131,6 +131,37 @@ describe('buildHaplotypeGroup', () => {
     expect(result.likelihoods.P).toBeUndefined();
   });
 
+  it('does not need phase for a homozygous call', () => {
+    const result = buildHaplotypeGroup({
+      markers: [M1, M2],
+      rowsByMarker: rows([
+        call(M1, 'P', 'GG', { phased: false }),
+        call(M2, 'P', 'AG'),
+      ]),
+      drafts: [draft('rs1'), draft('rs2')],
+    });
+    // w = [1/2, 1]: the homozygous call reads the same either way.
+    expect(result.persons).toEqual(['P']);
+    expect(result.likelihoods.P[1]).toBeCloseTo(0.5, 12);
+    expect(result.likelihoods.P[2]).toBeCloseTo(0.5, 12);
+    expect(result.warnings.join(' ')).not.toContain('unphased');
+  });
+
+  it('skips an unphased NoCall row instead of dropping the person', () => {
+    const result = buildHaplotypeGroup({
+      markers: [M1, M2],
+      rowsByMarker: rows([
+        call(M1, 'P', 'AG'),
+        call(M2, 'P', '', { phased: false, status: 'NoCall' }),
+      ]),
+      drafts: [draft('rs1'), draft('rs2')],
+    });
+    // One missing genotype is not a phase violation: rs1 still reads.
+    expect(result.persons).toEqual(['P']);
+    expect(result.warnings.join(' ')).toContain('NoCall');
+    expect(result.warnings.join(' ')).not.toContain('unphased');
+  });
+
   it('refuses a group whose markers are on different chromosomes', () => {
     const elsewhere = marker('rs2', 200, '2');
     const result = buildHaplotypeGroup({

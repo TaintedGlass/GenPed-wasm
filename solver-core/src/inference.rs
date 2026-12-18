@@ -343,12 +343,16 @@ fn explanation_for(
     mode: InheritanceMode,
     persons: &[Person],
     config: &SolverConfig,
-    approximate: bool,
+    caveat: ConflictCaveat,
 ) -> String {
     let rule = mode.rule();
     let blamed = blame_text(persons, conflicts);
     let hint = specific_hint(mode, persons, conflicts);
-    let conflict_sentence = if let Some(hint) = hint {
+    let conflict_sentence = if caveat == ConflictCaveat::MarkerConflict {
+        // Dropping the marker calls makes the strict solve feasible, so the
+        // phenotypes alone are consistent: blaming them would be false.
+        "The observed phenotypes are consistent with a genotype assignment, but none satisfies them together with the declared marker calls under full penetrance. The marker calls force the contradiction.".to_string()
+    } else if let Some(hint) = hint {
         format!(
             "The observed phenotypes force a genetic contradiction under full penetrance. {hint}"
         )
@@ -360,12 +364,12 @@ fn explanation_for(
         "No genotype assignment satisfies every observed phenotype under full penetrance."
             .to_string()
     };
-    // Said only when the search stopped early, so the reader knows the names
-    // are a fallback list rather than a tested minimal set.
-    let approximate_sentence = if approximate {
-        " The conflict attribution is approximate: the relaxation budget ran out before every candidate phenotype was tested."
-    } else {
-        ""
+    // Said only when the attribution is not a tested minimal set, so the
+    // reader knows how far the names can be trusted.
+    let caveat_sentence = match caveat {
+        ConflictCaveat::Tested | ConflictCaveat::MarkerConflict => "",
+        ConflictCaveat::BudgetExhausted => " The conflict attribution is approximate: the relaxation budget ran out before every candidate phenotype was tested.",
+        ConflictCaveat::SizeCapped => " The conflict attribution is approximate: the pedigree is too large for the pairwise search, so no pair of phenotypes was tested.",
     };
 
     if strict_feasible {
@@ -375,7 +379,7 @@ fn explanation_for(
             // Saying the assignment is "consistent" alone read as a verdict
             // the status denies.
             return format!(
-                "{rule} A complete genotype assignment is consistent with the observed phenotypes under full penetrance ({} valid configurations), but the mode is ruled out under the configured parameters.{approximate_sentence}",
+                "{rule} A complete genotype assignment is consistent with the observed phenotypes under full penetrance ({} valid configurations), but the mode is ruled out under the configured parameters.{caveat_sentence}",
                 format_assignments(valid_assignments)
             );
         }
@@ -386,13 +390,13 @@ fn explanation_for(
     }
     if status == ModeStatus::PossibleWithIncompletePenetranceOrDeNovo {
         return format!(
-            "{conflict_sentence} It becomes possible only when incomplete penetrance ({}), phenocopies ({}) or de novo mutation ({}) are allowed.{approximate_sentence}",
+            "{conflict_sentence} It becomes possible only when incomplete penetrance ({}), phenocopies ({}) or de novo mutation ({}) are allowed.{caveat_sentence}",
             pct(config.penetrance),
             pct(config.phenocopy_rate),
             pct(config.de_novo_rate)
         );
     }
-    format!("{conflict_sentence} {rule}{approximate_sentence}")
+    format!("{conflict_sentence} {rule}{caveat_sentence}")
 }
 
 /// The individuals whose phenotypes carry evidence about the mode.
@@ -471,15 +475,28 @@ fn posterior_for(
     }
 }
 
+/// Why the conflict ids are not a tested minimal set, when they are not.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ConflictCaveat {
+    /// The ids are the phenotypes the search tested (or no attribution was
+    /// needed).
+    Tested,
+    /// The relaxation budget ran out before every candidate phenotype was
+    /// tested: the ids are the fallback list, not a tested attribution.
+    BudgetExhausted,
+    /// The pair search was skipped because the pedigree is above its size
+    /// cap: no pair of phenotypes was tested.
+    SizeCapped,
+    /// No phenotype relaxation restored feasibility, but dropping the
+    /// declared marker calls did: the markers carry the contradiction.
+    MarkerConflict,
+}
+
 /// The individuals blamed for a contradiction, and how much the list can be
 /// trusted.
-///
-/// `approximate` is true when the relaxation budget ran out before every
-/// candidate phenotype was tested: the ids are then the fallback list of
-/// everyone affected, not a tested attribution.
 struct ConflictAttribution {
     ids: Vec<String>,
-    approximate: bool,
+    caveat: ConflictCaveat,
 }
 
 /// The smallest set of phenotypes that makes the pedigree infeasible.
@@ -497,37 +514,40 @@ fn find_conflicts(
     if strict_z.is_finite() || persons.is_empty() {
         return ConflictAttribution {
             ids: Vec::new(),
-            approximate: false,
+            caveat: ConflictCaveat::Tested,
         };
     }
 
     let mut budget = max_relaxations;
     // True once a solve was asked for after the budget had run out.
     let mut exhausted = false;
-    let feasible_without =
-        |ignored: &HashSet<&str>, budget: &mut u32, exhausted: &mut bool| -> bool {
-            if *budget == 0 {
-                *exhausted = true;
-                return false;
-            }
-            *budget -= 1;
-            let options = EnumOptions {
-                ignore_phenotypes: ignored.clone(),
-                accumulate: Vec::new(),
-                accumulate_joint: Vec::new(),
-                evidence,
-                // Only feasibility is read, so the peel may skip its extras.
-                likelihood_only: true,
-                same_genotype_pairs: same_genotype_pairs.to_vec(),
-                // The conflict search keeps the production cap: it only runs
-                // when the strict solve was feasible, so a lowered test cap
-                // has already refused that solve.
-                max_factor_entries: crate::peeling::MAX_FACTOR_ENTRIES,
-            };
-            solve_mode(mode, persons, strict_config, &options)
-                .log_z
-                .is_finite()
+    let feasible_without = |ignored: &HashSet<&str>,
+                            marker_evidence: &[crate::model::MarkerEvidence],
+                            budget: &mut u32,
+                            exhausted: &mut bool|
+     -> bool {
+        if *budget == 0 {
+            *exhausted = true;
+            return false;
+        }
+        *budget -= 1;
+        let options = EnumOptions {
+            ignore_phenotypes: ignored.clone(),
+            accumulate: Vec::new(),
+            accumulate_joint: Vec::new(),
+            evidence: marker_evidence,
+            // Only feasibility is read, so the peel may skip its extras.
+            likelihood_only: true,
+            same_genotype_pairs: same_genotype_pairs.to_vec(),
+            // The conflict search keeps the production cap: it only runs
+            // when the strict solve was feasible, so a lowered test cap
+            // has already refused that solve.
+            max_factor_entries: crate::peeling::MAX_FACTOR_ENTRIES,
         };
+        solve_mode(mode, persons, strict_config, &options)
+            .log_z
+            .is_finite()
+    };
     let affected_ids = || -> Vec<String> {
         persons
             .iter()
@@ -540,20 +560,20 @@ fn find_conflicts(
     let mut singles = Vec::new();
     for person in persons {
         let ignored: HashSet<&str> = HashSet::from([person.id.as_str()]);
-        if feasible_without(&ignored, &mut budget, &mut exhausted) {
+        if feasible_without(&ignored, evidence, &mut budget, &mut exhausted) {
             singles.push(person.id.clone());
         }
     }
     if !singles.is_empty() {
         return ConflictAttribution {
             ids: singles,
-            approximate: false,
+            caveat: ConflictCaveat::Tested,
         };
     }
     if exhausted || budget == 0 {
         return ConflictAttribution {
             ids: affected_ids(),
-            approximate: true,
+            caveat: ConflictCaveat::BudgetExhausted,
         };
     }
 
@@ -561,7 +581,7 @@ fn find_conflicts(
     if persons.len() > MAX_PAIR_SEARCH_SIZE {
         return ConflictAttribution {
             ids: affected_ids(),
-            approximate: false,
+            caveat: ConflictCaveat::SizeCapped,
         };
     }
     let affected: Vec<&Person> = persons.iter().filter(|p| p.is_affected()).collect();
@@ -575,7 +595,7 @@ fn find_conflicts(
         for j in (i + 1)..candidates.len() {
             let ignored: HashSet<&str> =
                 HashSet::from([candidates[i].id.as_str(), candidates[j].id.as_str()]);
-            if feasible_without(&ignored, &mut budget, &mut exhausted) {
+            if feasible_without(&ignored, evidence, &mut budget, &mut exhausted) {
                 pairs.push(candidates[i].id.clone());
                 pairs.push(candidates[j].id.clone());
             }
@@ -588,12 +608,32 @@ fn find_conflicts(
                 .into_iter()
                 .filter(|p| seen.insert(p.clone()))
                 .collect(),
-            approximate: exhausted,
+            caveat: if exhausted {
+                ConflictCaveat::BudgetExhausted
+            } else {
+                ConflictCaveat::Tested
+            },
         };
     }
+    // Stage three: no phenotype set tested restored feasibility. When marker
+    // calls are declared, one solve without them separates the causes: if it
+    // is feasible, the phenotypes alone are consistent and the marker calls
+    // are what make the pedigree impossible.
+    let marker_conflict = if !evidence.is_empty() && !exhausted {
+        let none: HashSet<&str> = HashSet::new();
+        feasible_without(&none, &[], &mut budget, &mut exhausted)
+    } else {
+        false
+    };
     ConflictAttribution {
         ids: candidates.iter().map(|p| p.id.clone()).collect(),
-        approximate: exhausted,
+        caveat: if exhausted {
+            ConflictCaveat::BudgetExhausted
+        } else if marker_conflict {
+            ConflictCaveat::MarkerConflict
+        } else {
+            ConflictCaveat::Tested
+        },
     }
 }
 
@@ -1022,10 +1062,10 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
             } else {
                 ConflictAttribution {
                     ids: Vec::new(),
-                    approximate: false,
+                    caveat: ConflictCaveat::Tested,
                 }
             };
-            let approximate = attribution.approximate;
+            let caveat = attribution.caveat;
             let conflicts = attribution.ids;
 
             // The likelihood used for the model comparison is taken over the
@@ -1189,7 +1229,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                     mode,
                     persons,
                     &config,
-                    approximate,
+                    caveat,
                 )
             };
 
@@ -1529,7 +1569,7 @@ mod tests {
             2,
             &[],
         );
-        assert!(attribution.approximate);
+        assert_eq!(attribution.caveat, ConflictCaveat::BudgetExhausted);
         assert_eq!(attribution.ids, vec!["C1".to_string(), "C2".to_string()]);
         let text = explanation_for(
             ModeStatus::RuledOut,
@@ -1539,8 +1579,104 @@ mod tests {
             InheritanceMode::AutosomalDominant,
             &persons,
             &config,
-            attribution.approximate,
+            attribution.caveat,
         );
         assert!(text.contains("conflict attribution is approximate"));
+    }
+
+    #[test]
+    fn a_skipped_pair_search_says_so() {
+        // Five independent dominant contradictions: no single relaxed
+        // phenotype can explain them all, and 15 people is above the pairwise
+        // search cap, so no pair is even tested.
+        let mut persons = Vec::new();
+        for k in 0..5 {
+            let father = format!("F{k}");
+            let mother = format!("M{k}");
+            let child = format!("C{k}");
+            persons.push(p(&father, Sex::Male, Some(false), None, None));
+            persons.push(p(&mother, Sex::Female, Some(false), None, None));
+            persons.push(p(
+                &child,
+                Sex::Male,
+                Some(true),
+                Some(&mother),
+                Some(&father),
+            ));
+        }
+        let config = SolverConfig::default();
+        let strict = config.strict();
+        let attribution = find_conflicts(
+            InheritanceMode::AutosomalDominant,
+            &persons,
+            &strict,
+            f64::NEG_INFINITY,
+            &[],
+            MAX_RELAXATIONS,
+            &[],
+        );
+        assert_eq!(attribution.caveat, ConflictCaveat::SizeCapped);
+        let text = explanation_for(
+            ModeStatus::RuledOut,
+            false,
+            &attribution.ids,
+            0,
+            InheritanceMode::AutosomalDominant,
+            &persons,
+            &config,
+            attribution.caveat,
+        );
+        assert!(text.contains("too large for the pairwise search"), "{text}");
+        assert!(!text.contains("relaxation budget"), "{text}");
+    }
+
+    #[test]
+    fn a_marker_only_contradiction_is_not_blamed_on_the_phenotypes() {
+        // Both parents carry no disease allele while the child is homozygous
+        // for it: with an error-free marker call no assignment satisfies the
+        // evidence. Every phenotype is unknown, so the phenotypes alone are
+        // consistent and the explanation must blame the marker calls.
+        let persons = vec![
+            p("F", Sex::Male, None, None, None),
+            p("M", Sex::Female, None, None, None),
+            p("C", Sex::Male, None, Some("M"), Some("F")),
+        ];
+        let input = PedigreeInput {
+            schema_version: 1,
+            persons,
+            config: SolverConfig::default(),
+            target_modes: Some(vec![InheritanceMode::AutosomalRecessive]),
+            target_individual_id: None,
+            target_partner_id: None,
+            couples: None,
+            marker_evidence: Some(vec![crate::model::MarkerEvidence {
+                marker_id: Some("rs-test".to_string()),
+                observed_dosages: HashMap::from([
+                    ("F".to_string(), 0),
+                    ("M".to_string(), 0),
+                    ("C".to_string(), 2),
+                ]),
+                error_rate: 0.0,
+                error_rates: None,
+                likelihoods: None,
+            }]),
+        };
+        let report = analyze_pedigree_with(&input, AnalyzeOptions::default());
+        let ar = report
+            .modes
+            .iter()
+            .find(|mode| mode.mode == InheritanceMode::AutosomalRecessive)
+            .expect("every mode is reported");
+        assert_eq!(ar.status, ModeStatus::RuledOut);
+        assert!(
+            !ar.explanation.contains("The observed phenotypes force"),
+            "{}",
+            ar.explanation
+        );
+        assert!(
+            ar.explanation.contains("marker calls"),
+            "{}",
+            ar.explanation
+        );
     }
 }

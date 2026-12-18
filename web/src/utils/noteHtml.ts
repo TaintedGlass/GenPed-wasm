@@ -219,6 +219,23 @@ function readTag(html: string, start: number): TagToken | 'unterminated' | null 
 }
 
 /**
+ * Where the comment whose body starts at `start` (just past `<!--`) ends.
+ *
+ * A browser does not only end a comment at `-->`: `--!>` closes one too, and
+ * an empty comment closes abruptly at `<!-->` or `<!--->`. Recognising only
+ * `-->` would treat the text after the other terminators as comment and drop
+ * it from the note on the next sanitise pass.
+ */
+function commentEnd(html: string, start: number): number {
+  if (html[start] === '>') return start + 1;
+  if (html[start] === '-' && html[start + 1] === '>') return start + 2;
+  const close = html.slice(start).search(/--!?>/);
+  if (close < 0) return -1;
+  // `-->` is three characters, `--!>` four.
+  return start + close + (html[start + close + 2] === '!' ? 4 : 3);
+}
+
+/**
  * The note HTML with everything outside the allowlist removed.
  *
  * Disallowed tags are unwrapped (their text stays), except for elements whose
@@ -241,11 +258,11 @@ export function sanitiseNoteHtml(html: string): string {
       continue;
     }
     if (html.startsWith('<!--', at)) {
-      const end = html.indexOf('-->', at + 4);
+      const end = commentEnd(html, at + 4);
       flushText(at);
       // An unclosed comment swallows the rest, as a browser's would.
       if (end < 0) return result;
-      at = end + 3;
+      at = end;
       textStart = at;
       continue;
     }

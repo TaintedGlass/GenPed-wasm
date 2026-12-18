@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applySampleMap,
+  detectDelimiter,
   normaliseGenotype,
   parseGenomicFile,
   personTakenBy,
@@ -381,18 +382,22 @@ describe('parseGenomicFile: repeated long-format marker', () => {
     expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['A/AT', 'A/AT']);
   });
 
-  it('warns and skips a repeated id that describes a different variant', () => {
+  it('keeps a repeated id that describes a different variant under a new id', () => {
+    // A split multi-allelic site reuses one rsID per ALT. Dropping the later
+    // record lost whole samples' genotypes; the VCF path already disambiguates.
     const outcome = parseGenomicFile(
       'marker,chromosome,position,ref,alt,individual,genotype\n' +
         'rs1,1,100,A,G,p1,0/1\n' +
         'rs1,1,100,A,T,p2,0/1\n',
     );
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.markers[0]).toMatchObject({ ref: 'A', alt: 'G' });
-    // The second row's 0/1 would mean A/T, which the stored A>G marker cannot explain.
-    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1']);
-    expect(outcome.result.warnings.join(' ')).toContain('different coordinates or alleles');
+    expect(outcome.result.markers).toHaveLength(2);
+    expect(outcome.result.markers[0]).toMatchObject({ id: 'rs1', ref: 'A', alt: 'G' });
+    expect(outcome.result.markers[1]).toMatchObject({ ref: 'A', alt: 'T' });
+    expect(outcome.result.markers[1].id).not.toBe('rs1');
+    // Each call is read against its own record's alleles.
+    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AT']);
+    expect(outcome.result.warnings.join(' ')).toContain('coordinate-qualified ID');
   });
 });
 
@@ -582,5 +587,133 @@ describe('parseGenomicFile: import caps', () => {
     const { lines, truncated } = splitLines('a\nb\nc\nd', 2);
     expect(truncated).toBe(true);
     expect(lines.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('parseGenomicFile: concatenated VCF', () => {
+  it('refuses a second #CHROM header instead of misreading its samples', () => {
+    // `cat a.vcf b.vcf`: records after the second header belong to its sample
+    // columns, so skipping it as a comment would attribute genotypes to the
+    // wrong person.
+    const outcome = parseGenomicFile(
+      [
+        '##fileformat=VCFv4.2',
+        '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1',
+        '1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1',
+        '##fileformat=VCFv4.2',
+        '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS2',
+        '1\t200\trs2\tC\tT\t50\tPASS\t.\tGT\t1/1',
+      ].join('\n'),
+    );
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain('second #CHROM header');
+  });
+});
+
+describe('parseGenomicFile: VCF lines wider than the header', () => {
+  it('warns instead of silently dropping extra sample cells', () => {
+    const outcome = parseGenomicFile(
+      [
+        '##fileformat=VCFv4.2',
+        '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1',
+        '1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\t1/1',
+      ].join('\n'),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['S1']);
+    expect(outcome.result.warnings.join(' ')).toContain('extra cell(s) were ignored');
+  });
+});
+
+describe('parseGenomicFile: repeated variant under another label', () => {
+  it('merges a later row whose rsID cell is blank', () => {
+    const outcome = parseGenomicFile(
+      'rsid,chromosome,position,ref,alt,individual,genotype\n' +
+        'rs1,1,100,A,G,p1,0/1\n' +
+        ',1,100,A,G,p2,1/1\n',
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.markers[0].id).toBe('rs1');
+    expect(outcome.result.calls.map((call) => [call.markerId, call.sample])).toEqual([
+      ['rs1', 'p1'],
+      ['rs1', 'p2'],
+    ]);
+  });
+
+  it('keeps one marker when alleles differ only in case', () => {
+    // The positional id used to keep the file's case while identity compared
+    // upper-cased, so a>g and A>G became two markers for one variant.
+    const outcome = parseGenomicFile('chromosome,position,ref,alt,S1\n1,100,a,g,AG\n1,100,A,G,AA\n');
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.markers[0].id).toBe('1:100:A>G');
+  });
+});
+
+describe('parseGenomicFile: wide rows repeating a marker', () => {
+  it('keeps the real genotype when the first row was blank', () => {
+    const outcome = parseGenomicFile('chromosome,position,S1\n1,100,\n1,100,AG\n');
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.calls).toHaveLength(1);
+    expect(outcome.result.calls[0]).toMatchObject({
+      sample: 'S1',
+      genotype: 'AG',
+      status: 'Called',
+    });
+  });
+
+  it('still keeps the first call when both rows carry one', () => {
+    const outcome = parseGenomicFile('chromosome,position,S1\n1,100,AG\n1,100,AA\n');
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG']);
+  });
+});
+
+describe('detectDelimiter', () => {
+  it('reads tab-separated data even when header labels carry commas', () => {
+    // One header row full of comma-laden sample labels: counting only the
+    // first line tied or outvoted the tabs and the file was parsed as CSV.
+    expect(detectDelimiter('chromosome, a\tposition, b\tS1, c\tS2, d\n1\t100\tAG\tAA\n')).toBe('\t');
+    expect(detectDelimiter('chromosome\tposition\tS1, mother\tS2, father\n1\t100\tAG\tAA\n')).toBe('\t');
+  });
+
+  it('still picks comma for a comma-separated table', () => {
+    expect(detectDelimiter('rsid,chromosome,position,S1\nrs1,1,100,AG\n')).toBe(',');
+  });
+
+  it('keeps a tab-separated header even when data cells contain commas', () => {
+    // A gene cell such as "BRCA1, BRCA2" must not flip a TSV to CSV.
+    expect(detectDelimiter('chromosome\tposition\tgene\n1\t100\tBRCA1, BRCA2\n')).toBe('\t');
+  });
+
+  it('stays comma when a CSV header label contains a tab', () => {
+    expect(detectDelimiter('a\tb,c,d\n1,2,3\n')).toBe(',');
+  });
+
+  it('prefers tab on a tie when the file has tabs', () => {
+    expect(detectDelimiter('a\tb,c\n')).toBe('\t');
+  });
+
+  it('honours an explicit delimiter over detection', () => {
+    const text = 'chromosome\tposition\tS1, a, b, c, d, e\n1\t100\tAG\n';
+    // Detection alone sees more commas than tabs and would read this as CSV.
+    expect(detectDelimiter(text)).toBe(',');
+    const outcome = parseGenomicFile(text, { delimiter: '\t' });
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['S1, a, b, c, d, e']);
+    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG']);
+  });
+});
+
+describe('splitLines: trailing newline', () => {
+  it('does not count the empty tail against the cap', () => {
+    // Exactly `max` lines plus the final newline used to be reported as
+    // truncated.
+    expect(splitLines('a\nb\n', 2)).toEqual({ lines: ['a', 'b'], truncated: false });
+    expect(splitLines('a\nb', 2)).toEqual({ lines: ['a', 'b'], truncated: false });
+    expect(splitLines('', 2)).toEqual({ lines: [], truncated: false });
+    expect(splitLines('a\nb\nc\n', 2).truncated).toBe(true);
   });
 });
