@@ -13,14 +13,25 @@ import { emptyStatusCounts } from '../types/genomics';
 import {
   canonicalHeader,
   detectDelimiter,
+  MAX_IMPORT_CALLS,
   MAX_IMPORT_ROWS,
   MAX_IMPORT_SAMPLES,
   parseGenomicFile,
+  splitLines,
   splitRecords,
   unescapeFormulaGuard,
+  type ImportLimits,
   type ParseOutcome,
   type ParsedImport,
 } from './import';
+
+/** What a caller can tune when a mapping is applied. */
+interface MappingOptions {
+  assembly?: string | null;
+  qualityFloor?: number;
+  /** Tighter import caps, forwarded to the parser and the projection. */
+  limits?: Partial<ImportLimits>;
+}
 
 export interface ColumnMapping {
   chromosome: string | null;
@@ -126,11 +137,14 @@ function isPlinkHeader(header: string[]): boolean {
 interface TableText {
   header: string[];
   rows: string[][];
+  /** The reader stopped at the row cap; `rows` is only the front of the file. */
+  truncated: boolean;
 }
 
 /** Header plus data rows of a delimited table, comments and blanks skipped. */
 function tableText(text: string): TableText | null {
-  const lines = text.split(/\r?\n/);
+  const { lines, truncated: lineCap } = splitLines(text, MAX_IMPORT_ROWS + 2);
+  if (lineCap) return { header: [], rows: [], truncated: true };
   // PLINK .raw is whitespace-separated, not comma- or tab-separated. Its header
   // may be written `#FID #IID …`, so find the FID/IID line before treating a
   // leading `#` as a comment: otherwise the header would be skipped and the
@@ -142,11 +156,11 @@ function tableText(text: string): TableText | null {
       .slice(plinkHeader + 1)
       .filter((line) => line.trim() !== '' && !line.trim().startsWith('#'))
       .map((line) => line.trim().split(/\s+/));
-    return { header, rows };
+    return { header, rows, truncated: false };
   }
 
   const delimiter = detectDelimiter(text);
-  const { records } = splitRecords(text, delimiter);
+  const { records, truncated } = splitRecords(text, delimiter, MAX_IMPORT_ROWS + 1);
   // Comments are already dropped by `splitRecords`; a quoted `#` row is data.
   const headerIndex = records.findIndex((record) =>
     record.some((cell) => cell.trim() !== ''),
@@ -156,7 +170,7 @@ function tableText(text: string): TableText | null {
   const rows = records
     .slice(headerIndex + 1)
     .filter((record) => record.some((cell) => cell.trim() !== ''));
-  return { header, rows };
+  return { header, rows, truncated };
 }
 
 /** Index of a header cell, exact first, then case-insensitive without `#`. */
@@ -282,9 +296,13 @@ function renameSamples(parsed: ParsedImport, samples: Record<string, string>): v
   }
 
   const nextSamples: string[] = [];
+  const nextSeen = new Set<string>();
   for (const sample of parsed.samples) {
     const next = rename.has(sample) ? rename.get(sample) : sample;
-    if (next && !nextSamples.includes(next)) nextSamples.push(next);
+    if (next && !nextSeen.has(next)) {
+      nextSeen.add(next);
+      nextSamples.push(next);
+    }
   }
   parsed.samples = nextSamples;
 
@@ -314,7 +332,7 @@ function renameSamples(parsed: ParsedImport, samples: Record<string, string>): v
 function applyVcfMapping(
   text: string,
   mapping: ColumnMapping,
-  options: { assembly?: string | null; qualityFloor?: number },
+  options: MappingOptions,
 ): ParseOutcome {
   const outcome = parseGenomicFile(text, options);
   if (!outcome.ok) return outcome;
@@ -383,9 +401,13 @@ interface Coordinate {
 function variantCoordinates(id: string): Coordinate | null {
   const match = /^([^:]+):(\d+)(?::([^:>]+)[:>]([^:>]+))?$/.exec(id.trim());
   if (!match) return null;
+  const position = Number(match[2]);
+  // Beyond 2^53 a number cannot hold the coordinate the id states: treating it
+  // as one would silently move the variant. Same refusal as `parsePosition`.
+  if (!Number.isSafeInteger(position)) return null;
   return {
     chromosome: normaliseChromosome(match[1]),
-    position: Number(match[2]),
+    position,
     ref: match[3] ?? null,
     alt: match[4] ?? null,
   };
@@ -452,12 +474,13 @@ function applyPlinkMapping(
   header: string[],
   rows: string[][],
   override: ColumnMapping,
-  options: { assembly?: string | null; qualityFloor?: number },
+  options: MappingOptions,
 ): ParseOutcome {
-  if (rows.length > MAX_IMPORT_ROWS) {
+  const rowCap = Math.min(MAX_IMPORT_ROWS, options.limits?.rows ?? MAX_IMPORT_ROWS);
+  if (rows.length > rowCap) {
     return {
       ok: false,
-      error: `The file has more than ${MAX_IMPORT_ROWS.toLocaleString()} rows. Split it or import a smaller region.`,
+      error: `The file has more than ${rowCap.toLocaleString()} rows. Split it or import a smaller region.`,
     };
   }
   const merged = mergeMapping(suggestPlink(header).mapping, override);
@@ -477,6 +500,15 @@ function applyPlinkMapping(
   const groups = groupVariants(variantColumns);
   if (groups.length === 0) {
     return { ok: false, error: 'No variant columns were found after the PLINK metadata columns.' };
+  }
+  // The projection below writes one line per row × variant group; refuse the
+  // product before materialising it, not after.
+  const callCap = Math.min(MAX_IMPORT_CALLS, options.limits?.calls ?? MAX_IMPORT_CALLS);
+  if (rows.length * groups.length > callCap) {
+    return {
+      ok: false,
+      error: `The file holds more than ${callCap.toLocaleString()} calls. Split it or import a smaller region.`,
+    };
   }
 
   const coordinates = new Map<string, Coordinate>();
@@ -562,12 +594,13 @@ function applyTableMapping(
   header: string[],
   rows: string[][],
   override: ColumnMapping,
-  options: { assembly?: string | null; qualityFloor?: number },
+  options: MappingOptions,
 ): ParseOutcome {
-  if (rows.length > MAX_IMPORT_ROWS) {
+  const rowCap = Math.min(MAX_IMPORT_ROWS, options.limits?.rows ?? MAX_IMPORT_ROWS);
+  if (rows.length > rowCap) {
     return {
       ok: false,
-      error: `The file has more than ${MAX_IMPORT_ROWS.toLocaleString()} rows. Split it or import a smaller region.`,
+      error: `The file has more than ${rowCap.toLocaleString()} rows. Split it or import a smaller region.`,
     };
   }
   const merged = mergeMapping(suggestTable(header).mapping, override);
@@ -702,11 +735,23 @@ function applyTableMapping(
         error: `The file maps more than ${MAX_IMPORT_SAMPLES.toLocaleString()} samples. Split it or import a narrower set.`,
       };
     }
+    // Wide projection writes one line per row × sample column.
+    const callCap = Math.min(MAX_IMPORT_CALLS, options.limits?.calls ?? MAX_IMPORT_CALLS);
+    if (rows.length * sampleColumns.length > callCap) {
+      return {
+        ok: false,
+        error: `The file holds more than ${callCap.toLocaleString()} calls. Split it or import a smaller region.`,
+      };
+    }
     const labels = sampleColumns.map((column) => column.label);
-    const duplicates = labels.filter((label, position) => labels.indexOf(label) !== position);
+    const labelCounts = new Map<string, number>();
+    for (const label of labels) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+    const duplicates = [...labelCounts.entries()]
+      .filter(([, count]) => count > 1)
+      .map(([label]) => label);
     if (duplicates.length > 0) {
       warnings.push(
-        `Two sample columns map to the same label (${[...new Set(duplicates)].join(', ')}); the second call for a marker is skipped as a duplicate.`,
+        `Two sample columns map to the same label (${duplicates.join(', ')}); the second call for a marker is skipped as a duplicate.`,
       );
     }
     // Quote the labels like any other cell: a sample named `I,1` or one with
@@ -734,13 +779,19 @@ function applyTableMapping(
 export function applyMapping(
   text: string,
   mapping: ColumnMapping,
-  options: { assembly?: string | null; qualityFloor?: number } = {},
+  options: MappingOptions = {},
 ): ParseOutcome {
   const body = text.replace(/^\uFEFF/, '');
   if (!body.trim()) return { ok: false, error: 'The file is empty.' };
   if (looksLikeVcf(body)) return applyVcfMapping(body, mapping, options);
   const table = tableText(body);
   if (!table) return { ok: false, error: 'The file has no header row.' };
+  if (table.truncated) {
+    return {
+      ok: false,
+      error: `The file has more than ${MAX_IMPORT_ROWS.toLocaleString()} rows. Split it or import a smaller region.`,
+    };
+  }
   if (isPlinkHeader(table.header)) return applyPlinkMapping(table.header, table.rows, mapping, options);
   return applyTableMapping(table.header, table.rows, mapping, options);
 }

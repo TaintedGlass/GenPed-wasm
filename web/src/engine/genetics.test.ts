@@ -851,6 +851,64 @@ describe('selection-only solves', () => {
     expect(ar.couple).toBeNull();
     expect(ar.truncationReason).toMatch(/memory cap/);
     expect(ar.explanation).toBe(base.modes.find((m) => m.mode === 'AutosomalRecessive')!.explanation);
+    // A refused selection has no computed target evidence. It used to read as
+    // 0 (the best possible value), so the refused AR mode could top the
+    // Inspector's per-person posterior.
+    const arEntry = partial.targetModelPosterior[0]?.posterior.find(
+      (entry) => entry.mode === 'AutosomalRecessive',
+    );
+    expect(arEntry?.weight).toBe(0);
+  });
+
+  it('does not explain a ruled-out mode as consistent under full penetrance', () => {
+    // Penetrance 0 makes an affected person impossible under the configured
+    // model, while a full-penetrance assignment still fits the phenotype.
+    const report = analyzePedigree({
+      schema_version: 1,
+      persons: [p('A', 'Female', true)],
+      config: { ...DEFAULT_CONFIG, penetrance: 0, allele_freq_q: 0.01 },
+    });
+    expect(report.modes.filter((mode) => mode.strictFeasible).length).toBeGreaterThan(0);
+    for (const mode of report.modes) {
+      expect(mode.status).toBe('RuledOut');
+      expect(mode.explanation).not.toContain(
+        'At least one complete genotype assignment is consistent',
+      );
+      if (mode.strictFeasible) {
+        expect(mode.explanation).toContain('ruled out under the configured parameters');
+      }
+    }
+  });
+
+  it('treats an unreadable per-call error rate as absent, like the Wasm boundary', () => {
+    const persons = [p('F', 'Male', false), p('M', 'Female', false), p('C', 'Male', true, 'M', 'F')];
+    const input = {
+      schema_version: 1,
+      persons,
+      config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
+    };
+    const batch = analyzePedigree({
+      ...input,
+      marker_evidence: [{ marker_id: 'rs', observed_dosages: { F: 2, C: 1 }, error_rate: 0.2 }],
+    });
+    const unreadable = analyzePedigree({
+      ...input,
+      marker_evidence: [
+        {
+          marker_id: 'rs',
+          observed_dosages: { F: 2, C: 1 },
+          error_rate: 0.2,
+          error_rates: { F: Number.NaN, C: Number.POSITIVE_INFINITY },
+        },
+      ],
+    });
+    // NaN used to normalise to 0, a perfect assay, while the boundary dropped
+    // it and the Rust side fell back to the batch rate.
+    expect(unreadable.modes.map((mode) => mode.logLikelihood)).toEqual(
+      batch.modes.map((mode) => mode.logLikelihood),
+    );
+    // The batch rate is not a perfect assay, so this is not a vacuous equality.
+    expect(batch.modes.some((mode) => Number.isFinite(mode.logLikelihood))).toBe(true);
   });
 
   it('leaves the cached evidence alone when no person is selected', () => {

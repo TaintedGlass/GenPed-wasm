@@ -338,3 +338,47 @@ describe('applyMapping: PLINK .raw', () => {
     expect(outcome.result.samples).toEqual(['F1:S1', 'F2:S1']);
   });
 });
+
+describe('applyMapping: bounded and injective projections', () => {
+  it('keeps a marker id that starts with #', () => {
+    const outcome = applyMapping('chrom,pos,marker,S1\n1,100,#rs1,AG\n', mappingOf({
+      chromosome: 'chrom',
+      position: 'pos',
+      markerId: 'marker',
+      samples: { S1: 'p1' },
+    }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers.map((marker) => marker.id)).toEqual(['#rs1']);
+    expect(outcome.result.calls).toHaveLength(1);
+  });
+
+  it('does not round a PLINK coordinate past 2^53', () => {
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE 1:9007199254740993\nF1 S1 0 0 1 -9 1\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0]).toMatchObject({ chromosome: '0', position: 0 });
+    expect(outcome.result.warnings.join(' ')).toMatch(/no coordinates/);
+  });
+
+  it('refuses a projection past the row cap', () => {
+    const outcome = applyMapping(
+      'chrom,pos,S1\n1,100,AG\n1,200,AG\n',
+      mappingOf({ chromosome: 'chrom', position: 'pos', samples: { S1: 'p1' } }),
+      { limits: { rows: 1 } },
+    );
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain('more than 1 rows');
+  });
+
+  it('refuses a projection past the call cap before writing every line', () => {
+    const outcome = applyMapping(
+      'chrom,pos,S1,S2,S3\n1,100,AG,AG,AG\n1,200,AG,AG,AG\n',
+      mappingOf({ chromosome: 'chrom', position: 'pos', samples: { S1: 'p1', S2: 'p2', S3: 'p3' } }),
+      { limits: { calls: 2 } },
+    );
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain('more than 2 calls');
+  });
+});

@@ -42,11 +42,22 @@ export interface ParsedImport {
 
 export type ParseOutcome = { ok: true; result: ParsedImport } | { ok: false; error: string };
 
+export interface ImportLimits {
+  rows: number;
+  samples: number;
+  calls: number;
+}
+
 export interface ImportOptions {
   /** Overrides whatever the file states. Used when the user resolves ambiguity. */
   assembly?: string | null;
   /** Calls below this quality are marked `LowQuality`. Default 20 (Phred). */
   qualityFloor?: number;
+  /**
+   * Tighter caps for tests or a caller with its own budget. Values above the
+   * exported constants are clamped to them, so this can only narrow.
+   */
+  limits?: Partial<ImportLimits>;
 }
 
 const DEFAULT_QUALITY_FLOOR = 20;
@@ -61,6 +72,11 @@ const DEFAULT_QUALITY_FLOOR = 20;
  */
 export const MAX_IMPORT_ROWS = 2_000_000;
 export const MAX_IMPORT_SAMPLES = 100_000;
+/**
+ * Calls, not rows: a wide table is rows × samples, so the row and sample caps
+ * alone would still allow billions of calls. 20× the documented 100k-call use.
+ */
+export const MAX_IMPORT_CALLS = 2_000_000;
 
 /** Per-row warnings kept verbatim; the rest become one counted line. */
 const ROW_WARNING_SAMPLE = 50;
@@ -90,12 +106,46 @@ function rowWarnings(): RowWarnings {
   };
 }
 
-function tooManyRows(): string {
-  return `The file has more than ${MAX_IMPORT_ROWS.toLocaleString()} rows. Split it or import a smaller region.`;
+function limitsOf(options: ImportOptions): ImportLimits {
+  return {
+    rows: Math.min(MAX_IMPORT_ROWS, options.limits?.rows ?? MAX_IMPORT_ROWS),
+    samples: Math.min(MAX_IMPORT_SAMPLES, options.limits?.samples ?? MAX_IMPORT_SAMPLES),
+    calls: Math.min(MAX_IMPORT_CALLS, options.limits?.calls ?? MAX_IMPORT_CALLS),
+  };
 }
 
-function tooManySamples(): string {
-  return `The file names more than ${MAX_IMPORT_SAMPLES.toLocaleString()} samples. Split it or import a narrower set.`;
+function tooManyRows(limit = MAX_IMPORT_ROWS): string {
+  return `The file has more than ${limit.toLocaleString()} rows. Split it or import a smaller region.`;
+}
+
+function tooManySamples(limit = MAX_IMPORT_SAMPLES): string {
+  return `The file names more than ${limit.toLocaleString()} samples. Split it or import a narrower set.`;
+}
+
+function tooManyCalls(limit = MAX_IMPORT_CALLS): string {
+  return `The file holds more than ${limit.toLocaleString()} calls. Split it or import a smaller region.`;
+}
+
+/**
+ * Split on line breaks without materialising every line first.
+ *
+ * A byte-capped file can still hold millions of short lines; stopping at
+ * `max + 1` keeps the refusal cheap and the array bounded.
+ */
+export function splitLines(
+  text: string,
+  max = Number.POSITIVE_INFINITY,
+): { lines: string[]; truncated: boolean } {
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i <= text.length; i += 1) {
+    if (i !== text.length && text[i] !== '\n') continue;
+    const end = i > start && text[i - 1] === '\r' ? i - 1 : i;
+    lines.push(text.slice(start, end));
+    start = i + 1;
+    if (lines.length > max) return { lines, truncated: true };
+  }
+  return { lines, truncated: false };
 }
 
 /**
@@ -191,13 +241,15 @@ export function detectDelimiter(text: string): '\t' | ',' {
 export function splitRecords(
   text: string,
   delimiter: string,
-): { records: string[][]; unterminatedQuote: boolean } {
+  maxRecords = Number.POSITIVE_INFINITY,
+): { records: string[][]; unterminatedQuote: boolean; truncated: boolean } {
   const records: string[][] = [];
   let record: string[] = [];
   let field = '';
   let fieldQuoted = false;
   let inQuotes = false;
   let comment = false;
+  let truncated = false;
   const pushField = () => {
     // A quoted field is data as written: trimming it would eat a deliberate
     // leading space that the exporter quoted to preserve.
@@ -252,16 +304,24 @@ export function splitRecords(
       if (text[i + 1] === '\n') i += 1;
       pushRecord();
       i += 1;
+      if (records.length > maxRecords) {
+        truncated = true;
+        break;
+      }
     } else if (ch === '\n') {
       pushRecord();
       i += 1;
+      if (records.length > maxRecords) {
+        truncated = true;
+        break;
+      }
     } else {
       field += ch;
       i += 1;
     }
   }
-  if (field !== '' || record.length > 0 || comment) pushRecord();
-  return { records, unterminatedQuote: inQuotes };
+  if (!truncated && (field !== '' || record.length > 0 || comment)) pushRecord();
+  return { records, unterminatedQuote: inQuotes, truncated };
 }
 
 /**
@@ -274,11 +334,11 @@ export function splitRecords(
  * guarded on export but not unguarded here would come back as `'|cmd`.
  */
 export function unescapeFormulaGuard(value: string): string {
-  // A literal value that began with `'` + a leader was written with two
-  // apostrophes, so the first one comes off and the second stays as data.
-  const literal = value.replace(/^(\s*)''([=+@|%-])/, "$1'$2");
-  if (literal !== value) return literal;
-  return value.replace(/^(\s*)'([=+@|%-])/, '$1$2');
+  // One apostrophe is the guard `csvCell` added; any before it were data,
+  // written one longer on export, so exactly one comes off.
+  const match = /^(\s*)('+)([=+@|%-])/.exec(value);
+  if (!match) return value;
+  return `${match[1]}${match[2].slice(1)}${value.slice(match[0].length - 1)}`;
 }
 
 function nullable(value: string | undefined): string | null {
@@ -474,24 +534,55 @@ function markerFrom(parts: {
   };
 }
 
-/** True when two rows describe the same variant and annotation, not merely the same id. */
-function sameVariant(a: Marker, b: Marker): boolean {
+/**
+ * True when two rows describe the same variant: same place, same alleles.
+ *
+ * Annotation (gene, rsID, assembly) is deliberately not part of it. A long
+ * table often states a marker's annotation on its first row and leaves later
+ * rows blank; comparing annotation here dropped every later call.
+ */
+function sameVariantIdentity(a: Marker, b: Marker): boolean {
   return (
     a.chromosome === b.chromosome &&
     a.position === b.position &&
     (a.ref ?? '').toUpperCase() === (b.ref ?? '').toUpperCase() &&
-    (a.alt ?? '').toUpperCase() === (b.alt ?? '').toUpperCase() &&
-    // A second row that names a different gene, rsID or assembly for the same
-    // coordinates is a disagreement, not a harmless repeat: silently keeping
-    // the first annotation would lose what the file said.
-    (a.gene ?? '') === (b.gene ?? '') &&
-    (a.rsid ?? '') === (b.rsid ?? '') &&
-    (a.assembly ?? '') === (b.assembly ?? '')
+    (a.alt ?? '').toUpperCase() === (b.alt ?? '').toUpperCase()
   );
 }
 
 /**
- * The variant identity `sameVariant` compares, as one string: chromosome,
+ * Fill annotation a repeated row adds to the stored marker.
+ *
+ * A blank cell is not a disagreement: it states nothing. Two different
+ * non-blank values are, and are returned so the caller can say the first was
+ * kept instead of silently choosing one.
+ */
+function mergeAnnotation(
+  stored: Marker,
+  incoming: Marker,
+): { marker: Marker; conflicts: string[] } {
+  const conflicts: string[] = [];
+  const pick = (field: 'gene' | 'rsid' | 'assembly'): string | null => {
+    const first = stored[field];
+    const next = incoming[field];
+    if (first && next && first !== next) conflicts.push(field);
+    return first ?? next;
+  };
+  const merged = {
+    ...stored,
+    gene: pick('gene'),
+    rsid: pick('rsid'),
+    assembly: pick('assembly'),
+  };
+  const changed =
+    merged.gene !== stored.gene ||
+    merged.rsid !== stored.rsid ||
+    merged.assembly !== stored.assembly;
+  return { marker: changed ? merged : stored, conflicts };
+}
+
+/**
+ * The variant identity `sameVariantIdentity` compares, as one string: chromosome,
  * position and upper-cased alleles. A Set of these answers “have I seen this
  * exact variant under any id?” in O(1) instead of rescanning every marker.
  */
@@ -536,8 +627,9 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   const qualityFloor = options.qualityFloor ?? DEFAULT_QUALITY_FLOOR;
   const warnings: string[] = [];
   let statedAssembly: string | null = null;
-  const lines = text.split(/\r?\n/);
-  if (lines.length > MAX_IMPORT_ROWS) return { ok: false, error: tooManyRows() };
+  const limits = limitsOf(options);
+  const { lines, truncated } = splitLines(text, limits.rows);
+  if (truncated) return { ok: false, error: tooManyRows(limits.rows) };
   let headerIndex = -1;
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -561,11 +653,16 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   const sourceHeader = ['#CHROM', ...header.slice(1)];
   const sampleColumns = header.slice(9);
   if (sampleColumns.length === 0) return { ok: false, error: 'This VCF has no sample columns.' };
+  // The raw column count, before duplicates collapse: a header repeating one
+  // name 100k times names one sample but still costs 100k columns.
+  if (sampleColumns.length > limits.samples) {
+    return { ok: false, error: tooManySamples(limits.samples) };
+  }
   // A repeated or unnamed sample column is one sample: the call key already
   // collapses it, and listing it twice makes the sample picker show it twice.
   const samples = [...new Set(sampleColumns.filter((sample) => sample !== ''))];
-  if (samples.length > MAX_IMPORT_SAMPLES) {
-    return { ok: false, error: tooManySamples() };
+  if (samples.length > limits.samples) {
+    return { ok: false, error: tooManySamples(limits.samples) };
   }
   if (samples.length !== sampleColumns.length) {
     warnings.push(
@@ -623,7 +720,7 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
     });
     const existingMarker = seenMarkers.get(marker.id);
     if (existingMarker) {
-      if (sameVariant(existingMarker, marker)) {
+      if (sameVariantIdentity(existingMarker, marker)) {
         duplicates += 1;
         continue;
       }
@@ -722,6 +819,7 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
       }
 
       if (resolution.unrecognised) unrecognisedVcf += 1;
+      if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
       calls.push({
         markerId: marker.id,
         sample,
@@ -763,10 +861,15 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
 
 function parseTable(text: string, options: ImportOptions): ParseOutcome {
   const qualityFloor = options.qualityFloor ?? DEFAULT_QUALITY_FLOOR;
+  const limits = limitsOf(options);
   const delimiter = detectDelimiter(text);
-  const { records, unterminatedQuote } = splitRecords(text, delimiter);
-  if (records.length > MAX_IMPORT_ROWS) {
-    return { ok: false, error: tooManyRows() };
+  const { records, unterminatedQuote, truncated } = splitRecords(
+    text,
+    delimiter,
+    limits.rows,
+  );
+  if (truncated || records.length > limits.rows) {
+    return { ok: false, error: tooManyRows(limits.rows) };
   }
   // Comments are already gone: `splitRecords` drops an unquoted `#` line and
   // keeps a quoted one, so a data row beginning with `#` is not mistaken for
@@ -839,14 +942,24 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   const markers: Marker[] = [];
   const calls: ParsedImport['calls'] = [];
   const markerById = new Map<string, Marker>();
+  // Where each stored marker sits in `markers`, so a merged annotation can
+  // replace it without rescanning the array.
+  const markerIndexById = new Map<string, number>();
   const seenCalls = new Set<string>();
   // One entry per distinct person, in file order: a repeated header name names
   // the same sample, and the call key already keeps only its first call.
   const samples = longFormat
     ? []
     : [...new Set(sampleColumns.map((column) => column.label))];
-  if (samples.length > MAX_IMPORT_SAMPLES) {
-    return { ok: false, error: tooManySamples() };
+  // Raw columns first: a header repeating one sample name costs a column per
+  // repeat, and deduplicating before the cap would hide that. A long table
+  // names its sample in one canonical column; extra header cells there are
+  // ignored metadata, not samples.
+  if (
+    !longFormat &&
+    (sampleColumns.length > limits.samples || samples.length > limits.samples)
+  ) {
+    return { ok: false, error: tooManySamples(limits.samples) };
   }
   // Membership twin of `samples` for the long-format accumulation below: one
   // Set lookup per row instead of scanning every sample seen so far.
@@ -890,7 +1003,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
     });
     const storedMarker = markerById.get(marker.id);
     if (storedMarker) {
-      if (!sameVariant(storedMarker, marker)) {
+      if (!sameVariantIdentity(storedMarker, marker)) {
         // Resolving this row against its own alleles while the stored marker
         // keeps the first row's would record a genotype the marker cannot
         // explain. Say so and skip rather than store the contradiction.
@@ -899,9 +1012,39 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
         );
         continue;
       }
+      if (
+        storedMarker.assembly &&
+        marker.assembly &&
+        storedMarker.assembly !== marker.assembly
+      ) {
+        // Assembly is the coordinate space, not annotation: the same numbers
+        // under GRCh37 and GRCh38 are not the same place.
+        rowNotes.add(
+          `Line ${i + 1} repeats marker ${marker.id} with a different assembly (${storedMarker.assembly} vs ${marker.assembly}); skipped.`,
+        );
+        continue;
+      }
+      // Annotation differences are not a new variant: fill what the stored
+      // marker lacks, and report a real disagreement instead of dropping the
+      // row (which used to lose every later call in a long table).
+      const merged = mergeAnnotation(storedMarker, marker);
+      if (merged.conflicts.length > 0) {
+        rowNotes.add(
+          `Line ${i + 1} repeats marker ${marker.id} with a different ${merged.conflicts.join('/')} annotation; the first was kept.`,
+        );
+      }
+      if (merged.marker !== storedMarker) {
+        markerById.set(marker.id, merged.marker);
+        markers[markerIndexById.get(marker.id)!] = merged.marker;
+        // A kept repeat stating an assembly is as good a default as a first
+        // row: later rows without one must agree with this marker.
+        if (statedAssembly === null && merged.marker.assembly !== null) {
+          statedAssembly = merged.marker.assembly;
+        }
+      }
       // In a long table a marker repeats once per individual; that is not a
       // duplicate. Every call is read against the marker that was stored.
-      marker = storedMarker;
+      marker = merged.marker;
       if (!longFormat) {
         duplicates += 1;
         continue;
@@ -910,6 +1053,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       // The assembly becomes the file's default only when a *kept* row states
       // it. A skipped collision must not lend its assembly to every marker.
       if (statedAssembly === null && rowAssembly !== null) statedAssembly = rowAssembly;
+      markerIndexById.set(marker.id, markers.length);
       markerById.set(marker.id, marker);
       markers.push(marker);
     }
@@ -923,8 +1067,8 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       if (!seenSamples.has(sample)) {
         seenSamples.add(sample);
         samples.push(sample);
-        if (samples.length > MAX_IMPORT_SAMPLES) {
-          return { ok: false, error: tooManySamples() };
+        if (samples.length > limits.samples) {
+          return { ok: false, error: tooManySamples(limits.samples) };
         }
       }
       const key = pairKey(marker.id, sample);
@@ -966,6 +1110,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
         callStatus = 'LowQuality';
       }
       if (resolution.unrecognised) unrecognised += 1;
+      if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
       calls.push({
         markerId: marker.id,
         sample,
@@ -989,6 +1134,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       seenCalls.add(key);
       const resolution = resolveCell(cells[column.index], ref, alt, null, qualityFloor);
       if (resolution.unrecognised) unrecognised += 1;
+      if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
       calls.push({
         markerId: marker.id,
         sample: column.label,

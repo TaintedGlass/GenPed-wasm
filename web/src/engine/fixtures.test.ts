@@ -212,6 +212,29 @@ describe('reference fixtures', () => {
         target: null,
       },
       {
+        // Full penetrance can explain this pattern but the configured model
+        // cannot: the status is RuledOut while `strictFeasible` is true, so
+        // the explanation must not read as a clean bill of health. Pinned
+        // word for word against the Rust port.
+        name: 'zero-penetrance',
+        persons: [p('A', 'Female', true)],
+        config: { ...DEFAULT_CONFIG, penetrance: 0, allele_freq_q: 0.01 },
+        target: null,
+      },
+      {
+        // An empty parent id is no link in both engines. Rust used to look up
+        // id "" and condition the child on that person; TypeScript treats the
+        // id as falsey and ignores it. The two reports must agree.
+        name: 'empty-parent-id',
+        persons: [
+          { ...p('', 'Female', false) },
+          p('F', 'Male', true),
+          p('C', 'Male', true, '', 'F'),
+        ],
+        config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
+        target: 'C',
+      },
+      {
         name: 'incomplete-penetrance',
         persons: [p('F', 'Male', false), p('M', 'Female', false), p('C', 'Male', true, 'M', 'F')],
         config: { ...DEFAULT_CONFIG, penetrance: 0.5, allele_freq_q: 0.001 },
@@ -510,6 +533,9 @@ describe('reference fixtures', () => {
       });
       return {
         name: `preset:${preset.id}`,
+        // Display metadata too: the Rust preset table is a hand-kept mirror,
+        // and a drifted tag went unnoticed once already.
+        preset: { name: preset.name, tag: preset.tag },
         input: {
           schema_version: 1,
           persons: preset.persons,

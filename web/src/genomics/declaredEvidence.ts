@@ -78,6 +78,14 @@ export interface DeclaredEvidence {
   tables: DosageTable[];
   /** What the solver reads: one record per marker, or one per haplotype group. */
   records: MarkerEvidenceRecord[];
+  /**
+   * One entry per request, in the same order: the solver record it
+   * contributed, or null when it contributed none (a non-viable haplotype
+   * group keeps its table for display but is not sent as evidence).
+   * `records` omits the nulls, so only this list may be zipped with
+   * `requests`.
+   */
+  recordsByRequest: (MarkerEvidenceRecord | null)[];
 }
 
 /**
@@ -94,7 +102,12 @@ export interface HaplotypeDosageTable extends DosageTable {
   };
 }
 
-export const EMPTY_EVIDENCE: DeclaredEvidence = { requests: [], tables: [], records: [] };
+export const EMPTY_EVIDENCE: DeclaredEvidence = {
+  requests: [],
+  tables: [],
+  records: [],
+  recordsByRequest: [],
+};
 
 /**
  * The error rate a call's own quality implies.
@@ -214,6 +227,7 @@ export async function collectDeclaredEvidence(
   const kept: DeclaredMarker[] = [];
   const tables: DosageTable[] = [];
   const records: MarkerEvidenceRecord[] = [];
+  const recordsByRequest: (MarkerEvidenceRecord | null)[] = [];
 
   for (let index = 0; index < unique.length; index += 1) {
     const request = unique[index];
@@ -224,6 +238,7 @@ export async function collectDeclaredEvidence(
       // what the user asked to read.
       kept.push(request);
       tables.push(group.table);
+      recordsByRequest.push(group.record);
       if (group.record) records.push(group.record);
       continue;
     }
@@ -267,13 +282,15 @@ export async function collectDeclaredEvidence(
       }
     }
 
-    records.push({
+    const record: MarkerEvidenceRecord = {
       marker_id: request.markerId,
       observed_dosages: table.observed_dosages,
       error_rate: table.evidence_error_rate,
       ...(Object.keys(errorRates).length > 0 ? { error_rates: errorRates } : {}),
-    });
+    };
+    records.push(record);
+    recordsByRequest.push(record);
   }
 
-  return { requests: kept, tables, records };
+  return { requests: kept, tables, records, recordsByRequest };
 }

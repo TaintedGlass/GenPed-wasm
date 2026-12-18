@@ -86,12 +86,14 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
   for (const person of existing) register(person);
 
   const lines = text
-    .split(/\r?\n|;/)
-    .map((line, index) => ({ line: line.trim(), index }))
-    .filter((entry) => entry.line && !entry.line.startsWith('#'));
+    .split(/\r?\n/)
+    .flatMap((line, lineIndex) =>
+      line.split(';').map((segment) => ({ text: segment.trim(), line: lineIndex + 1 })),
+    )
+    .filter((entry) => entry.text && !entry.text.startsWith('#'));
 
-  for (const { line, index } of lines) {
-    const at = `Line ${index + 1}`;
+  for (const { text: line, line: lineNumber } of lines) {
+    const at = `Line ${lineNumber}`;
     const [headPart, parentPart = ''] = line.split(':');
     const tokens = headPart.trim().split(/\s+/).filter(Boolean);
     const label = tokens[0];
@@ -135,13 +137,18 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
     }
 
     // The sex says which role a parent takes; an unknown-sex parent fills
-    // whichever role is still free, in that order.
+    // whichever role is still free, in that order. Known sexes are assigned
+    // first: a female listed after an unknown-sex parent must still be the
+    // mother, not be pushed into the father slot by list order.
     let motherId: string | null = null;
     let fatherId: string | null = null;
     for (const parent of parents) {
       if (parent.sex === 'Female' && !motherId) motherId = parent.id;
       else if (parent.sex === 'Male' && !fatherId) fatherId = parent.id;
-      else if (!motherId) motherId = parent.id;
+    }
+    for (const parent of parents) {
+      if (parent.id === motherId || parent.id === fatherId) continue;
+      if (!motherId) motherId = parent.id;
       else if (!fatherId) fatherId = parent.id;
     }
 

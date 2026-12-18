@@ -8,6 +8,7 @@ import {
   coupleKey,
   parentCycleProblem,
   partnerSexConflict,
+  pairMemoKey,
   partnerIds,
   personIdProblem,
 } from './relationships';
@@ -42,6 +43,25 @@ describe('person ids', () => {
     expect(personIdProblem('tab\tid')).toMatch(/whitespace/);
     // PED spells “no person” as 0, so an id of "0" would vanish on round-trip.
     expect(personIdProblem('0')).toMatch(/“0”/);
+    // PLINK/PED's other missing-person code: same refusal as "0".
+    expect(personIdProblem('-9')).toMatch(/“-9”/);
+  });
+
+  it('treats an empty parent id as no link in the cycle walk', () => {
+    // A person literally named "" exists, and the child names "" as a parent
+    // while that person names the child: reading "" as a link invents a loop.
+    const cycle = parentCycleProblem([
+      { id: 'C', label: 'C', mother_id: '', father_id: null },
+      { id: '', label: 'ghost', mother_id: 'C', father_id: null },
+    ]);
+    expect(cycle).toBeNull();
+  });
+
+  it('keeps in-memory pair keys injective when an id contains the separator', () => {
+    // The stored couple form stays readable (`a|b`), but a memo must not read
+    // x + y|z and x|y + z as one pair.
+    expect(pairMemoKey('x', 'y|z')).not.toBe(pairMemoKey('x|y', 'z'));
+    expect(pairMemoKey('a', 'b')).toBe(pairMemoKey('b', 'a'));
   });
 
   it('lists the ambiguous ids in a chart', () => {
@@ -131,6 +151,17 @@ describe('partner links', () => {
     // a|b|c is three ids, not the pair (a, b): no partner is guessed.
     expect(partnerIds(persons, ['a|b|c'], 'a')).toEqual([]);
     expect(conflictingPartner(persons, ['a|b|c'], 'a', 'Female')).toBeNull();
+  });
+
+  it('treats an empty id as naming nobody', () => {
+    // Every child with no recorded parent has an empty parent id; the Rust
+    // partner walk filters it, so the TS lookup must not answer for it.
+    const persons = [
+      p('', 'Male'),
+      { ...p('C', 'Unknown'), mother_id: '' },
+      p('F', 'Male'),
+    ];
+    expect(partnerIds(persons, [], '')).toEqual([]);
   });
 });
 

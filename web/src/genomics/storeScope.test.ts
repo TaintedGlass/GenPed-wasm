@@ -11,9 +11,11 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_FILTER } from './filters';
 import {
   LEGACY_SCOPE,
+  MAX_COLLECT,
   MemoryDatabase,
   MemoryGenomicStore,
   runQuery,
+  type GenomicStore,
 } from './store';
 import type { AppliedImport } from './import';
 import type { GenotypeCall, Marker } from '../types/genomics';
@@ -137,6 +139,31 @@ describe('marker search reports its cap', () => {
     const page = await runQuery(store, { ...EMPTY_FILTER, search: 'rs' });
     expect(page.truncated).toBe(false);
     expect(page.total).toBe(5);
+  });
+
+  it('uses the window truncation flag rather than inferring it from the total', async () => {
+    const fake = (window: {
+      calls: [];
+      total: number;
+      truncated: boolean;
+    }) =>
+      ({
+        window: async () => window,
+        markersByIds: async () => new Map(),
+        searchMarkerIds: async () => ({ ids: [], truncated: false }),
+      }) as unknown as GenomicStore;
+
+    const exact = await runQuery(
+      fake({ calls: [], total: MAX_COLLECT + 1, truncated: false }),
+      EMPTY_FILTER,
+    );
+    expect(exact.truncated).toBe(false);
+
+    const cut = await runQuery(
+      fake({ calls: [], total: 1, truncated: true }),
+      EMPTY_FILTER,
+    );
+    expect(cut.truncated).toBe(true);
   });
 });
 

@@ -25,8 +25,9 @@
  * one gets a library record and an attachment, and its rows seed the library
  * copy when the dataset is attached somewhere else.
  *
- * Marker ids are scoped too: a marker is stored under `${scope}::${id}` and
- * carries the unscoped id in `markerId`. Two charts can import the same rsID
+ * Marker ids are scoped too: a marker is stored under a length-prefixed
+ * scope+id key and carries the unscoped id in `markerId`. Two charts can
+ * import the same rsID
  * with different REF/ALT without one overwriting the other's alleles. Rows
  * written before markers were scoped keep their plain id and are read as a
  * shared catalogue by every chart, so old datasets still resolve.
@@ -89,6 +90,23 @@ export function datasetScope(datasetId: string): string {
   return `${DATASET_SCOPE_PREFIX}${datasetId}`;
 }
 
+/**
+ * Injective storage keys for calls and markers.
+ *
+ * A separator like `::` is ambiguous: marker `m` + sample `a::b` and marker
+ * `m::a` + sample `b` both built `m::a::b`, so one record could overwrite the
+ * other. Length-prefixing each variable field before the separator keeps the
+ * key readable while making that collision impossible. The final field is raw:
+ * nothing follows it, so its start is fixed by the preceding lengths.
+ */
+function keyPart(value: string): string {
+  return `${value.length}:${value}`;
+}
+
+function callKey(scope: string, markerId: string, individualId: string): string {
+  return `${keyPart(scope)}:${keyPart(markerId)}:${individualId}`;
+}
+
 let datasetSequence = 0;
 
 /**
@@ -146,7 +164,7 @@ function chartCall(call: GenotypeCall, person: string, scope: string): GenotypeC
     ...call,
     scope,
     individualId: person,
-    id: `${scope}::${call.markerId}::${person}`,
+    id: callKey(scope, call.markerId, person),
   };
 }
 
@@ -170,7 +188,7 @@ export function buildLibraryDataset(
       ...call,
       scope: datasetScope(id),
       individualId: sample,
-      id: `${datasetScope(id)}::${call.markerId}::${sample}`,
+      id: callKey(datasetScope(id), call.markerId, sample),
     };
   });
   // Measured row by row, not by serialising the whole library into one string:
@@ -244,12 +262,32 @@ function markerVisibleTo(marker: StoredMarker, scope: string): boolean {
 }
 
 function markerKey(scope: string, id: string): string {
+  return `${keyPart(scope)}:${keyPart(id)}`;
+}
+
+/** Marker keys written before length-prefixing; still read and cleaned up. */
+function legacyMarkerKey(scope: string, id: string): string {
   return `${scope}::${id}`;
 }
 
 /** The primary-key range holding one scope's marker rows. */
 function markerRange(scope: string): IDBKeyRange {
-  return IDBKeyRange.bound(`${scope}::`, `${scope}::\uffff`);
+  const prefix = `${keyPart(scope)}:`;
+  // Every scoped key starts with `prefix`, which ends in ':'. Replacing that
+  // final ':' with ';' gives an exclusive upper bound covering every suffix.
+  return IDBKeyRange.bound(prefix, `${prefix.slice(0, -1)};`, false, true);
+}
+
+/**
+ * Pre-length-prefix marker keys, kept readable and deletable.
+ *
+ * The range is prefix-based, so it assumes what real scopes satisfy: no scope
+ * contains `::` (workbench, tab and dataset ids never do). A hand-made scope
+ * like `a::b` would share `a`'s legacy range; new keys have no such overlap.
+ */
+function legacyMarkerRange(scope: string): IDBKeyRange {
+  const prefix = `${scope}::`;
+  return IDBKeyRange.bound(prefix, `${prefix.slice(0, -1)};`, false, true);
 }
 
 export interface LoadedGenomics {
@@ -343,7 +381,7 @@ export interface GenomicStore {
   window(
     filter: GenomicFilter,
     w: { offset: number; limit: number; sortKey: SortKey; sortDir: SortDir },
-  ): Promise<{ calls: GenotypeCall[]; total: number }>;
+  ): Promise<{ calls: GenotypeCall[]; total: number; truncated: boolean }>;
   markersByIds(ids: string[]): Promise<Map<string, Marker>>;
   /**
    * Marker ids a search resolves to, plus whether the cap cut the result.
@@ -510,7 +548,11 @@ async function estimateStorage(): Promise<{
 
 /** Scope a call row: the id has to carry it, or two charts collide on one key. */
 function scoped(call: GenotypeCall, scope: string): GenotypeCall {
-  return { ...call, scope, id: `${scope}::${call.id}` };
+  return {
+    ...call,
+    scope,
+    id: callKey(scope, call.markerId, call.individualId),
+  };
 }
 
 /**
@@ -781,7 +823,7 @@ export class MemoryGenomicStore implements GenomicStore {
           ...call,
           scope: datasetScope(id),
           individualId: sample,
-          id: `${datasetScope(id)}::${call.markerId}::${sample}`,
+          id: callKey(datasetScope(id), call.markerId, sample),
         };
       }),
     );
@@ -842,7 +884,11 @@ export class MemoryGenomicStore implements GenomicStore {
     w: { offset: number; limit: number; sortKey: SortKey; sortDir: SortDir },
   ) {
     const collected = await this.collect(filter);
-    return { calls: sortAndSlice(collected.calls, w), total: collected.total };
+    return {
+      calls: sortAndSlice(collected.calls, w),
+      total: collected.total,
+      truncated: collected.total > collected.calls.length,
+    };
   }
 
   async markersByIds(ids: string[]): Promise<Map<string, Marker>> {
@@ -899,9 +945,7 @@ export class MemoryGenomicStore implements GenomicStore {
     this.db.calls = this.db.calls
       .filter((call) => call.scope !== LEGACY_SCOPE)
       .concat(
-        moved.map((call) =>
-          scoped({ ...call, id: `${call.markerId}::${call.individualId}` }, this.scope),
-        ),
+        moved.map((call) => scoped(call, this.scope)),
       );
     // The adopted calls now read their markers through this scope, so the
     // legacy marker rows move with them and this chart's old rows go (the
@@ -922,7 +966,7 @@ export class MemoryGenomicStore implements GenomicStore {
             ...call,
             scope: datasetScope(id),
             individualId: sample,
-            id: `${datasetScope(id)}::${call.markerId}::${sample}`,
+            id: callKey(datasetScope(id), call.markerId, sample),
           };
         }),
       );
@@ -1026,6 +1070,8 @@ export class IndexedDbGenomicStore implements GenomicStore {
    * so the next caller retries instead of reusing a rejection forever.
    */
   private dbPromise: Promise<IDBDatabase> | null = null;
+  /** Bumped by close() so an open that settles afterwards is discarded. */
+  private openGeneration = 0;
 
   /** Open the database, so a caller can yield before acting on shared rows. */
   async ready(): Promise<void> {
@@ -1039,7 +1085,14 @@ export class IndexedDbGenomicStore implements GenomicStore {
     // compare against that - comparing against the raw `opening` was
     // always false, and a failed open stayed cached forever instead of
     // being retried by the next caller.
+    const generation = this.openGeneration;
     const opening = this.openDatabase().then((db) => {
+      if (generation !== this.openGeneration) {
+        // close() ran while this open was pending. Close the handle we just
+        // obtained and fail this caller rather than leaking a connection.
+        db.close();
+        throw new Error('The genomic store was closed while opening.');
+      }
       this.db = db;
       return db;
     });
@@ -1162,22 +1215,31 @@ export class IndexedDbGenomicStore implements GenomicStore {
     });
   }
 
-  /** Marker rows of one scope, from the primary-key range. */
+  /** Marker rows of one scope, including rows under the old key format. */
   private async markersForScope(
     transaction: IDBTransaction,
     scope: string,
   ): Promise<(StoredMarker & { markerId?: string })[]> {
-    return new Promise((resolve, reject) => {
-      const found: (StoredMarker & { markerId?: string })[] = [];
-      const cursor = transaction.objectStore('markers').openCursor(markerRange(scope));
-      cursor.onsuccess = () => {
-        const position = cursor.result;
-        if (!position) return resolve(found);
-        found.push(position.value as StoredMarker & { markerId?: string });
-        position.continue();
-      };
-      cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
-    });
+    const found: (StoredMarker & { markerId?: string })[] = [];
+    const seen = new Set<string>();
+    for (const range of [markerRange(scope), legacyMarkerRange(scope)]) {
+      await new Promise<void>((resolve, reject) => {
+        const cursor = transaction.objectStore('markers').openCursor(range);
+        cursor.onsuccess = () => {
+          const position = cursor.result;
+          if (!position) return resolve();
+          const row = position.value as StoredMarker & { markerId?: string };
+          const id = row.markerId ?? row.id;
+          if (!seen.has(id)) {
+            seen.add(id);
+            found.push(row);
+          }
+          position.continue();
+        };
+        cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
+      });
+    }
+    return found;
   }
 
   /**
@@ -1271,20 +1333,23 @@ export class IndexedDbGenomicStore implements GenomicStore {
       };
       cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
     });
-    // Marker rows are keyed `${scope}::${id}`, so a primary-key range deletes
-    // exactly this chart's records. Pre-scope rows have plain ids and survive
-    // as the shared catalogue.
+    // Marker rows are keyed by a length-prefixed scope+id key, so a
+    // primary-key range deletes exactly this chart's records. Rows written
+    // under the old `::` key still go with it; pre-scope rows have plain ids
+    // and survive as the shared catalogue.
     const markerStore = transaction.objectStore('markers');
-    await new Promise<void>((resolve, reject) => {
-      const cursor = markerStore.openCursor(markerRange(scope));
-      cursor.onsuccess = () => {
-        const position = cursor.result;
-        if (!position) return resolve();
-        position.delete();
-        position.continue();
-      };
-      cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
-    });
+    for (const range of [markerRange(scope), legacyMarkerRange(scope)]) {
+      await new Promise<void>((resolve, reject) => {
+        const cursor = markerStore.openCursor(range);
+        cursor.onsuccess = () => {
+          const position = cursor.result;
+          if (!position) return resolve();
+          position.delete();
+          position.continue();
+        };
+        cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
+      });
+    }
   }
 
   /** The pre-library clear: this scope's rows and its dataset record. */
@@ -1350,7 +1415,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
     for (const marker of built.markers) {
       masterMarkerStore.put({
         ...marker,
-        id: `${id}::${marker.id}`,
+        id: markerKey(id, marker.id),
         markerId: marker.id,
         datasetId: id,
         scope: datasetScope(id),
@@ -1587,7 +1652,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
           ...call,
           scope: datasetScope(id),
           individualId: sample,
-          id: `${datasetScope(id)}::${call.markerId}::${sample}`,
+          id: callKey(datasetScope(id), call.markerId, sample),
           datasetId: id,
         };
       });
@@ -1595,7 +1660,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
       masterMarkers = (await this.markersForScope(transaction, source)).map(
         ({ scope: _scope, markerId, ...marker }) => ({
           ...marker,
-          id: `${id}::${markerId ?? marker.id}`,
+          id: markerKey(id, markerId ?? marker.id),
           markerId: markerId ?? marker.id,
           datasetId: id,
           scope: datasetScope(id),
@@ -1665,7 +1730,9 @@ export class IndexedDbGenomicStore implements GenomicStore {
     const legacyCalls = await request(
       callStore.index('scope').count(IDBKeyRange.only(LEGACY_SCOPE)),
     );
-    const legacyMarkers = await request(markerStore.count(markerRange(LEGACY_SCOPE)));
+    const legacyMarkers =
+      (await request(markerStore.count(markerRange(LEGACY_SCOPE)))) +
+      (await request(markerStore.count(legacyMarkerRange(LEGACY_SCOPE))));
     // Nothing left to adopt. Clicking a stale "attach" offer (another chart
     // adopted it first) must not wipe the dataset this chart already has.
     if (!legacyDataset && legacyCalls === 0 && legacyMarkers === 0) return 0;
@@ -1673,19 +1740,21 @@ export class IndexedDbGenomicStore implements GenomicStore {
     await this.dropScope(transaction);
     // The adopted calls read their markers through this scope now, so the
     // legacy marker rows move with them.
-    await new Promise<void>((resolve, reject) => {
-      const cursor = markerStore.openCursor(markerRange(LEGACY_SCOPE));
-      cursor.onsuccess = () => {
-        const position = cursor.result;
-        if (!position) return resolve();
-        const row = position.value as StoredMarker & { markerId?: string };
-        const id = row.markerId ?? row.id;
-        position.delete();
-        markerStore.put({ ...row, id: markerKey(this.scope, id), markerId: id, scope: this.scope });
-        position.continue();
-      };
-      cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
-    });
+    for (const range of [markerRange(LEGACY_SCOPE), legacyMarkerRange(LEGACY_SCOPE)]) {
+      await new Promise<void>((resolve, reject) => {
+        const cursor = markerStore.openCursor(range);
+        cursor.onsuccess = () => {
+          const position = cursor.result;
+          if (!position) return resolve();
+          const row = position.value as StoredMarker & { markerId?: string };
+          const id = row.markerId ?? row.id;
+          position.delete();
+          markerStore.put({ ...row, id: markerKey(this.scope, id), markerId: id, scope: this.scope });
+          position.continue();
+        };
+        cursor.onerror = () => reject(cursor.error ?? new Error('Cursor failed'));
+      });
+    }
     let moved = 0;
     await new Promise<void>((resolve, reject) => {
       const cursor = callStore.index('scope').openCursor(IDBKeyRange.only(LEGACY_SCOPE));
@@ -1696,14 +1765,16 @@ export class IndexedDbGenomicStore implements GenomicStore {
         // Re-key through delete + put: the scope is part of the primary key, so
         // an update would leave the old row in place.
         callStore.delete(position.primaryKey);
-        // Rebuild the canonical id from its parts: a row written before the
-        // chart split is keyed `marker::individual`, and a row written after
-        // it is keyed `::marker::individual` (the empty legacy scope). Both
-        // become `marker::individual` before the new scope is added, so no
-        // marker is ever dropped.
-        callStore.put(
-          scoped({ ...row, id: `${row.markerId}::${row.individualId}` }, this.scope),
-        );
+        // A mangled row with no marker or person cannot be re-keyed. Skipping
+        // it (rather than throwing inside onsuccess, which left the promise
+        // pending forever) lets the rest of the adoption finish.
+        if (!row.markerId || !row.individualId) {
+          position.continue();
+          return;
+        }
+        // Rebuild the canonical scoped key from the row's fields, so a row
+        // written under any older key format keeps its marker and person.
+        callStore.put(scoped(row, this.scope));
         moved += 1;
         position.continue();
       };
@@ -1723,7 +1794,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
           ...call,
           scope: datasetScope(id),
           individualId: sample,
-          id: `${datasetScope(id)}::${call.markerId}::${sample}`,
+          id: callKey(datasetScope(id), call.markerId, sample),
           datasetId: id,
         });
       }
@@ -1733,7 +1804,7 @@ export class IndexedDbGenomicStore implements GenomicStore {
         const plainId = markerId ?? marker.id;
         masterMarkerStore.put({
           ...marker,
-          id: `${id}::${plainId}`,
+          id: markerKey(id, plainId),
           markerId: plainId,
           datasetId: id,
           scope: datasetScope(id),
@@ -1803,8 +1874,8 @@ export class IndexedDbGenomicStore implements GenomicStore {
   async window(
     filter: GenomicFilter,
     w: { offset: number; limit: number; sortKey: SortKey; sortDir: SortDir },
-  ): Promise<{ calls: GenotypeCall[]; total: number }> {
-    if (!hasIndexedDb()) return { calls: [], total: 0 };
+  ): Promise<{ calls: GenotypeCall[]; total: number; truncated: boolean }> {
+    if (!hasIndexedDb()) return { calls: [], total: 0, truncated: false };
     const db = await this.open();
     const typed = await this.indexFor(filter);
 
@@ -1850,18 +1921,26 @@ export class IndexedDbGenomicStore implements GenomicStore {
           };
           cursorRequest.onerror = () => reject(cursorRequest.error ?? new Error('Cursor failed'));
         });
-        return { calls, total };
+        return { calls, total, truncated: false };
       }
 
       // Keyed filter: the key already bounds the match set, so sort that subset.
       // The total must be the scoped one from the cursor: the plain index
       // count above spans every chart's scope and would inflate the pager.
       const keyed = await this.collect(filter);
-      return { calls: sortAndSlice(keyed.calls, w), total: keyed.total };
+      return {
+        calls: sortAndSlice(keyed.calls, w),
+        total: keyed.total,
+        truncated: keyed.total > keyed.calls.length,
+      };
     }
 
     const collected = await this.collect(filter);
-    return { calls: sortAndSlice(collected.calls, w), total: collected.total };
+    return {
+      calls: sortAndSlice(collected.calls, w),
+      total: collected.total,
+      truncated: collected.total > collected.calls.length,
+    };
   }
 
   async markersByIds(ids: string[]): Promise<Map<string, Marker>> {
@@ -1872,10 +1951,13 @@ export class IndexedDbGenomicStore implements GenomicStore {
     const store = transaction.objectStore('markers');
     await Promise.all(
       ids.map(async (id) => {
-        // This chart's own record first; the pre-scope shared row is the
-        // fallback for datasets imported before markers were scoped.
+        // This chart's own record first; a row under the old `::` key and
+        // then the pre-scope shared row are fallbacks for existing databases.
         const row =
           ((await request(store.get(markerKey(this.scope, id)))) as StoredMarker | undefined) ??
+          ((await request(store.get(legacyMarkerKey(this.scope, id)))) as
+            | StoredMarker
+            | undefined) ??
           ((await request(store.get(id))) as StoredMarker | undefined);
         if (!row) return;
         const { markerId, ...marker } = row as StoredMarker & { markerId?: string };
@@ -2014,6 +2096,9 @@ export class IndexedDbGenomicStore implements GenomicStore {
    * handle.
    */
   close(): void {
+    // Invalidate an in-flight open too: its resolution must close the handle
+    // it obtained instead of installing it after the caller released us.
+    this.openGeneration += 1;
     const db = this.db;
     this.db = null;
     this.dbPromise = null;
@@ -2048,13 +2133,18 @@ export async function runQuery(
     resolved = { ...filter, markerIds: search.ids };
   }
 
-  const { calls, total } = await store.window(resolved, { offset, limit, sortKey, sortDir });
+  const { calls, total, truncated } = await store.window(resolved, {
+    offset,
+    limit,
+    sortKey,
+    sortDir,
+  });
   const markers = await store.markersByIds([...new Set(calls.map((call) => call.markerId))]);
   return {
     rows: calls.map((call) => ({ call, marker: markers.get(call.markerId) ?? null })),
     total,
     offset,
     limit,
-    truncated: searchTruncated || total > MAX_COLLECT,
+    truncated: searchTruncated || truncated,
   };
 }

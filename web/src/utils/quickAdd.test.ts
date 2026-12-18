@@ -45,6 +45,22 @@ describe('parseQuickAdd', () => {
     });
   });
 
+  it('gives a known-sex parent its role even when an unknown-sex parent comes first', () => {
+    // The unknown-sex I-1 used to take the mother slot, pushing the female
+    // I-2 into father_id: a woman recorded as a father.
+    const result = parseQuickAdd('I-1 U U\nI-2 F U\nIII-1 F affected : I-1, I-2', []);
+    expect(result.persons[2]).toMatchObject({
+      mother_id: result.persons[1].id,
+      father_id: result.persons[0].id,
+    });
+  });
+
+  it('reports warnings on the physical line, not the ; segment index', () => {
+    const result = parseQuickAdd('A M U; B M U\nC M U : Nobody', []);
+    expect(result.warnings.some((warning) => warning.startsWith('Line 2:'))).toBe(true);
+    expect(result.warnings.some((warning) => warning.startsWith('Line 3:'))).toBe(false);
+  });
+
   it('warns instead of guessing when a parent name is unknown or ambiguous', () => {
     const existing = [person('p1', 'A', 'Male'), person('p2', 'A', 'Female')];
     const result = parseQuickAdd('C M A : A\nD M A : Nobody', existing);

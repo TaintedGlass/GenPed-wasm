@@ -235,3 +235,21 @@ fn a_malformed_couple_pair_is_skipped_not_rejected() {
         Some(vec![vec!["A".to_string(), "B".to_string()]])
     );
 }
+
+#[test]
+fn integral_floats_read_as_generation_and_schema_version() {
+    // JSON does not distinguish `1` from `1.0`; the TypeScript engine reads
+    // both as integers, so a Python exporter must not be rejected.
+    let payload = r#"{
+      "schema_version": 1.0,
+      "persons": [
+        {"id": "A", "label": "I-1", "sex": "Female", "affected": false,
+         "obligate_carrier": false, "deceased": false, "generation": 2.0}
+      ],
+      "config": {"penetrance": 1.0, "phenocopy_rate": 0.0, "de_novo_rate": 0.0,
+                 "allele_freq_q": 0.01}
+    }"#;
+    let input: PedigreeInput = serde_json::from_str(payload).expect("integral floats are integers");
+    assert_eq!(input.schema_version, 1);
+    assert_eq!(input.persons[0].generation, Some(2));
+}

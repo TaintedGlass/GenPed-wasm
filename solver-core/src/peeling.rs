@@ -62,8 +62,6 @@ pub struct PeelOptions<'a> {
     pub ignore_phenotypes: HashSet<&'a str>,
     pub accumulate: Vec<String>,
     pub accumulate_joint: Vec<String>,
-    /// People skipped entirely (unknown sex, no family links).
-    pub excluded: HashSet<&'a str>,
     /// One record per declared marker. Empty means the phenotype is the only
     /// evidence the model sees.
     pub evidence: &'a [crate::model::MarkerEvidence],
@@ -93,7 +91,6 @@ impl<'a> PeelOptions<'a> {
             ignore_phenotypes: HashSet::new(),
             accumulate: Vec::new(),
             accumulate_joint: Vec::new(),
-            excluded: HashSet::new(),
             evidence: &[],
             likelihood_only: false,
             max_factor_entries: MAX_FACTOR_ENTRIES,
@@ -898,6 +895,17 @@ fn phenotype_weight(
     }
 }
 
+/// A parent link, or None for an absent *or empty* id.
+///
+/// An empty id is no link at all, matching the reference engine's
+/// `presentParent` and this crate's own validator: the empty-id person stays a
+/// real variable with a prior, but nothing links to them.
+fn present_parent(index: &HashMap<&str, usize>, id: Option<&str>) -> Option<usize> {
+    id.filter(|id| !id.is_empty())
+        .and_then(|id| index.get(id))
+        .copied()
+}
+
 fn is_acyclic(persons: &[Person], index: &HashMap<&str, usize>) -> bool {
     let mut indegree = vec![0usize; persons.len()];
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); persons.len()];
@@ -906,7 +914,7 @@ fn is_acyclic(persons: &[Person], index: &HashMap<&str, usize>) -> bool {
             .into_iter()
             .flatten()
         {
-            if let Some(&parent) = index.get(parent_id) {
+            if let Some(parent) = present_parent(index, Some(parent_id)) {
                 indegree[i] += 1;
                 children[parent].push(i);
             }
@@ -995,21 +1003,8 @@ pub fn peel(
         }
         for i in 0..person_count {
             let person = &persons[i];
-            if options.excluded.contains(person.id.as_str()) {
-                continue;
-            }
-            let mother = person
-                .mother_id
-                .as_deref()
-                .and_then(|id| index.get(id))
-                .copied()
-                .unwrap_or(usize::MAX);
-            let father = person
-                .father_id
-                .as_deref()
-                .and_then(|id| index.get(id))
-                .copied()
-                .unwrap_or(usize::MAX);
+            let mother = present_parent(&index, person.mother_id.as_deref()).unwrap_or(usize::MAX);
+            let father = present_parent(&index, person.father_id.as_deref()).unwrap_or(usize::MAX);
             let has_parent = mother != usize::MAX || father != usize::MAX;
             let as_log = |weight: f64| {
                 if weight > 0.0 {

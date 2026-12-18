@@ -12,12 +12,10 @@ import type { AnalysisReport, InheritanceMode, Person } from '../types/genetics'
 import { MODES, phenotypeLabel, topGenotype } from '../types/genetics';
 import { PAGE_SIZE, type GenomicsApi } from '../genomics/useGenomics';
 import { WorkspaceInfo } from './WorkspaceInfo';
-import { EMPTY_FILTER, genotypeDistribution } from '../genomics/filters';
-import { runQuery } from '../genomics/store';
+import { genotypeDistribution } from '../genomics/filters';
 import { loadGeneCatalogue } from '../genomics/catalogue';
 import { formatPercentCell } from '../utils/percent';
 import { modeStatusSummary } from '../utils/modeStatus';
-import type { CallRow } from '../types/genomics';
 import type { DosageTable } from '../genomics/markerEvidence';
 import {
   declarationCovers,
@@ -35,6 +33,7 @@ import {
 } from '../engine/bayes';
 import { GxEmpty, GenomicFilterBar, statusChip } from './GenomicControls';
 import { MarkerTable } from './MarkerTable';
+import { useMarkerRead } from './useMarkerRead';
 import { EvidenceWizard, type EvidenceWizardStep } from './EvidenceWizard';
 
 interface Props {
@@ -78,7 +77,6 @@ export function InheritanceWorkspace({
   useEffect(() => {
     setOpenMarker(null);
   }, [api.dataset]);
-  const [markerRows, setMarkerRows] = useState<CallRow[]>([]);
   /** The evidence wizard, its current step and any markers it starts with. */
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState<EvidenceWizardStep>('source');
@@ -106,28 +104,11 @@ export function InheritanceWorkspace({
   }, [openMarker]);
   /** Hooks run before the early return below, or the count changes between renders. */
   const weightToggleId = useId();
+  // Above the no-dataset return: a hook after it would run only once a dataset
+  // exists, and React refuses a changing hook count.
+  const markerRead = useMarkerRead(api.store, openMarker, api.dataset);
   const mode = report.modes.find((entry) => entry.mode === focusedMode) ?? report.modes[0];
   const meta = MODES.find((entry) => entry.id === focusedMode);
-
-  useEffect(() => {
-    if (!openMarker) {
-      setMarkerRows([]);
-      return;
-    }
-    let cancelled = false;
-    void runQuery(api.store, { ...EMPTY_FILTER, markerId: openMarker }, { limit: 500 })
-      .then((result) => {
-        if (!cancelled) setMarkerRows(result.rows);
-      })
-      .catch(() => {
-        // Showing the previous marker's rows under this marker's heading would
-        // be a wrong answer; an empty list is not.
-        if (!cancelled) setMarkerRows([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [openMarker, api.store, api.dataset]);
 
   // A gene in the calls is a reason to look at one model rather than another:
   // the curated catalogue states an inheritance for each gene's diseases. This
@@ -139,22 +120,28 @@ export function InheritanceWorkspace({
       return;
     }
     let cancelled = false;
-    void loadGeneCatalogue().then((catalogue) => {
-      if (cancelled) return;
-      const byMode = new Map<InheritanceMode, Set<string>>();
-      for (const gene of catalogue.genesInUse(genes)) {
-        for (const mode of gene.inheritance) {
-          const set = byMode.get(mode) ?? new Set<string>();
-          set.add(gene.gene);
-          byMode.set(mode, set);
+    void loadGeneCatalogue()
+      .then((catalogue) => {
+        if (cancelled) return;
+        const byMode = new Map<InheritanceMode, Set<string>>();
+        for (const gene of catalogue.genesInUse(genes)) {
+          for (const mode of gene.inheritance) {
+            const set = byMode.get(mode) ?? new Set<string>();
+            set.add(gene.gene);
+            byMode.set(mode, set);
+          }
         }
-      }
-      setModeSuggestions(
-        [...byMode.entries()]
-          .map(([mode, set]) => ({ mode, genes: [...set].sort() }))
-          .sort((a, b) => b.genes.length - a.genes.length),
-      );
-    });
+        setModeSuggestions(
+          [...byMode.entries()]
+            .map(([mode, set]) => ({ mode, genes: [...set].sort() }))
+            .sort((a, b) => b.genes.length - a.genes.length),
+        );
+      })
+      .catch(() => {
+        // The catalogue is a suggestion source; a failed chunk load is no
+        // suggestions, not an unhandled rejection.
+        if (!cancelled) setModeSuggestions([]);
+      });
     return () => {
       cancelled = true;
     };
@@ -185,18 +172,24 @@ export function InheritanceWorkspace({
     );
   }
 
-  const distribution = genotypeDistribution(markerRows);
+  const distribution = genotypeDistribution(markerRead.rows);
   const bayes = log10BayesFactors(
     report.modes.map((entry) => ({ mode: entry.mode, logLikelihood: entry.logLikelihood })),
   );
-  /** Index of the open marker in the declared list, or -1. */
-  const declaredIndex = openMarker ? evidence.findIndex((entry) => entry.markerId === openMarker) : -1;
-  const declaredHere = declaredIndex >= 0;
-  const declaredTable = declaredHere && openMarker ? dosage.get(openMarker) ?? null : null;
-  /** The merged group behind the open id, when the user opened one. */
-  const openHaplotype = openMarker
-    ? evidence.find((entry) => entry.markerId === openMarker && entry.haplotype) ?? null
+  /**
+   * The declared entry covering the open marker, if any.
+   *
+   * Coverage, not id equality: a marker inside a merged haplotype group is
+   * already evidence, and offering to "declare" it again would replace that
+   * group. The page-marker list reads it the same way.
+   */
+  const declaredEntry = openMarker
+    ? evidence.find((entry) => declarationCovers(entry, openMarker)) ?? null
     : null;
+  const declaredHere = declaredEntry !== null;
+  const declaredTable = declaredEntry ? dosage.get(declaredEntry.markerId) ?? null : null;
+  /** The merged group behind the open id, when the open id is inside one. */
+  const openHaplotype = declaredEntry?.haplotype ? declaredEntry : null;
   const openHaplotypeTable = openHaplotype
     ? ((dosage.get(openHaplotype.markerId) as HaplotypeDosageTable | undefined) ?? null)
     : null;
@@ -277,7 +270,12 @@ export function InheritanceWorkspace({
     const node = markerTableRef.current;
     if (!node) return;
     node.scrollIntoView({ block: 'center' });
-    (node.querySelector<HTMLElement>('.gx-table tbody tr') ?? node).focus();
+    // A <tr> is not focusable: its marker button is the row's one keyboard
+    // stop. The sort button is the fallback for an empty table.
+    (
+      node.querySelector<HTMLElement>('.gx-table tbody .gx-row-select') ??
+      node.querySelector<HTMLElement>('.gx-sort')
+    )?.focus();
   };
 
   /**
@@ -549,8 +547,8 @@ export function InheritanceWorkspace({
                     <tr>
                       <th scope="col">Marker</th>
                       <th scope="col">Person</th>
-                      <th scope="col">Declared dosage</th>
-                      <th scope="col">Error rate used</th>
+                      <th scope="col" className="is-numeric">Declared dosage</th>
+                      <th scope="col" className="is-numeric">Error rate used</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -583,10 +581,10 @@ export function InheritanceWorkspace({
           <tr>
             <th scope="col">Person</th>
             <th scope="col">Phenotype</th>
-            <th scope="col">Observed calls</th>
-            <th scope="col">Completeness</th>
+            <th scope="col" className="is-numeric">Observed calls</th>
+            <th scope="col" className="is-numeric">Completeness</th>
             <th scope="col">Inferred genotype (top)</th>
-            <th scope="col">Heterozygous carrier probability</th>
+            <th scope="col" className="is-numeric">Heterozygous carrier probability</th>
           </tr>
         </thead>
         <tbody>
@@ -814,7 +812,7 @@ export function InheritanceWorkspace({
                     type="button"
                     className="text-button"
                     onClick={() =>
-                      onEvidence(evidence.filter((item) => item.markerId !== openMarker))
+                      onEvidence(evidence.filter((item) => item.markerId !== declaredEntry?.markerId))
                     }
                   >
                     Remove
@@ -835,7 +833,7 @@ export function InheritanceWorkspace({
                 : 'No called genotype for this marker.'}
             </p>
           <ul className="gx-marker-people">
-            {markerRows.map((row) => (
+            {markerRead.rows.map((row) => (
               <li key={row.call.individualId}>
                 <span className="gx-person">
                   {persons.find((person) => person.id === row.call.individualId)?.label ??
@@ -846,6 +844,12 @@ export function InheritanceWorkspace({
               </li>
             ))}
           </ul>
+          {markerRead.total > markerRead.rows.length && (
+            <p className="gx-muted gx-small" role="status">
+              Showing the first {markerRead.rows.length.toLocaleString()} of{' '}
+              {markerRead.total.toLocaleString()} observed calls for this marker.
+            </p>
+          )}
           <p className="gx-muted gx-small">
             Phase, ploidy, missing calls and recombination are not resolved here, so no parental
             origin is asserted.
@@ -855,8 +859,8 @@ export function InheritanceWorkspace({
                 Evidence in force for {openMarker}:{' '}
                 {Object.keys(declaredTable.observed_dosages).length} usable call(s),{' '}
                 {declaredTable.unusable} not used, error rate {declaredTable.evidence_error_rate}
-                {evidence[declaredIndex]?.minQuality
-                  ? `, quality floor ${evidence[declaredIndex].minQuality}`
+                {declaredEntry?.minQuality
+                  ? `, quality floor ${declaredEntry.minQuality}`
                   : ''}
                 {weighByQuality ? ', weighted per call' : ''}.
               </p>

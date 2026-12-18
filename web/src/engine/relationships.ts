@@ -8,6 +8,20 @@ export function coupleKey(a: string, b: string): string {
 }
 
 /**
+ * A direction-free pair key for in-memory memo and set keys only.
+ *
+ * {@link coupleKey} is readable but ambiguous when an id contains `|`:
+ * `x|y` + `z` and `x` + `y|z` both read `x|y|z`. Stored couple edges keep that
+ * form (and the importers refuse such ids), but a memo must never confuse two
+ * pairs, so this length-prefixes each side.
+ */
+export function pairMemoKey(a: string, b: string): string {
+  return a < b
+    ? `${a.length}:${a}|${b.length}:${b}`
+    : `${b.length}:${b}|${a.length}:${a}`;
+}
+
+/**
  * Read a partner key back into its pair, or null when the key is ambiguous.
  *
  * A key is exactly two non-empty parts joined by one `|`. An id containing a
@@ -28,12 +42,13 @@ export function coupleFromKey(key: string): CoupleEdge | null {
  * A partner edge is stored as `${a}|${b}`, so a `|` inside an id makes the key
  * ambiguous: the pair x + y|z reads back as x|y + z. Whitespace is refused
  * too, because a PED table is whitespace-delimited and such an id cannot
- * round-trip through it. Finally, PED spells “no person” as `0`, so an id of
- * exactly `"0"` would make the person's own row and every parent link to them
- * vanish on a PED round-trip.
+ * round-trip through it. Finally, PED spells “no person” as `0` (and PLINK as
+ * `-9`), so an id of exactly `"0"` or `"-9"` would make the person's own row
+ * and every parent link to them vanish on a PED round-trip.
  */
 export function personIdProblem(id: string): string | null {
   if (id === '0') return 'is “0”, which PED reads as no person';
+  if (id === '-9') return 'is “-9”, which PED reads as no person';
   if (id.includes('|')) return 'contains “|”';
   if (/\s/.test(id)) return 'contains whitespace';
   return null;
@@ -74,7 +89,9 @@ export function parentCycleProblem(
       const frame = stack[stack.length - 1];
       const parentId = frame.parents[frame.next];
       frame.next += 1;
-      if (parentId === undefined || parentId === null) {
+      // An empty id is no link, the same rule the Rust validator applies; a
+      // person literally named "" must not become everyone's parent.
+      if (!parentId) {
         if (frame.next >= frame.parents.length) {
           state.set(frame.id, 'done');
           own.delete(frame.id);
@@ -164,6 +181,9 @@ export function partnerSexConflict(a: Person, b: Person): string | null {
  * from an explicit partner line. Missing people are ignored.
  */
 export function partnerIds(persons: Person[], couples: string[], id: string): string[] {
+  // An empty id is no person: the Rust partner walk filters it too, and every
+  // child with no recorded parent has an empty/absent parent id.
+  if (!id) return [];
   const valid = new Set(persons.map((p) => p.id));
   const ids = new Set<string>();
   for (const p of persons) {

@@ -8,7 +8,7 @@
  * browser.
  */
 import 'fake-indexeddb/auto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applySampleMap, parseGenomicFile } from './import';
 import { IndexedDbGenomicStore, runQuery } from './store';
 import { EMPTY_FILTER } from './filters';
@@ -81,6 +81,34 @@ describe('the IndexedDB store', () => {
     expect(collected.calls).toHaveLength(2);
     expect(collected.total).toBe(6);
     expect(collected.scanned).toBe(6);
+
+    const ascending = await store.window(EMPTY_FILTER, {
+      offset: 0,
+      limit: 2,
+      sortKey: 'position',
+      sortDir: 'asc',
+    });
+    expect(ascending.calls).toHaveLength(2);
+    expect(ascending.truncated).toBe(false);
+  });
+
+  it('reports a window cut short by the collect cap', async () => {
+    const full = await store.collect(EMPTY_FILTER);
+    vi.spyOn(store, 'collect').mockResolvedValue({
+      ...full,
+      calls: full.calls.slice(0, 1),
+    });
+    try {
+      const page = await store.window(EMPTY_FILTER, {
+        offset: 0,
+        limit: 50,
+        sortKey: 'position',
+        sortDir: 'desc',
+      });
+      expect(page.truncated).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('searches markers and lists the genotypes present', async () => {

@@ -217,8 +217,16 @@ export function LibraryRail({
               type="button"
               role="menuitem"
               onClick={() => {
+                const familyId = menuFamily.id;
                 setMenu(null);
                 onTogglePin(menuFamily);
+                // Pinning moves the row to another group, so the opener itself
+                // may be re-mounted: find the row again after the render.
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLElement>(`.family-row${familySelector(familyId)} .family-open`)
+                    ?.focus(),
+                );
               }}
             >
               {menuFamily.pinned ? 'Unpin' : 'Pin to top'}

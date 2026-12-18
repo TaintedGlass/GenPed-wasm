@@ -98,6 +98,31 @@ const base: SnapshotInput = {
 };
 
 describe('buildSnapshot', () => {
+  it('reads per-call rates by position, with null for a marker without a record', () => {
+    const snapshot = buildSnapshot({
+      ...base,
+      evidence: [
+        { markerId: 'rs1', diseaseAllele: 'ALT', errorRate: 0.001 },
+        { markerId: 'rs2', diseaseAllele: 'ALT', errorRate: 0.001 },
+      ],
+      dosages: [
+        { observed_dosages: {}, evidence_error_rate: 0.001, unusable: 0, warnings: [] },
+        { observed_dosages: {}, evidence_error_rate: 0.001, unusable: 0, warnings: [] },
+      ],
+      records: [
+        null,
+        {
+          marker_id: 'rs2',
+          observed_dosages: {},
+          error_rate: 0.001,
+          error_rates: { p1: 0.2 },
+        },
+      ],
+    });
+    expect(snapshot.evidence[0].perCallRates).toBeNull();
+    expect(snapshot.evidence[1].perCallRates).toEqual({ p1: 0.2 });
+  });
+
   it('keeps the numbers that produced the verdict', () => {
     const snapshot = buildSnapshot(base);
     expect(snapshot.config).toEqual(config);

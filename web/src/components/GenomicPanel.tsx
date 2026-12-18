@@ -10,11 +10,11 @@ import { useEffect, useState } from 'react';
 import { EMPTY_FILTER, genotypeDistribution, type GenomicFilter, type SortDir, type SortKey } from '../genomics/filters';
 import { runQuery, type QueryPage } from '../genomics/store';
 import { PAGE_SIZE, type GenomicsApi } from '../genomics/useGenomics';
-import type { CallRow } from '../types/genomics';
 import type { Person } from '../types/genetics';
 import { formatPercent } from '../utils/percent';
 import { GenomicFilterBar, GenomicLegend, MarkerDetail } from './GenomicControls';
 import { MarkerTable } from './MarkerTable';
+import { useMarkerRead } from './useMarkerRead';
 
 const DEBOUNCE_MS = 160;
 
@@ -33,8 +33,6 @@ export function GenomicPanel({ api, person, onOpenImport }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openMarker, setOpenMarker] = useState<string | null>(null);
-  const [markerRows, setMarkerRows] = useState<CallRow[]>([]);
-  const [markerError, setMarkerError] = useState<string | null>(null);
 
   // A different person means a different filter, and a different chart means a
   // different dataset even when the same person id is selected (person ids are
@@ -44,8 +42,6 @@ export function GenomicPanel({ api, person, onOpenImport }: Props) {
     setFilterState({ ...EMPTY_FILTER, individualId: person.id });
     setOffset(0);
     setOpenMarker(null);
-    setMarkerRows([]);
-    setMarkerError(null);
     // The previous person's page must not stay under the new heading while
     // the debounced query runs.
     setPage(null);
@@ -82,29 +78,9 @@ export function GenomicPanel({ api, person, onOpenImport }: Props) {
     };
   }, [api.store, api.dataset, filter, offset, sort]);
 
-  useEffect(() => {
-    if (!openMarker) {
-      setMarkerRows([]);
-      setMarkerError(null);
-      return;
-    }
-    let cancelled = false;
-    setMarkerError(null);
-    void runQuery(api.store, { ...EMPTY_FILTER, markerId: openMarker }, { limit: 500 })
-      .then((result) => {
-        if (!cancelled) setMarkerRows(result.rows);
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
-        // A failed read is not "no record": keep the rows empty but say why,
-        // so the detail panel cannot pass an error off as no data.
-        setMarkerRows([]);
-        setMarkerError(cause instanceof Error ? cause.message : String(cause));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [openMarker, api.store, api.dataset]);
+  const markerRead = useMarkerRead(api.store, openMarker, api.dataset);
+  const markerRows = markerRead.rows;
+  const markerError = markerRead.error;
 
   const labelOf = (id: string) => api.persons.find((candidate) => candidate.id === id)?.label ?? id;
 

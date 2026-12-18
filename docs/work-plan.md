@@ -122,7 +122,10 @@ notes say what the fix is.
 
 - **Genomic records** — CSV, TSV and VCF import into IndexedDB, browsable as a paged table with
   filters for chromosome, position, gene, genotype and call status. Every cell becomes a named
-  status (`Call`, `Low quality`, `No call`, `Not tested`, `Missing`) rather than a guess.
+  status (`Call`, `Low quality`, `No call`, `Not tested`, `Missing`) rather than a guess. One
+  import is bounded to 2,000,000 rows, 100,000 samples and 2,000,000 calls (a wide table is
+  rows × samples, so the call cap is the one that binds); a file past any of them is refused
+  with a message naming the limit, before the whole table is materialised.
 - **Calls as evidence** — declaring a marker and a disease allele puts that marker's calls into the
   screen as dosages, weighted by a per-call error rate, with a quality floor that drops calls the
   assay already doubted. Every unusable call is named in a list instead of being folded in.
@@ -243,10 +246,12 @@ ones.
   `docs/architecture.md`, Numerical limits).
 - `validAssignments` is an `f64` count: exact only below 2^53 (the Rust port
   stores the rounded value in a `u64`); both engines print `> 9e15` above it.
-- Marker ids are scoped per chart (`${scope}::${id}` in `genomics/store.ts`):
-  the same rsID imported with different REF/ALT in another chart no longer
-  overwrites the first chart's alleles. Pre-scope rows keep their plain id and
-  stay visible to every chart.
+- Marker and call keys are scoped per chart with length-prefixed ids in
+  `genomics/store.ts`: the same rsID imported with different REF/ALT in another
+  chart no longer overwrites the first chart's alleles, and separator text in
+  ids cannot build the same key. Pre-scope rows and old `::` keys stay readable;
+  scoped rows (old or new key format) are cleaned up with their chart, while
+  pre-scope markers remain visible to every chart.
 - The store's marker-id search caps its collect set, and says so: the result
   carries `truncated: true` when the cap cuts it (`storeScope.test.ts`).
 - A failed localStorage write is no longer silent: `utils/persist.ts` records

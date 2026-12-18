@@ -471,6 +471,67 @@ export function storeReadProtected(
 }
 
 /**
+ * Whether Ctrl+K may toggle the command palette.
+ *
+ * The palette is itself a modal, so it may close itself, but it must never
+ * open on top of another dialog (two aria-modal dialogs, two focus traps, one
+ * Escape closing both). A workspace dialog is read from the DOM, not shell
+ * state. Pure, tested in `appHistory.test.ts`.
+ */
+export function mayTogglePalette(
+  modalOpen: boolean,
+  paletteOpen: boolean,
+  workspaceDialogOpen: boolean,
+): boolean {
+  return (!modalOpen || paletteOpen) && !workspaceDialogOpen;
+}
+
+/**
+ * Whether a person patch would change anything.
+ *
+ * An `undefined` field is absence, not a value: it must not count as a change,
+ * or a caller building a patch object with optional keys would push history for
+ * nothing. Pure, tested in `appHistory.test.ts`.
+ */
+export function personPatchChanges(person: Person, patch: Partial<Person>): boolean {
+  return Object.entries(patch).some(
+    ([field, value]) => value !== undefined && person[field as keyof Person] !== value,
+  );
+}
+
+/**
+ * A tab whose saved chart was deleted: it stays open as a draft.
+ *
+ * Clearing `familyId` alone left it reading clean, so its next close dropped
+ * the only copy without a prompt. `familyDeleted` marks it dirty until it is
+ * saved again. Pure, tested in `appHistory.test.ts`.
+ */
+export function detachedAfterFamilyDelete(tab: FamilyTab, familyId: string): FamilyTab {
+  return tab.familyId === familyId ? { ...tab, familyId: null, familyDeleted: true } : tab;
+}
+
+/**
+ * The undo histories that still belong to an open tab.
+ *
+ * A tab closed by another window is dropped from the strip by a merge, but
+ * its history entry used to stay: every entry counts as a workbench holder,
+ * so the lease renewed forever and the map grew for the window's lifetime.
+ * Returns the input map itself when nothing was closed.
+ */
+export function openTabHistories<T>(
+  histories: Map<string, T>,
+  openTabs: { id: string }[],
+): Map<string, T> {
+  const open = new Set(openTabs.map((tab) => tab.id));
+  if ([...histories.keys()].every((tabId) => open.has(tabId))) return histories;
+  const kept = new Map<string, T>();
+  for (const [tabId, history] of histories) {
+    if (open.has(tabId)) kept.set(tabId, history);
+  }
+  return kept;
+}
+
+/**
  * The active tab after adopting another window's tab strip (cycle-2 fix 2):
  * the fallback for an active tab the merge dropped (closed elsewhere),
  * or the active tab itself when it survived.
@@ -709,6 +770,8 @@ export default function App() {
    * storage event, and at boot.
    */
   const syncedTabIds = useRef<ReadonlySet<string>>(tabsBoot.syncedIds);
+  /** Locally closed ids, kept until storage no longer lists them. */
+  const closedTabIds = useRef<ReadonlySet<string>>(new Set());
   /**
    * The last tabs value this window read or wrote, with its parsed strip.
    * `persistTabsNow` re-reads the whole store on every flush just to merge;
@@ -929,6 +992,11 @@ export default function App() {
 
   // Undo and redo belong to the chart, so each tab keeps its own history.
   const histories = useRef(new Map<string, History>());
+
+  /** Forget undo history for tabs a merge closed; keep every open one. */
+  const pruneClosedHistories = (openTabs: FamilyTab[]) => {
+    histories.current = openTabHistories(histories.current, openTabs);
+  };
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -1658,7 +1726,9 @@ export default function App() {
     const localTabs = tabsRef.current;
     const synced = syncedTabIds.current;
     const mergedTabs =
-      read.status === 'ok' ? mergeTabsForPersist(localTabs, read.tabs, synced) : localTabs;
+      read.status === 'ok'
+        ? mergeTabsForPersist(localTabs, read.tabs, synced, closedTabIds.current)
+        : localTabs;
     // A dirty draft whose tab was closed elsewhere stays on screen but is held
     // back from storage (see `tabsToWrite`): writing it would resurrect the
     // close. Everything else in the merge is published.
@@ -1684,6 +1754,9 @@ export default function App() {
       // merge suppression is not disarmed by our own write-back), and fall
       // back if the merge dropped the active tab — the listener's rule.
       setTabsNow(mergedTabs, { adopted: true });
+      // A tab closed by another window is gone from the strip; its undo
+      // history must go too, or it keeps renewing a workbench lease.
+      pruneClosedHistories(mergedTabs);
       const active = activeTabIdRef.current;
       if (active && !mergedTabs.some((tab) => tab.id === active)) {
         setActiveTabAfterMerge(mergedTabs[0]?.id ?? null);
@@ -1785,7 +1858,18 @@ export default function App() {
       if (shouldArmMergeSuppression(event.newValue, JSON.stringify(before))) {
         mergeWriteBack.current = { baseRaw: event.newValue, origin: 'merge', localEdit: false };
       }
-      const next = mergeTabsFromStorage(before, incoming);
+      const next = mergeTabsFromStorage(
+        before,
+        incoming,
+        syncedTabIds.current,
+        closedTabIds.current,
+      );
+      // Once storage no longer lists a closed tab, the close is recorded
+      // there and the guard has nothing left to protect.
+      const incomingIds = new Set(incoming.map((tab) => tab.id));
+      closedTabIds.current = new Set(
+        [...closedTabIds.current].filter((id) => incomingIds.has(id)),
+      );
       // The merged strip is the new sync point, even on an identity merge:
       // its order is the next flush's reference, and a dirty survivor is now
       // "known" so the write path will not mistake it for a tab opened since.
@@ -1797,6 +1881,9 @@ export default function App() {
       // read — the persist path must not write the merged strip back over
       // the close (or open) that caused it (FIX-C 2).
       setTabsNow(next, { adopted: true });
+      // Same rule as the write-back path: a remotely closed tab's history
+      // must not keep its workbench leased for this window's lifetime.
+      pruneClosedHistories(next);
       mergeWriteBack.current = { baseRaw: event.newValue, origin: 'merge', localEdit: false };
       // If the active tab was closed elsewhere and this window honoured it,
       // fall back to a remaining tab rather than pointing at a gone one.
@@ -2407,6 +2494,10 @@ export default function App() {
       const next = titleDraft.trim() || 'Untitled chart';
       if (next !== activeTab.title) commitChart({ title: next }, { key: 'title' });
     }
+    // The blur commit runs after the focusout that ended the session (or
+    // creates one itself), so end it here too: two renames far apart must not
+    // merge into one undo step.
+    historySessions.current = endHistorySessionKey(historySessions.current, 'title');
     setTitleEditing(false);
   };
 
@@ -2613,6 +2704,9 @@ export default function App() {
     if (!tab) return;
     const drop = (justSaved: SavedFamily | null = null) => {
       const remainingTabs = tabsRef.current.filter((item) => item.id !== tabId);
+      // A stale write from another window may still list this tab; remember
+      // the close until storage agrees, or it comes back.
+      closedTabIds.current = new Set([...closedTabIds.current, tabId]);
       // Every workbench the closing tab's undo history could restore is a
       // holder too: deleting the history below would leave it attached.
       const workbenches = closeTabWorkbenches(tab.workbenchId, histories.current.get(tabId));
@@ -2869,10 +2963,10 @@ export default function App() {
       family.id,
     );
     // A tab bound to a deleted chart becomes a draft rather than vanishing.
+    // `familyDeleted` keeps it dirty: without it the tab read clean and its
+    // next close dropped the only copy without a prompt.
     setTabsNow((current) =>
-      current.map((tab) =>
-        tab.familyId === family.id ? { ...tab, familyId: null } : tab,
-      ),
+      current.map((tab) => detachedAfterFamilyDelete(tab, family.id)),
     );
     return true;
   };
@@ -2903,7 +2997,17 @@ export default function App() {
    * The refusal is returned rather than toasted: the Inspector prints it under
    * the control that caused it, where it stays until the edit is corrected.
    */
-  const updatePerson = (id: string, patch: Partial<Person>): string | null => {
+  const updatePerson = (id: string, patch: Partial<Person>, key?: string): string | null => {
+    // A patch that changes nothing is not an edit: re-clicking the active sex
+    // or phenotype segment pushed an identical snapshot, so Ctrl+Z did
+    // nothing. Checked before the validations, which could otherwise refuse
+    // the state the person already has.
+    // From the ref, not this render: a late commit must not judge against a
+    // chart an earlier commit already changed (the rule commitChart follows).
+    const current = tabsRef.current
+      .find((tab) => tab.id === activeTabId)
+      ?.persons.find((person) => person.id === id);
+    if (current && !personPatchChanges(current, patch)) return null;
     const parentPatch = [patch.mother_id, patch.father_id].filter(
       (value): value is string => typeof value === 'string' && value.length > 0,
     );
@@ -2936,7 +3040,7 @@ export default function App() {
       'mother_id' in patch || 'father_id' in patch
         ? relabelToGeneration(patched, id)
         : patched;
-    commitChart({ persons: nextPersons });
+    commitChart({ persons: nextPersons }, key ? { key } : {});
     return null;
   };
 
@@ -3390,7 +3494,7 @@ export default function App() {
       dataset: genomics.dataset,
       evidence: evidence.requests,
       dosages: evidence.tables,
-      records: evidence.records,
+      records: evidence.recordsByRequest,
       redaction,
     });
     downloadText(
@@ -3412,7 +3516,7 @@ export default function App() {
       dataset: genomics.dataset,
       evidence: evidence.requests,
       dosages: evidence.tables,
-      records: evidence.records,
+      records: evidence.recordsByRequest,
     });
     downloadText(`${slug(title)}.methods.txt`, `${methodsText(snapshot)}\n`, 'text/plain');
     setExportOpen(false);
@@ -3453,6 +3557,15 @@ export default function App() {
     }
     exportPed(persons, `FAM-${slug(activeTab?.title ?? 'pedigree').toUpperCase()}`);
     setExportOpen(false);
+  };
+
+  /** Run an export command and return focus to the trigger the menu unmounted. */
+  const runExport = (action: () => void) => {
+    try {
+      action();
+    } finally {
+      exportTriggerRef.current?.focus();
+    }
   };
 
   // --- Modal behaviour ------------------------------------------------------
@@ -3603,14 +3716,9 @@ export default function App() {
       );
       if (modifier && key === 'k') {
         event.preventDefault();
-        if (
-          !pendingAction &&
-          !renameTarget &&
-          !linkTarget &&
-          !importOpen &&
-          !shortcutsOpen &&
-          !workspaceDialogOpen
-        ) {
+        // `modalOpen` already covers Quick add, the notebook, the import
+        // wizard and every shell dialog.
+        if (mayTogglePalette(modalOpen, paletteOpen, workspaceDialogOpen)) {
           setPaletteOpen((open) => !open);
         }
         return;
@@ -3954,41 +4062,43 @@ export default function App() {
                 aria-labelledby="export-trigger"
                 onClick={(event) => event.stopPropagation()}
               >
-                <button type="button" role="menuitem" onClick={exportSvgFile}>
+                <button type="button" role="menuitem" onClick={() => runExport(exportSvgFile)}>
                   SVG diagram
                   <span>vector, publication-clean</span>
                 </button>
-                <button type="button" role="menuitem" onClick={exportPngFile}>
+                <button type="button" role="menuitem" onClick={() => runExport(() => void exportPngFile())}>
                   PNG image
                   <span>2× raster</span>
                 </button>
-                <button type="button" role="menuitem" onClick={exportJson}>
+                <button type="button" role="menuitem" onClick={() => runExport(exportJson)}>
                   Pedigree JSON
                   <span>schema v1, round-trips</span>
                 </button>
-                <button type="button" role="menuitem" onClick={exportMethods}>
+                <button type="button" role="menuitem" onClick={() => runExport(exportMethods)}>
                   Methods paragraph
                   <span>the assumptions, in prose</span>
                 </button>
-                <button type="button" role="menuitem" onClick={() => exportRepro({ pseudonymiseLabels: false, withholdGenotypes: false })}>
+                <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: false, withholdGenotypes: false }))}>
                   Reproducibility bundle
                   <span>config, models, evidence</span>
                 </button>
-                <button type="button" role="menuitem" onClick={() => exportRepro({ pseudonymiseLabels: true, withholdGenotypes: true })}>
+                <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: true, withholdGenotypes: true }))}>
                   Bundle, redacted
                   <span>no labels, no calls</span>
                 </button>
-                <button type="button" role="menuitem" onClick={exportPedFile}>
+                <button type="button" role="menuitem" onClick={() => runExport(exportPedFile)}>
                   PED table
                   <span>6-column · twins not carried</span>
                 </button>
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => {
-                    setExportOpen(false);
-                    window.print();
-                  }}
+                  onClick={() =>
+                    runExport(() => {
+                      setExportOpen(false);
+                      window.print();
+                    })
+                  }
                 >
                   Print / Save as PDF
                   <span>paper layout, analysis included</span>
@@ -4196,7 +4306,12 @@ export default function App() {
                 <button
                   type="button"
                   className="small-button"
-                  onClick={() => commitChart({ overrides: {} }, { key: 'layout' })}
+                  onClick={() => {
+                    // Nothing to reset: pushing an identical snapshot made
+                    // Ctrl+Z look broken.
+                    if (Object.keys(overrides).length === 0) return;
+                    commitChart({ overrides: {} }, { key: 'layout' });
+                  }}
                   title="Return every node to the computed layout"
                 >
                   <IconReset /> Auto layout

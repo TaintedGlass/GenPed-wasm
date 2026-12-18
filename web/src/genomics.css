@@ -1599,6 +1599,33 @@ dl.gx-evidence {
   font-weight: 600;
 }
 
+/* A flex summary has no native disclosure marker, so the row read as static.
+   Same +/− affordance as the dataset library, pushed to the right edge. */
+.gx-qc > summary,
+.gx-catalogue-genes > summary {
+  list-style: none;
+}
+
+.gx-qc > summary::-webkit-details-marker,
+.gx-catalogue-genes > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gx-qc > summary::after,
+.gx-catalogue-genes > summary::after {
+  content: '+';
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.gx-qc[open] > summary::after,
+.gx-catalogue-genes[open] > summary::after {
+  content: '\2212';
+}
+
 .gx-qc.has-warning > summary {
   color: var(--warn);
 }

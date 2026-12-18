@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../types/genetics';
 import type { Person } from '../types/genetics';
-import { phenotypeAdvisor } from './advisor';
+import { ADVISOR_MAX_SCORED, phenotypeAdvisor } from './advisor';
+import { analyzePedigree } from './genetics';
+
+vi.mock('./genetics', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./genetics')>();
+  return { ...actual, analyzePedigree: vi.fn(actual.analyzePedigree) };
+});
 
 function person(id: string, extra: Partial<Person> = {}): Person {
   return {
@@ -61,6 +67,17 @@ describe('phenotypeAdvisor', () => {
   it('returns nothing when every phenotype is recorded', () => {
     const persons = [person('M', { affected: false }), person('C', { affected: true, mother_id: 'M' })];
     expect(phenotypeAdvisor(persons, [], DEFAULT_CONFIG, 'AutosomalDominant')).toEqual([]);
+  });
+
+  it('bounds the solves, not only the suggestions shown', () => {
+    // Forty unrecorded founders: the old code re-solved every one twice and
+    // only then kept two.
+    const persons = Array.from({ length: 40 }, (_, index) => person(`p${index}`));
+    vi.mocked(analyzePedigree).mockClear();
+    phenotypeAdvisor(persons, [], DEFAULT_CONFIG, 'AutosomalDominant', { maxPeople: 2 });
+    expect(vi.mocked(analyzePedigree).mock.calls.length).toBeLessThanOrEqual(
+      2 * ADVISOR_MAX_SCORED,
+    );
   });
 
   it('respects the people cap', () => {

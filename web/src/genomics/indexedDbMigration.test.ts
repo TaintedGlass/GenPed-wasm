@@ -170,7 +170,10 @@ describe('IndexedDB v4 → v5', () => {
       name: 'seeded-v4.csv',
     });
     expect((await store.load()).attachment?.sampleMap).toEqual({ A: 'p1', B: 'p2' });
-    expect((await runQuery(store, EMPTY_FILTER, { limit: 50 })).total).toBe(2);
+    const page = await runQuery(store, EMPTY_FILTER, { limit: 50 });
+    expect(page.total).toBe(2);
+    // v4 marker rows were keyed `${scope}::${id}` and must still resolve.
+    expect(page.rows.every((row) => row.marker?.rsid === 'rs1')).toBe(true);
 
     const raw = await openRaw();
     const transaction = raw.transaction('attachment', 'readonly');
@@ -191,9 +194,18 @@ describe('IndexedDB v4 → v5', () => {
     expect((await runQuery(store, EMPTY_FILTER, { limit: 50 })).total).toBe(0);
 
     const raw = await openRaw();
-    const transaction = raw.transaction(['datasetCalls', 'datasetMarkers'], 'readonly');
+    const transaction = raw.transaction(
+      ['datasetCalls', 'datasetMarkers', 'markers'],
+      'readonly',
+    );
     expect(await countIndex(transaction.objectStore('datasetCalls'))).toBe(0);
     expect(await countIndex(transaction.objectStore('datasetMarkers'))).toBe(0);
+    const markers = await new Promise<number>((resolve, reject) => {
+      const request = transaction.objectStore('markers').count();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('count failed'));
+    });
+    expect(markers).toBe(0);
     raw.close();
   });
 

@@ -184,7 +184,7 @@ describe('store: storedBytes', () => {
     );
     // Pinned, not recomputed: the fixture below is fixed, and a test that
     // repeats the implementation's loop would agree with any loop it has.
-    expect(built.dataset.storedBytes).toBe(1560);
+    expect(built.dataset.storedBytes).toBe(1578);
   });
 
   it('measures UTF-8 bytes, not UTF-16 characters', async () => {
@@ -443,6 +443,18 @@ describe('store: concurrent IndexedDB loads', () => {
     expect(opens).toBe(1);
     await expect(store.ready()).rejects.toThrow('database unavailable');
     expect(opens).toBe(2);
+  });
+
+  it('discards an open that settles after close()', async () => {
+    const store = new IndexedDbGenomicStore(`${IDB_SCOPE}-close-race`);
+    const stale = store.ready();
+    store.close();
+    // A fresh call after close must get its own connection and must not be
+    // cleared when the stale open rejects.
+    const reopened = store.ready();
+    await expect(stale).rejects.toThrow(/closed while opening/);
+    await expect(reopened).resolves.toBeUndefined();
+    store.close();
   });
 
   it('caches a successful open, so a second ready() does not reopen (FIX-B 5)', async () => {

@@ -432,3 +432,14 @@ describe('deep pedigrees (kinship path)', () => {
     expect(lookup.cycle).toBe(true);
   });
 });
+
+describe('memo keys', () => {
+  it('does not read one pair’s coefficient from a different pair with the same text', () => {
+    // φ(a, b|c) = 1/4 (parent-child); φ(a|b, c) = 0 (unrelated founders). Both
+    // pairs used to share the memo key `a|b|c`, so the second got 1/4.
+    const people = [person('a'), person('b|c', 'a'), person('a|b'), person('c')];
+    const kinship = kinshipLookup(people);
+    expect(kinship.of('a', 'b|c')).toBeCloseTo(0.25, 6);
+    expect(kinship.of('a|b', 'c')).toBe(0);
+  });
+});

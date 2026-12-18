@@ -1,4 +1,5 @@
 import type { Person } from '../types/genetics';
+import { pairMemoKey } from './relationships';
 
 export interface Point {
   x: number;
@@ -230,7 +231,7 @@ export function layoutPedigree(
   const siblingCount = new Map<string, number>();
   for (const p of persons) {
     if (!p.mother_id || !p.father_id) continue;
-    const key = [p.mother_id, p.father_id].sort().join('|');
+    const key = pairMemoKey(p.mother_id, p.father_id);
     siblingCount.set(key, (siblingCount.get(key) ?? 0) + 1);
   }
 
@@ -257,7 +258,7 @@ export function layoutPedigree(
         .map((id) => byId.get(id))
         .find((person) => person?.mother_id && person?.father_id);
       if (!anchor?.mother_id || !anchor.father_id) continue;
-      const key = [anchor.mother_id, anchor.father_id].sort().join('|');
+      const key = pairMemoKey(anchor.mother_id, anchor.father_id);
       const count = siblingCount.get(key) ?? 1;
       const index = childIndexByParents.get(key) ?? 0;
       childIndexByParents.set(key, index + 1);

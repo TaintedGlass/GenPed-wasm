@@ -32,8 +32,17 @@ export interface PhenotypeSuggestion {
   separation: number;
 }
 
-/** How many people one run scores, so a click stays instant. */
+/** How many people one run shows, so a click stays instant. */
 export const ADVISOR_MAX_PEOPLE = 6;
+
+/**
+ * How many unrecorded people one run re-solves.
+ *
+ * Each costs two solves, so this, not the shown count, bounds the work: a
+ * chart with sixty unrecorded people used to run 120 solves and then keep six.
+ * People past the shortlist are simply not scored in this run.
+ */
+export const ADVISOR_MAX_SCORED = 12;
 
 export function phenotypeAdvisor(
   persons: Person[],
@@ -54,6 +63,9 @@ export function phenotypeAdvisor(
   const maxPeople = options.maxPeople ?? ADVISOR_MAX_PEOPLE;
   const unknown = persons.filter((person) => person.affected === null);
   if (unknown.length === 0 || persons.length === 0) return [];
+  // Bound the work before solving, not after: the cap below only bounds what
+  // is shown, and every scored person costs two full re-solves.
+  const shortlist = unknown.slice(0, ADVISOR_MAX_SCORED);
 
   const solve = (personId: string, affected: boolean) => {
     const report = analyzePedigree({
@@ -83,7 +95,7 @@ export function phenotypeAdvisor(
     };
   };
 
-  const suggestions: PhenotypeSuggestion[] = unknown.map((person) => {
+  const suggestions: PhenotypeSuggestion[] = shortlist.map((person) => {
     const affected = solve(person.id, true);
     const unaffected = solve(person.id, false);
     const bothFinite =

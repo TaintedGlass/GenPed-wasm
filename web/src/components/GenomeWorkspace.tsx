@@ -13,10 +13,10 @@ import { PAGE_SIZE, type GenomicsApi } from '../genomics/useGenomics';
 import { downloadText, slug } from '../utils/export';
 import { WorkspaceInfo } from './WorkspaceInfo';
 import { IconX } from './icons';
-import type { CallRow } from '../types/genomics';
 import type { Person } from '../types/genetics';
 import { GenomicFilterBar, GenomicLegend, MarkerDetail, GxEmpty } from './GenomicControls';
 import { MarkerTable } from './MarkerTable';
+import { useMarkerRead } from './useMarkerRead';
 import { QcPanel } from './QcPanel';
 import { MendelianPanel } from './MendelianPanel';
 import { CatalogueGenes } from './CatalogueGenes';
@@ -51,9 +51,6 @@ export function GenomeWorkspace({
   liveScopes,
 }: Props) {
   const [openMarker, setOpenMarker] = useState<string | null>(null);
-  const [markerRows, setMarkerRows] = useState<CallRow[]>([]);
-  const [markerTotal, setMarkerTotal] = useState(0);
-  const [markerError, setMarkerError] = useState<string | null>(null);
   const [qc, setQc] = useState<QcReport>(EMPTY_QC);
   const [qcError, setQcError] = useState<string | null>(null);
   const [mendel, setMendel] = useState<MendelianReport>(EMPTY_MENDELIAN);
@@ -99,35 +96,6 @@ export function GenomeWorkspace({
     setQcError(null);
   }, [datasetKey, api.scope]);
 
-  useEffect(() => {
-    if (!openMarker) {
-      setMarkerRows([]);
-      setMarkerTotal(0);
-      setMarkerError(null);
-      return;
-    }
-    let cancelled = false;
-    setMarkerError(null);
-    void runQuery(api.store, { ...EMPTY_FILTER, markerId: openMarker }, { limit: 500 })
-      .then((result) => {
-        if (cancelled) return;
-        setMarkerRows(result.rows);
-        setMarkerTotal(result.total);
-        setMarkerError(null);
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
-        // A failed read is not "no record": keep the rows and total empty but
-        // say why, so the detail panel cannot pass an error off as no data.
-        setMarkerRows([]);
-        setMarkerTotal(0);
-        setMarkerError(cause instanceof Error ? cause.message : String(cause));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [openMarker, api.store, datasetKey]);
-
   // Quality checks over the whole dataset, not the current filter: a sample's
   // heterozygosity is not a property of the chromosome you happen to be viewing.
   useEffect(() => {
@@ -158,6 +126,13 @@ export function GenomeWorkspace({
     // without changing anything the checks read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api.store, datasetKey, personsKey]);
+
+  // A marker switch must never show the previous marker's rows: the hook ties
+  // the reply to the marker it answered for.
+  const markerRead = useMarkerRead(api.store, openMarker, datasetKey);
+  const markerRows = markerRead.rows;
+  const markerTotal = markerRead.total;
+  const markerError = markerRead.error;
 
   const labelOf = (id: string) => persons.find((person) => person.id === id)?.label ?? id;
 

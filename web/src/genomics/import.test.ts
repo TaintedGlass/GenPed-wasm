@@ -5,6 +5,8 @@ import {
   parseGenomicFile,
   personTakenBy,
   resolveCell,
+  splitLines,
+  splitRecords,
   suggestSampleMap,
 } from './import';
 
@@ -480,5 +482,105 @@ describe('personTakenBy', () => {
     expect(personTakenBy(map, 'bob', 'A')).toBe('B');
     expect(personTakenBy(map, 'bob', 'B')).toBe('A');
     expect(personTakenBy(map, 'eve', 'C')).toBeNull();
+  });
+});
+
+describe('parseGenomicFile: annotation-only repeats in a long table', () => {
+  it('keeps every call when a repeated marker differs only in annotation', () => {
+    // The first row states the gene, the later ones leave it blank: the strict
+    // variant check treated that as a different marker and dropped p2 and p3.
+    const outcome = parseGenomicFile(
+      'marker,chromosome,position,ref,alt,gene,individual,genotype\n' +
+        'rs1,1,100,A,G,BRCA1,p1,0/1\n' +
+        'rs1,1,100,A,G,,p2,1/1\n' +
+        'rs1,1,100,A,G,,p3,0/0\n',
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.markers[0].gene).toBe('BRCA1');
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('fills annotation a later row states', () => {
+    const outcome = parseGenomicFile(
+      'marker,chromosome,position,ref,alt,gene,individual,genotype\n' +
+        'rs1,1,100,A,G,,p1,0/1\n' +
+        'rs1,1,100,A,G,CFTR,p2,1/1\n',
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0].gene).toBe('CFTR');
+    // The earlier call was read before the gene was stated, so it keeps none;
+    // the point is that the later row was not dropped.
+    expect(outcome.result.calls.map((call) => call.gene)).toEqual([null, 'CFTR']);
+  });
+
+  it('warns but keeps the call when two rows state different annotation', () => {
+    const outcome = parseGenomicFile(
+      'marker,chromosome,position,ref,alt,gene,individual,genotype\n' +
+        'rs1,1,100,A,G,BRCA1,p1,0/1\n' +
+        'rs1,1,100,A,G,CFTR,p2,1/1\n',
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers[0].gene).toBe('BRCA1');
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1', 'p2']);
+    expect(outcome.result.warnings.join(' ')).toContain('different gene annotation');
+  });
+});
+
+describe('parseGenomicFile: assembly conflicts', () => {
+  it('skips a repeated variant stated under a different assembly', () => {
+    // The same numbers under GRCh37 and GRCh38 are not the same place.
+    const outcome = parseGenomicFile(
+      'marker,chromosome,position,ref,alt,assembly,individual,genotype\n' +
+        'rs1,1,100,A,G,GRCh38,p1,0/1\n' +
+        'rs1,1,100,A,G,GRCh37,p2,0/1\n',
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.markers[0].assembly).toBe('GRCh38');
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1']);
+    expect(outcome.result.warnings.join(' ')).toContain('different assembly');
+  });
+});
+
+describe('parseGenomicFile: import caps', () => {
+  it('refuses past the row cap without reading every record', () => {
+    const outcome = parseGenomicFile(
+      'chromosome,position,S1\n1,100,AG\n1,200,AG\n1,300,AG\n',
+      { limits: { rows: 2 } },
+    );
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain('more than 2 rows');
+  });
+
+  it('refuses past the call cap', () => {
+    const outcome = parseGenomicFile(
+      'marker,chromosome,position,individual,genotype\n' +
+        'rs1,1,100,p1,AG\nrs1,1,100,p2,AG\nrs1,1,100,p3,AG\n',
+      { limits: { calls: 2 } },
+    );
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain('more than 2 calls');
+  });
+
+  it('counts repeated sample columns against the sample cap', () => {
+    // One distinct name, three columns: deduplicating before the cap hid it.
+    const outcome = parseGenomicFile('chromosome,position,S1,S1,S1\n1,100,AG,AG,AG\n', {
+      limits: { samples: 2 },
+    });
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.error).toContain('more than 2 samples');
+  });
+
+  it('stops the splitter once the record cap is passed', () => {
+    const { records, truncated } = splitRecords('a\nb\nc\nd\n', ',', 2);
+    expect(truncated).toBe(true);
+    expect(records).toHaveLength(3);
+  });
+
+  it('stops the line splitter once the line cap is passed', () => {
+    const { lines, truncated } = splitLines('a\nb\nc\nd', 2);
+    expect(truncated).toBe(true);
+    expect(lines.length).toBeLessThanOrEqual(3);
   });
 });

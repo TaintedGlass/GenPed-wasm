@@ -273,6 +273,26 @@ where
     Ok(Option::<serde_json::Value>::deserialize(deserializer)?.and_then(|value| value.as_f64()))
 }
 
+/// Read a JSON number as an integer when it is integral.
+///
+/// JSON does not distinguish `2` from `2.0`, and a Python exporter writes the
+/// latter; the TypeScript engine's `Number.isInteger` accepts both. Integral
+/// finite floats that fit `i64` are accepted here too.
+fn json_integer(value: &serde_json::Value) -> Option<i64> {
+    if let Some(integer) = value.as_i64() {
+        return Some(integer);
+    }
+    let number = value.as_f64()?;
+    if !number.is_finite()
+        || number.fract() != 0.0
+        || number < i64::MIN as f64
+        || number >= 9223372036854775808.0
+    {
+        return None;
+    }
+    Some(number as i64)
+}
+
 /// Dosages outside `0..=2` (or not integers at all) are dropped entry by
 /// entry, exactly as the reference engine's `evidenceFromInput` does, rather
 /// than making the entire payload unreadable.
@@ -286,14 +306,7 @@ where
     Ok(raw
         .into_iter()
         .filter_map(|(id, value)| {
-            // JSON does not distinguish 1 from 1.0, and a Python exporter writes
-            // the latter; the TypeScript engine reads both as one copy.
-            let copies = value.as_i64().or_else(|| {
-                value
-                    .as_f64()
-                    .filter(|number| number.fract() == 0.0)
-                    .map(|number| number as i64)
-            })?;
+            let copies = json_integer(&value)?;
             if (0..=2).contains(&copies) {
                 Some((id, copies as u8))
             } else {
@@ -301,6 +314,49 @@ where
             }
         })
         .collect())
+}
+
+/// Likelihood tables are read entry by entry, matching `evidenceFromInput` in
+/// the TypeScript engine: non-array tables and empty tables are skipped, a
+/// table is capped at three entries, and an unusable entry stays at its own
+/// index as `-1` (no observation) instead of shifting later indices or
+/// rejecting the whole payload. Keeping the table present also blocks falling
+/// back to the person's dosage.
+fn deserialize_likelihoods<'de, D>(
+    deserializer: D,
+) -> Result<Option<std::collections::HashMap<String, Vec<f64>>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(object) = raw.as_ref().and_then(|value| value.as_object()) else {
+        return Ok(None);
+    };
+    let mut tables = std::collections::HashMap::new();
+    for (id, values) in object {
+        let Some(values) = values.as_array() else {
+            continue;
+        };
+        let length = values.len().min(3);
+        if length == 0 {
+            continue;
+        }
+        let kept: Vec<f64> = values[..length]
+            .iter()
+            .map(|value| {
+                value
+                    .as_f64()
+                    .filter(|number| number.is_finite() && *number >= 0.0)
+                    .unwrap_or(-1.0)
+            })
+            .collect();
+        tables.insert(id.clone(), kept);
+    }
+    Ok(if tables.is_empty() {
+        None
+    } else {
+        Some(tables)
+    })
 }
 
 /// Per-person rates that cannot be read as numbers are dropped entry by entry;
@@ -333,7 +389,9 @@ fn deserialize_generation<'de, D>(deserializer: D) -> Result<Option<i64>, D::Err
 where
     D: serde::Deserializer<'de>,
 {
-    Ok(Option::<serde_json::Value>::deserialize(deserializer)?.and_then(|value| value.as_i64()))
+    Ok(Option::<serde_json::Value>::deserialize(deserializer)?
+        .as_ref()
+        .and_then(json_integer))
 }
 
 /// A schema version written as `1.0` is still version 1.
@@ -345,14 +403,7 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
-    value
-        .as_i64()
-        .or_else(|| {
-            value
-                .as_f64()
-                .filter(|number| number.fract() == 0.0)
-                .map(|number| number as i64)
-        })
+    json_integer(&value)
         .ok_or_else(|| serde::de::Error::custom("schema_version must be an integer"))
 }
 
@@ -413,7 +464,7 @@ pub struct MarkerEvidence {
     /// path. Indices are meaningful, so a missing index or a value that is not
     /// finite and non-negative is no observation rather than another
     /// genotype's likelihood.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_likelihoods")]
     pub likelihoods: Option<std::collections::HashMap<String, Vec<f64>>>,
 }
 

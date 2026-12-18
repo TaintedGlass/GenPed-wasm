@@ -33,8 +33,8 @@ const GROUP: DeclaredMarker = {
   },
 };
 
-async function storeFromVcf(): Promise<MemoryGenomicStore> {
-  const outcome = parseGenomicFile(VCF);
+async function storeFromVcf(text = VCF): Promise<MemoryGenomicStore> {
+  const outcome = parseGenomicFile(text);
   if (!outcome.ok) throw new Error(outcome.error);
   const { applied } = applySampleMap(
     outcome.result,
@@ -44,6 +44,17 @@ async function storeFromVcf(): Promise<MemoryGenomicStore> {
   await store.replace(applied, { name: 'phased.vcf', sampleMap: {} });
   return store;
 }
+
+// Neither marker has a readable allele for p1, so the group below has no
+// person and no solver record - but it keeps a table for the interface.
+const UNREADABLE_VCF = [
+  '##fileformat=VCFv4.2',
+  '##reference=GRCh38',
+  '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tp1',
+  '1\t1000\trs1\tA\tG\t60\tPASS\t.\tGT\tAC',
+  '1\t2000\trs2\tC\tT\t60\tPASS\t.\tGT\tAC',
+  '1\t3000\trs3\tA\tG\t60\tPASS\t.\tGT\t0/1',
+].join('\n');
 
 describe('a haplotype group as one solver record', () => {
   it('emits one record with the group marker id list and a likelihood table', async () => {
@@ -63,6 +74,24 @@ describe('a haplotype group as one solver record', () => {
     }
     // p3 is homozygous REF at rs1 and het at rs2: w = [0, 1/2].
     expect(record.likelihoods?.p3).toEqual([0.5, 0.5, 0]);
+  });
+
+  it('keeps a slot for a non-viable group so later records stay aligned', async () => {
+    const store = await storeFromVcf(UNREADABLE_VCF);
+    const evidence = await collectDeclaredEvidence(store, [
+      GROUP,
+      { markerId: 'rs3', diseaseAllele: 'ALT', errorRate: 0.002, minQuality: 0 },
+    ]);
+    expect(evidence.requests.map((entry) => entry.markerId)).toEqual([
+      'haplotype:rs1,rs2',
+      'rs3',
+    ]);
+    // The group contributes no solver record, so `records` is shorter than
+    // `requests`; only the aligned list keeps rs3's record with rs3.
+    expect(evidence.records).toHaveLength(1);
+    expect(evidence.recordsByRequest).toHaveLength(2);
+    expect(evidence.recordsByRequest[0]).toBeNull();
+    expect(evidence.recordsByRequest[1]).toBe(evidence.records[0]);
   });
 
   it('drops an individual record for a marker already inside the group', async () => {

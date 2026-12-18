@@ -13,7 +13,7 @@
  * descent, and a child inherits half of each parent's kinship to anyone else.
  * Nothing here is a diagnosis, and a coefficient of relationship is not a risk.
  */
-import { coupleKey } from './relationships';
+import { pairMemoKey } from './relationships';
 import type { Person } from '../types/genetics';
 
 /** Everyone is worked from ids, because parents are recorded as ids. */
@@ -82,7 +82,7 @@ class Kinship {
     // resolver now: it is only ever entered with an empty stack (the
     // lookup and the report start fresh walks), and the stack holds
     // exactly the pairs `running` held in the recursion.
-    const key = coupleKey(a, b);
+    const key = pairMemoKey(a, b);
     const cached = this.memo.get(key);
     if (cached !== undefined) return cached;
     if (this.running.has(key)) {
@@ -136,14 +136,14 @@ class Kinship {
       // recursing.
       let id = id0;
       for (;;) {
-        const frameKey = coupleKey(id, id);
+        const frameKey = pairMemoKey(id, id);
         this.running.add(frameKey);
         const [mother, father] = this.parents.get(id) ?? [];
         if (!mother || !father) {
           settle(frameKey, (1 + 0) / 2);
           return;
         }
-        const childKey = coupleKey(mother, father);
+        const childKey = pairMemoKey(mother, father);
         const childCached = this.memo.get(childKey);
         if (childCached !== undefined) {
           settle(frameKey, (1 + childCached) / 2);
@@ -171,7 +171,7 @@ class Kinship {
         pushSelf(x);
         return;
       }
-      const frameKey = coupleKey(x, y);
+      const frameKey = pairMemoKey(x, y);
       this.running.add(frameKey);
       stack.push({ kind: 'pair', a: x, b: y, key: frameKey });
     };
@@ -238,7 +238,7 @@ class Kinship {
         continue;
       }
       const parentId = top.expanded[top.next];
-      const childKey = coupleKey(parentId, top.other);
+      const childKey = pairMemoKey(parentId, top.other);
       const childCached = this.memo.get(childKey);
       if (childCached !== undefined) {
         top.gathered.push(childCached);

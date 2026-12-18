@@ -29,8 +29,70 @@ export function downloadText(filename: string, text: string, type: string): void
   downloadBlob(filename, new Blob([text], { type }));
 }
 
+/** The presentation properties that decide how the chart paints. */
+const PAINT_PROPERTIES = [
+  'display',
+  'visibility',
+  'opacity',
+  'fill',
+  'fill-opacity',
+  'stroke',
+  'stroke-width',
+  'stroke-opacity',
+  'stroke-dasharray',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'paint-order',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'text-anchor',
+  'dominant-baseline',
+] as const;
+
+/**
+ * Copy computed paint values onto the export clone.
+ *
+ * The chart is styled partly by classes in the app's stylesheets, which an
+ * exported SVG does not carry: `.overlay-pill` lost its fill and
+ * `.has-evidence-role` its stroke, so the file looked different from the
+ * screen. `read` is the browser's computed-style lookup, injectable so the
+ * copy rule is tested without a DOM. Both trees have the same shape at this
+ * point (nodes are removed only afterwards), so they pair by index.
+ */
+export function inlineComputedPaint(
+  source: readonly Element[],
+  clone: readonly Element[],
+  read: (element: Element, property: string) => string,
+): void {
+  const count = Math.min(source.length, clone.length);
+  for (let index = 0; index < count; index += 1) {
+    const target = clone[index] as Element & { style?: CSSStyleDeclaration };
+    if (!target.style) continue;
+    for (const property of PAINT_PROPERTIES) {
+      const value = read(source[index], property);
+      if (value) target.style.setProperty(property, value);
+    }
+  }
+}
+
 function cleanClone(svg: SVGSVGElement): SVGSVGElement {
   const clone = svg.cloneNode(true) as SVGSVGElement;
+  // One style resolution per element: 18 properties × every node otherwise.
+  const computed = new Map<Element, CSSStyleDeclaration>();
+  inlineComputedPaint(
+    [svg, ...svg.querySelectorAll('*')],
+    [clone, ...clone.querySelectorAll('*')],
+    (element, property) => {
+      let style = computed.get(element);
+      if (!style) {
+        style = window.getComputedStyle(element);
+        computed.set(element, style);
+      }
+      return style.getPropertyValue(property);
+    },
+  );
   clone.querySelectorAll('[data-export="exclude"]').forEach((node) => node.remove());
   clone.querySelectorAll('[tabindex]').forEach((node) => node.removeAttribute('tabindex'));
   clone.querySelectorAll('[role="button"]').forEach((node) => node.removeAttribute('role'));
@@ -139,6 +201,11 @@ export async function exportPng(svg: SVGSVGElement, name = 'genped-pedigree'): P
  * that reimports as a different pedigree.
  */
 export function pedigreeExportBlockers(persons: Person[]): string[] {
+  // The importers refuse a file with no people, so exporting one would write a
+  // file the app itself cannot read back.
+  if (persons.length === 0) {
+    return ['This chart has no people, so there is no pedigree to export.'];
+  }
   return persons.flatMap((person) => {
     const problem = personIdProblem(person.id);
     return problem
@@ -243,6 +310,9 @@ export function pedRoundTripLosses(
  * losses a particular chart would suffer.
  */
 export function pedText(persons: Person[], familyId = 'FAM'): string {
+  if (persons.length === 0) {
+    throw new Error('This chart has no people, so there is no pedigree to export.');
+  }
   const byId = new Map(persons.map((p) => [p.id, p]));
   // PED is whitespace-delimited, so any whitespace inside a field would become
   // a column or a row. This replacement is defence in depth, not a silent
@@ -419,6 +489,17 @@ export function parsePedigreeFile(text: string): PedigreeFile {
       }
       return value;
     };
+    // The phenotype is evidence: a wrong type used to become null ("not
+    // recorded") and silently removed it, while every sibling field refuses.
+    const affected = (value: unknown): boolean | null => {
+      if (value === undefined || value === null) return null;
+      if (typeof value !== 'boolean') {
+        throw new Error(
+          `Person "${generationLabel}" has an invalid affected ${String(value)}; it must be true, false or null.`,
+        );
+      }
+      return value;
+    };
     // generation becomes an array index in layout, so it must be a whole row
     // number: absent/null is fine, but a fraction, a negative, or a value past
     // one row per person would freeze or garble the chart. Refuse it here
@@ -441,7 +522,7 @@ export function parsePedigreeFile(text: string): PedigreeFile {
       label: typeof p.label === 'string' ? p.label : p.id,
       sex: p.sex,
       // Keep the tri-state: null is "not recorded", not "unaffected".
-      affected: p.affected === true ? true : p.affected === false ? false : null,
+      affected: affected(p.affected),
       obligate_carrier: flag(p.obligate_carrier, 'obligate_carrier'),
       deceased: flag(p.deceased, 'deceased'),
       mother_id: parentId(p.mother_id, 'mother_id'),

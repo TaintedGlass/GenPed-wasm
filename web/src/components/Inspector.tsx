@@ -46,7 +46,7 @@ interface Props {
   onResetConfig: () => void;
   onSelect: (id: string) => void;
   /** Returns a refusal message, or null when the edit was applied. */
-  onUpdate: (id: string, patch: Partial<Person>) => string | null;
+  onUpdate: (id: string, patch: Partial<Person>, key?: string) => string | null;
   onDelete: (id: string) => void;
   onAddPartner: () => void;
   onAddChild: () => void;
@@ -191,22 +191,31 @@ export function Inspector({
   /** Set when the rail itself chose the person, so the rail does not jump. */
   const fromRail = useRef(false);
   const selectFromRail = (id: string) => {
-    fromRail.current = true;
+    // Re-selecting the open person is not a rail choice that should survive
+    // into the next chart selection.
+    fromRail.current = id !== selected?.id;
     onSelect(id);
   };
 
   // A new selection is a new question: put the rail back at its top and on the
   // person, instead of leaving the answer 1,300px above the viewport.
   useEffect(() => {
-    railRef.current?.scrollTo({ top: 0 });
     if (!selected?.id) return;
     if (fromRail.current) {
       // Choosing someone from the model screen or the genotype table should
-      // not throw the reader out of the section they are reading.
+      // not throw the reader out of the section they are reading, nor scroll
+      // the rail back to its top.
       fromRail.current = false;
       return;
     }
+    railRef.current?.scrollTo({ top: 0 });
     setRailSection('person');
+  }, [selected?.id]);
+
+  // A remove confirmation belongs to the selection that raised it: leaving
+  // and coming back must not reopen it.
+  useEffect(() => {
+    setConfirmRemove(null);
   }, [selected?.id]);
   /**
    * The advisor's answers, or null before it has run. On-demand because each
@@ -228,10 +237,19 @@ export function Inspector({
   const [railSection, setRailSection] = useState<RailSection>('person');
   /** The last refused edit, printed under the editor instead of a toast. */
   const [editError, setEditError] = useState<string | null>(null);
-  const edit = (patch: Partial<Person>) => {
+  const edit = (patch: Partial<Person>, key?: string) => {
     if (!selected) return;
-    setEditError(onUpdate(selected.id, patch));
+    setEditError(onUpdate(selected.id, patch, key));
   };
+  /**
+   * A fresh coalesce key per focus of the label field.
+   *
+   * The history session is keyed by the tab and never ends for `label`, so a
+   * fixed key would merge a second label edit, minutes later, into the first
+   * step. One key per focus keeps a burst of keystrokes together and separates
+   * the next burst.
+   */
+  const labelSession = useRef(0);
   useEffect(() => {
     setEditError(null);
   }, [selected?.id]);
@@ -540,7 +558,12 @@ export function Inspector({
               <span>Label</span>
               <input
                 value={selected.label}
-                onChange={(event) => edit({ label: event.target.value })}
+                onFocus={() => {
+                  labelSession.current += 1;
+                }}
+                onChange={(event) =>
+                  edit({ label: event.target.value }, `label:${selected.id}:${labelSession.current}`)
+                }
                 maxLength={24}
               />
             </label>

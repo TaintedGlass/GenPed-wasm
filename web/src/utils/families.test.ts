@@ -172,6 +172,27 @@ describe('reading the store', () => {
     // A dangling active id falls back to the first family, not to nothing.
     expect(store.activeId).toBe('ok');
   });
+
+  it('flags a readable entry it had to drop, so no write merges over it', () => {
+    // A stored family missing its name is refused by normalizeFamily but is
+    // still in storage: booting it as an empty library and writing back would
+    // erase it.
+    const read = readFamilyStoreFrom(
+      memoryStorage({
+        [FAMILY_STORE_KEY]: JSON.stringify({
+          version: 1,
+          families: [
+            { id: 'nameless', persons: [] },
+            { id: 'ok', name: 'Kept', persons: [] },
+          ],
+        }),
+      }),
+    );
+    expect(read).toMatchObject({ status: 'ok', dropped: true });
+    const boot = bootFamilyStore(read);
+    expect(boot.tooMany).toBe(true);
+    expect(boot.store.families.map((family) => family.id)).toEqual(['ok']);
+  });
 });
 
 describe('telling absent storage from unreadable storage', () => {
@@ -222,7 +243,7 @@ describe('telling absent storage from unreadable storage', () => {
       tooMany: false,
     });
     const store: FamilyStore = { version: 1, families: [], activeId: null };
-    expect(bootFamilyStore({ status: 'ok', store, tooMany: false })).toEqual({
+    expect(bootFamilyStore({ status: 'ok', store, tooMany: false, dropped: false })).toEqual({
       store,
       unreadable: false,
       tooMany: false,

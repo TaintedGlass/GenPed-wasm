@@ -156,6 +156,11 @@ describe('parsePed', () => {
     expect(() => parsePed('F 0 0 0 1 0')).toThrow(/"0"|no individual id/);
   });
 
+  it('rejects the id "-9", which PED also reads as no person', () => {
+    // A person literally named -9 lost their own row and every link to them.
+    expect(() => parsePed('F -9 0 0 1 0')).toThrow(/"-9"/);
+  });
+
   it('refuses an over-cap table with the cap sentence before any cycle walk (FINAL-FIX-IMPORT 2)', () => {
     // One past the cap, and also a cycle: the count check runs first, so the
     // refusal names the size, not the loop — a hostile pick is refused

@@ -430,6 +430,41 @@ fn the_nine_presets_are_present_and_analysable() {
 }
 
 #[test]
+fn every_preset_matches_its_typescript_fixture() {
+    // The preset table is a hand-kept mirror of the TypeScript one. Comparing
+    // the pedigree, config and proband against fixtures generated from it is
+    // what makes that claim checkable: a tag drifted before and nothing
+    // noticed.
+    let fixtures = load_fixtures();
+    for preset in presets() {
+        let name = format!("preset:{}", preset.id);
+        let fixture = fixtures
+            .iter()
+            .find(|f| f["name"] == name.as_str())
+            .unwrap_or_else(|| panic!("the fixture file must contain {name}"));
+        let input: PedigreeInput =
+            serde_json::from_value(fixture["input"].clone()).expect("fixture input");
+        assert_eq!(
+            preset.name,
+            fixture["preset"]["name"].as_str().unwrap_or_default(),
+            "{name}: display name"
+        );
+        assert_eq!(
+            preset.tag,
+            fixture["preset"]["tag"].as_str().unwrap_or_default(),
+            "{name}: tag"
+        );
+        assert_eq!(preset.persons, input.persons, "{name}: persons");
+        assert_eq!(preset.config, input.config, "{name}: config");
+        assert_eq!(
+            Some(preset.proband_id.to_string()),
+            input.target_individual_id,
+            "{name}: proband"
+        );
+    }
+}
+
+#[test]
 fn every_preset_leads_with_its_focus_mode() {
     for preset in presets() {
         let input = PedigreeInput {

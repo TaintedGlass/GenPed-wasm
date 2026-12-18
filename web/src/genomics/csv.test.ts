@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { csvCell, csvLine, viewToCsv, VIEW_COLUMNS } from './csv';
+import { csvCell, csvLine, rawCell, viewToCsv, VIEW_COLUMNS } from './csv';
 import { EMPTY_FILTER } from './filters';
-import { parseGenomicFile } from './import';
+import { parseGenomicFile, unescapeFormulaGuard } from './import';
 import type { CallRow, GenotypeCall, Marker } from '../types/genomics';
 
 const row = (over: Partial<GenotypeCall> = {}, marker: Partial<Marker> = {}): CallRow => ({
@@ -46,6 +46,22 @@ describe('csvCell', () => {
     expect(csvCell('a,b')).toBe('"a,b"');
     expect(csvCell('say "hi"')).toBe('"say ""hi"""');
     expect(csvCell('two\nlines')).toBe('"two\nlines"');
+  });
+
+  it('quotes a leading #, so the row is not read back as a comment', () => {
+    // rawLine feeds the mapping projection, which is re-parsed by
+    // splitRecords: an unquoted `#rs1` first cell made the whole row a comment.
+    expect(rawCell('#rs1')).toBe('"#rs1"');
+    expect(rawCell('rs#1')).toBe('rs#1');
+    expect(rawCell('a,b')).toBe('"a,b"');
+  });
+
+  it('round-trips apostrophes written before a guarded leader', () => {
+    // A literal `'=x` is written `''=x`, and `''=x` as `'''=x`: unescaping
+    // must remove exactly the one apostrophe the guard added.
+    for (const value of ["'=x", "''=x", "'@y", "''|z", '=x', '@SUM(A1)']) {
+      expect(unescapeFormulaGuard(csvCell(value))).toBe(value);
+    }
   });
 
   it('neutralises spreadsheet formulas in text but not negative numbers', () => {

@@ -58,13 +58,11 @@ fn solve_mode(
     persons: &[Person],
     config: &SolverConfig,
     options: &EnumOptions<'_>,
-    excluded_ids: HashSet<&str>,
 ) -> PeelResult {
     let peel_options = PeelOptions {
         ignore_phenotypes: options.ignore_phenotypes.clone(),
         accumulate: options.accumulate.clone(),
         accumulate_joint: options.accumulate_joint.clone(),
-        excluded: excluded_ids,
         evidence: options.evidence,
         likelihood_only: options.likelihood_only,
         max_factor_entries: options.max_factor_entries,
@@ -76,19 +74,22 @@ fn solve_mode(
 /// Every partner of a person: the other parent of a shared child, plus any
 /// explicit partner link.
 pub fn partners_of(persons: &[Person], couples: &[Vec<String>], id: &str) -> Vec<String> {
+    if id.is_empty() {
+        return Vec::new();
+    }
     let valid: HashSet<&str> = persons.iter().map(|p| p.id.as_str()).collect();
     let mut ids: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     for person in persons {
         if person.mother_id.as_deref() == Some(id) {
-            if let Some(f) = person.father_id.as_deref() {
+            if let Some(f) = person.father_id.as_deref().filter(|f| !f.is_empty()) {
                 if valid.contains(f) && seen.insert(f.to_string()) {
                     ids.push(f.to_string());
                 }
             }
         }
         if person.father_id.as_deref() == Some(id) {
-            if let Some(m) = person.mother_id.as_deref() {
+            if let Some(m) = person.mother_id.as_deref().filter(|m| !m.is_empty()) {
                 if valid.contains(m) && seen.insert(m.to_string()) {
                     ids.push(m.to_string());
                 }
@@ -100,6 +101,9 @@ pub fn partners_of(persons: &[Person], couples: &[Vec<String>], id: &str) -> Vec
             continue;
         }
         let (a, b) = (&pair[0], &pair[1]);
+        if a.is_empty() || b.is_empty() {
+            continue;
+        }
         if a == id && valid.contains(b.as_str()) && seen.insert(b.clone()) {
             ids.push(b.clone());
         }
@@ -208,22 +212,21 @@ fn specific_hint(
         .filter_map(|id| persons.iter().find(|p| &p.id == id))
         .collect();
     let by_id: HashMap<&str, &Person> = persons.iter().map(|p| (p.id.as_str(), p)).collect();
+    // An empty id is no link at all: the reference engine reads it as absent.
+    let parent = |id: Option<&str>| -> Option<&Person> {
+        let id = id.filter(|id| !id.is_empty())?;
+        by_id.get(id).copied()
+    };
 
     match mode {
         InheritanceMode::AutosomalDominant => {
             let child = conflicts.iter().find(|p| {
                 p.is_affected()
-                    && p.mother_id
-                        .as_deref()
-                        .and_then(|m| by_id.get(m))
-                        .is_some_and(|m| m.is_unaffected())
-                    && p.father_id
-                        .as_deref()
-                        .and_then(|f| by_id.get(f))
-                        .is_some_and(|f| f.is_unaffected())
+                    && parent(p.mother_id.as_deref()).is_some_and(|m| m.is_unaffected())
+                    && parent(p.father_id.as_deref()).is_some_and(|f| f.is_unaffected())
             })?;
-            let mother = by_id.get(child.mother_id.as_deref()?)?;
-            let father = by_id.get(child.father_id.as_deref()?)?;
+            let mother = parent(child.mother_id.as_deref())?;
+            let father = parent(child.father_id.as_deref())?;
             Some(format!(
                 "{} is affected although both parents ({} and {}) are unaffected, and a dominant allele cannot appear from nothing.",
                 child.label, father.label, mother.label
@@ -233,12 +236,9 @@ fn specific_hint(
             let son = conflicts.iter().find(|p| {
                 p.is_affected()
                     && p.sex == Sex::Male
-                    && p.mother_id
-                        .as_deref()
-                        .and_then(|m| by_id.get(m))
-                        .is_some_and(|m| m.is_unaffected())
+                    && parent(p.mother_id.as_deref()).is_some_and(|m| m.is_unaffected())
             })?;
-            let mother = by_id.get(son.mother_id.as_deref()?)?;
+            let mother = parent(son.mother_id.as_deref())?;
             Some(format!(
                 "{} is an affected son of an unaffected mother ({}); an X-linked dominant allele would have made her affected too.",
                 son.label, mother.label
@@ -248,12 +248,9 @@ fn specific_hint(
             let daughter = conflicts.iter().find(|p| {
                 p.is_affected()
                     && p.sex == Sex::Female
-                    && p.father_id
-                        .as_deref()
-                        .and_then(|f| by_id.get(f))
-                        .is_some_and(|f| f.is_unaffected())
+                    && parent(p.father_id.as_deref()).is_some_and(|f| f.is_unaffected())
             })?;
-            let father = by_id.get(daughter.father_id.as_deref()?)?;
+            let father = parent(daughter.father_id.as_deref())?;
             Some(format!(
                 "{} is an affected daughter of an unaffected father ({}), but she must inherit one X from him.",
                 daughter.label, father.label
@@ -272,12 +269,9 @@ fn specific_hint(
             let son = conflicts.iter().find(|p| {
                 p.is_affected()
                     && p.sex == Sex::Male
-                    && p.father_id
-                        .as_deref()
-                        .and_then(|f| by_id.get(f))
-                        .is_some_and(|f| f.is_unaffected())
+                    && parent(p.father_id.as_deref()).is_some_and(|f| f.is_unaffected())
             })?;
-            let father = by_id.get(son.father_id.as_deref()?)?;
+            let father = parent(son.father_id.as_deref())?;
             Some(format!(
                 "{} is an affected son of an unaffected father ({}), yet a son inherits his Y from his father.",
                 son.label, father.label
@@ -285,13 +279,9 @@ fn specific_hint(
         }
         InheritanceMode::Mitochondrial => {
             let affected = conflicts.iter().find(|p| {
-                p.is_affected()
-                    && p.mother_id
-                        .as_deref()
-                        .and_then(|m| by_id.get(m))
-                        .is_some_and(|m| m.is_unaffected())
+                p.is_affected() && parent(p.mother_id.as_deref()).is_some_and(|m| m.is_unaffected())
             })?;
-            let mother = by_id.get(affected.mother_id.as_deref()?)?;
+            let mother = parent(affected.mother_id.as_deref())?;
             Some(format!(
                 "{} is affected while the mother ({}) is unaffected; mitochondrial DNA comes from the mother.",
                 affected.label, mother.label
@@ -300,14 +290,8 @@ fn specific_hint(
         InheritanceMode::AutosomalRecessive => {
             let child = conflicts.iter().find(|p| {
                 p.is_unaffected()
-                    && p.mother_id
-                        .as_deref()
-                        .and_then(|m| by_id.get(m))
-                        .is_some_and(|m| m.is_affected())
-                    && p.father_id
-                        .as_deref()
-                        .and_then(|f| by_id.get(f))
-                        .is_some_and(|f| f.is_affected())
+                    && parent(p.mother_id.as_deref()).is_some_and(|m| m.is_affected())
+                    && parent(p.father_id.as_deref()).is_some_and(|f| f.is_affected())
             })?;
             Some(format!(
                 "{} is unaffected although both parents are affected; two affected recessive parents can only pass disease alleles.",
@@ -385,6 +369,16 @@ fn explanation_for(
     };
 
     if strict_feasible {
+        if status == ModeStatus::RuledOut {
+            // Full penetrance can explain the phenotypes, but the configured
+            // model cannot (zero penetrance on an affected person, say).
+            // Saying the assignment is "consistent" alone read as a verdict
+            // the status denies.
+            return format!(
+                "{rule} A complete genotype assignment is consistent with the observed phenotypes under full penetrance ({} valid configurations), but the mode is ruled out under the configured parameters.{approximate_sentence}",
+                format_assignments(valid_assignments)
+            );
+        }
         return format!(
             "{rule} At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance ({} valid configurations).",
             format_assignments(valid_assignments)
@@ -412,6 +406,7 @@ fn core_phenotype_ids(persons: &[Person], couples: &[Vec<String>]) -> HashSet<St
         for parent_id in [person.mother_id.as_deref(), person.father_id.as_deref()]
             .into_iter()
             .flatten()
+            .filter(|parent_id| !parent_id.is_empty())
         {
             if ids.contains(parent_id) {
                 core.insert(person.id.clone());
@@ -494,7 +489,6 @@ fn find_conflicts(
     persons: &[Person],
     strict_config: &SolverConfig,
     strict_z: f64,
-    excluded_ids: HashSet<&str>,
     evidence: &[crate::model::MarkerEvidence],
     max_relaxations: u32,
     same_genotype_pairs: &[(usize, usize)],
@@ -530,7 +524,7 @@ fn find_conflicts(
                 // has already refused that solve.
                 max_factor_entries: crate::peeling::MAX_FACTOR_ENTRIES,
             };
-            solve_mode(mode, persons, strict_config, &options, excluded_ids.clone())
+            solve_mode(mode, persons, strict_config, &options)
                 .log_z
                 .is_finite()
         };
@@ -612,11 +606,11 @@ fn find_conflicts(
 fn shared_child_mother(persons: &[Person], a: &str, b: &str) -> Option<bool> {
     let mut role: Option<bool> = None;
     for child in persons {
-        let candidate = if child.mother_id.as_deref() == Some(a)
-            && child.father_id.as_deref() == Some(b)
-        {
+        let mother = child.mother_id.as_deref().filter(|id| !id.is_empty());
+        let father = child.father_id.as_deref().filter(|id| !id.is_empty());
+        let candidate = if mother == Some(a) && father == Some(b) {
             Some(true)
-        } else if child.mother_id.as_deref() == Some(b) && child.father_id.as_deref() == Some(a) {
+        } else if mother == Some(b) && father == Some(a) {
             Some(false)
         } else {
             None
@@ -858,7 +852,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
     let target_id = input
         .target_individual_id
         .as_ref()
-        .filter(|id| persons.iter().any(|p| &p.id == *id))
+        .filter(|id| !id.is_empty() && persons.iter().any(|p| &p.id == *id))
         .cloned();
     let target_person = target_id
         .as_ref()
@@ -870,7 +864,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
     let partner_id = input
         .target_partner_id
         .as_ref()
-        .filter(|id| target_partners.contains(id))
+        .filter(|id| !id.is_empty() && target_partners.contains(id))
         .cloned()
         .or_else(|| target_partners.first().cloned());
     let partner = partner_id
@@ -948,11 +942,9 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
 
     // Every person contributes a factor, including an isolated unknown-sex
     // founder: their Hardy-Weinberg prior and phenotype are evidence, and
-    // skipping them made their own posteriors zero. The old exclusion only
-    // existed for the enumeration solver; peeling handles a unary factor
-    // cheaply, and excluding a parent silently dropped the child's
+    // skipping them made their own posteriors zero. Peeling handles a unary
+    // factor cheaply; excluding a parent silently dropped the child's
     // transmission factor too.
-    let excluded_ids: HashSet<&str> = HashSet::new();
     let computable_ids: Vec<String> = persons.iter().map(|p| p.id.clone()).collect();
 
     let core = core_phenotype_ids(persons, &couple_keys);
@@ -977,21 +969,14 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
             current_options.max_factor_entries = options.max_factor_entries;
             current_options.accumulate = computable_ids.clone();
             // A declared marker is data, so it counts towards the likelihood
-            // and the posteriors. The strict and leave-one-out solves below
-            // deliberately stay phenotype-only: they answer "do the phenotypes
-            // alone admit this model", which is a different question.
+            // and the posteriors, and the strict and leave-one-out solves below
+            // read the same evidence.
             current_options.evidence = &evidence;
             current_options.same_genotype_pairs = same_genotype_pairs.clone();
             if let (Some(t), Some(p)) = (target_id.as_ref(), partner.as_ref()) {
                 current_options.accumulate_joint = vec![t.clone(), p.id.clone()];
             }
-            let current = solve_mode(
-                mode,
-                persons,
-                &config,
-                &current_options,
-                excluded_ids.clone(),
-            );
+            let current = solve_mode(mode, persons, &config, &current_options);
 
             let strict = if config_is_strict {
                 PeelResult {
@@ -1013,13 +998,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                 strict_options.max_factor_entries = options.max_factor_entries;
                 strict_options.evidence = &evidence;
                 strict_options.same_genotype_pairs = same_genotype_pairs.clone();
-                solve_mode(
-                    mode,
-                    persons,
-                    &strict_config,
-                    &strict_options,
-                    excluded_ids.clone(),
-                )
+                solve_mode(mode, persons, &strict_config, &strict_options)
             };
 
             // log_z, not z: z underflows to zero on extreme evidence, and a
@@ -1036,7 +1015,6 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                     persons,
                     &strict_config,
                     strict.log_z,
-                    excluded_ids.clone(),
                     &evidence,
                     options.conflict_budget,
                     &same_genotype_pairs,
@@ -1065,7 +1043,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                     same_genotype_pairs: same_genotype_pairs.clone(),
                     max_factor_entries: options.max_factor_entries,
                 };
-                solve_mode(mode, persons, &config, &options, excluded_ids.clone()).log_z
+                solve_mode(mode, persons, &config, &options).log_z
             };
             let log_all = likelihood_log_z;
 
@@ -1093,8 +1071,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                         same_genotype_pairs: same_genotype_pairs.clone(),
                         max_factor_entries: options.max_factor_entries,
                     };
-                    let log_without =
-                        solve_mode(mode, persons, &config, &options, excluded_ids.clone()).log_z;
+                    let log_without = solve_mode(mode, persons, &config, &options).log_z;
                     if log_without.is_finite() {
                         (log_all - log_without).min(0.0)
                     } else {
@@ -1511,6 +1488,25 @@ mod tests {
     }
 
     #[test]
+    fn empty_parent_ids_are_not_links_in_graph_lookups() {
+        // An empty parent id is absent, not a reference to a person whose id
+        // is "". Every graph lookup must agree on that.
+        let ghost = p("", Sex::Unknown, Some(false), None, None);
+        let father = p("F", Sex::Male, Some(false), None, None);
+        let child = p("C", Sex::Male, Some(true), Some(""), Some("F"));
+        let persons = vec![ghost, father, child];
+        assert!(partners_of(&persons, &[], "F").is_empty());
+        assert!(shared_child_mother(&persons, "", "F").is_none());
+        assert!(!core_phenotype_ids(&persons, &[]).contains(""));
+        assert!(specific_hint(
+            InheritanceMode::AutosomalDominant,
+            &persons,
+            &["C".to_string()]
+        )
+        .is_none());
+    }
+
+    #[test]
     fn an_exhausted_relaxation_budget_returns_the_affected_fallback() {
         // Two independent dominant contradictions: no single relaxed phenotype
         // can explain both, so a small budget runs out during the single stage.
@@ -1529,7 +1525,6 @@ mod tests {
             &persons,
             &strict,
             f64::NEG_INFINITY,
-            HashSet::new(),
             &[],
             2,
             &[],

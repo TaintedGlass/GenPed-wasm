@@ -55,6 +55,9 @@ export function PresetPicker({ activePresetId, onOpen }: Props) {
                 onClick={() => {
                   setOpen(false);
                   onOpen(preset);
+                  // The item unmounts with the menu: without this focus drops
+                  // to <body> and the next Tab restarts at the page top.
+                  triggerRef.current?.focus();
                 }}
               >
                 <span className="preset-tag">{preset.tag}</span>

@@ -76,8 +76,18 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
     value === undefined ? undefined : text(value);
   // The boundary modules index `persons` and `marker_evidence` directly. A
   // non-array (a stale store or a hand-built payload) used to throw before
-  // the engine fallback could run; an empty list is the safe reading.
-  const persons = Array.isArray(input.persons) ? input.persons : [];
+  // the engine fallback could run; an empty list is the safe reading. Entries
+  // that are not objects are dropped one by one: one null person must not
+  // retire the Wasm path for the session.
+  const persons = (Array.isArray(input.persons) ? input.persons : []).filter(
+    (person) => person !== null && typeof person === 'object' && !Array.isArray(person),
+  );
+  // One null record must not reject the whole payload either.
+  const evidenceRecords = Array.isArray(input.marker_evidence)
+    ? input.marker_evidence.filter(
+        (record) => record !== null && typeof record === 'object' && !Array.isArray(record),
+      )
+    : input.marker_evidence;
   return {
     ...input,
     // Pinned: the Rust deserialiser only knows version 1, and a stored chart
@@ -142,11 +152,21 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
           ? rate(input.config.founder_inbreeding, 0)
           : null,
     },
+    // Couples are [string, string] pairs to Rust. A stale or hand-built
+    // payload can hold anything here; keep the well-shaped pairs and drop the
+    // rest instead of rejecting the whole payload.
+    couples: Array.isArray(input.couples)
+      ? input.couples
+          .filter((pair) => Array.isArray(pair) && pair.length === 2)
+          .map(([a, b]) => [id(a), id(b)] as [string, string])
+      : input.couples === null
+        ? null
+        : undefined,
     // A non-array marker_evidence used to make `.map` throw before the engine
     // fallback could run; absent or null keeps its meaning, anything else is
     // dropped as the strict deserialiser would refuse it.
-    marker_evidence: Array.isArray(input.marker_evidence)
-      ? input.marker_evidence.map((record) => ({
+    marker_evidence: Array.isArray(evidenceRecords)
+      ? evidenceRecords.map((record) => ({
           ...record,
           marker_id: text(record.marker_id),
           error_rate:
@@ -175,7 +195,7 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
               )
             : record.likelihoods,
         }))
-      : input.marker_evidence === null
+      : evidenceRecords === null
         ? null
         : undefined,
   };

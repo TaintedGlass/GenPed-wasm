@@ -92,6 +92,12 @@ describe('matchesCall', () => {
     expect(matchesCall(call({ genotype: null }), null, filter({ genotype: 'AG' }))).toBe(false);
   });
 
+  it('does not merge two indel genotypes that spell the same text', () => {
+    // `A/AT` and `AA/T` both joined to `AAT` before: one filter matched both.
+    expect(matchesCall(call({ genotype: 'A/AT' }), null, filter({ genotype: 'AA/T' }))).toBe(false);
+    expect(matchesCall(call({ genotype: 'A/AT' }), null, filter({ genotype: 'A/AT' }))).toBe(true);
+  });
+
   it('honours the marker ids a search resolved to', () => {
     expect(matchesCall(call(), null, filter({ markerIds: ['rs9'] }))).toBe(false);
     expect(matchesCall(call(), null, filter({ markerIds: ['rs1'] }))).toBe(true);
@@ -154,6 +160,17 @@ describe('aggregation', () => {
   it('labels an indel call without splitting its allele', () => {
     const slices = genotypeDistribution([row({ individualId: 'p5', genotype: 'A/AT' })]);
     expect(slices.map((slice) => [slice.label, slice.count])).toEqual([['A/AT', 1]]);
+  });
+
+  it('keeps indel genotypes that used to share one key apart', () => {
+    const slices = genotypeDistribution([
+      row({ individualId: 'p1', genotype: 'A/AT' }),
+      row({ individualId: 'p2', genotype: 'AA/T' }),
+    ]);
+    expect(slices.map((slice) => [slice.label, slice.count])).toEqual([
+      ['A/AT', 1],
+      ['AA/T', 1],
+    ]);
   });
 
   it('counts every status separately', () => {

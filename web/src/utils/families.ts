@@ -478,7 +478,7 @@ export function emptyFamilyStore(): FamilyStore {
  */
 export type FamilyStoreRead =
   | { status: 'absent' }
-  | { status: 'ok'; store: FamilyStore; tooMany: boolean }
+  | { status: 'ok'; store: FamilyStore; tooMany: boolean; dropped: boolean }
   | { status: 'unreadable' };
 
 /** Parse a stored library, distinguishing an absent store from an unreadable one. */
@@ -492,6 +492,7 @@ export function readFamilyStore(text: string | null): FamilyStoreRead {
     const seen = new Set<string>();
     const families: SavedFamily[] = [];
     let tooMany = false;
+    let dropped = false;
     for (const entry of raw.families) {
       // An over-cap entry is unreadable (normalizeFamily returns null for
       // it); `tooMany` is how the reader says so, so the caller can show
@@ -502,7 +503,14 @@ export function readFamilyStore(text: string | null): FamilyStoreRead {
           : undefined;
       if (personsExceedCap(rawPersons)) tooMany = true;
       const family = normalizeFamily(entry);
-      if (!family || seen.has(family.id)) continue;
+      if (!family) {
+        // Readable entry, refused by this build (a missing name, say). It is
+        // still in storage, so writing the survivors back would erase it:
+        // flag the loss exactly like the tabs reader's `dropped`.
+        dropped = true;
+        continue;
+      }
+      if (seen.has(family.id)) continue;
       seen.add(family.id);
       families.push(family);
     }
@@ -514,6 +522,7 @@ export function readFamilyStore(text: string | null): FamilyStoreRead {
     return {
       status: 'ok',
       tooMany,
+      dropped,
       store: {
         version: 1,
         families,
@@ -556,7 +565,9 @@ export function bootFamilyStore(read: FamilyStoreRead): {
   tooMany: boolean;
 } {
   if (read.status === 'ok') {
-    return { store: read.store, unreadable: false, tooMany: read.tooMany };
+    // `dropped` protects exactly like `tooMany`: a refused entry still exists
+    // in storage, so no write may merge over it.
+    return { store: read.store, unreadable: false, tooMany: read.tooMany || read.dropped };
   }
   return {
     store: emptyFamilyStore(),

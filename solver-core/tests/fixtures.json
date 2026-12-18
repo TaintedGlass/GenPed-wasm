@@ -10762,6 +10762,1060 @@
     }
   },
   {
+    "name": "zero-penetrance",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "A",
+          "label": "A",
+          "sex": "Female",
+          "affected": true,
+          "obligate_carrier": false,
+          "deceased": false,
+          "mother_id": null,
+          "father_id": null
+        }
+      ],
+      "config": {
+        "penetrance": 0,
+        "phenocopy_rate": 0,
+        "de_novo_rate": 0,
+        "allele_freq_q": 0.01,
+        "founder_inbreeding": null
+      },
+      "target_individual_id": null
+    },
+    "expected": {
+      "modes": [
+        {
+          "mode": "AutosomalDominant",
+          "status": "RuledOut",
+          "strictFeasible": true,
+          "currentFeasible": false,
+          "conflicts": [],
+          "validAssignments": 0,
+          "truncated": false,
+          "logLikelihood": 0,
+          "explanation": "An affected person needs at least one affected parent, unless the allele arose de novo. A complete genotype assignment is consistent with the observed phenotypes under full penetrance (2 valid configurations), but the mode is ruled out under the configured parameters.",
+          "individuals": [
+            {
+              "id": "A",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": null,
+          "couple": null
+        },
+        {
+          "mode": "AutosomalRecessive",
+          "status": "RuledOut",
+          "strictFeasible": true,
+          "currentFeasible": false,
+          "conflicts": [],
+          "validAssignments": 0,
+          "truncated": false,
+          "logLikelihood": 0,
+          "explanation": "An affected child inherits one disease allele from each parent; two affected parents have only affected children. A complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations), but the mode is ruled out under the configured parameters.",
+          "individuals": [
+            {
+              "id": "A",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": true
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": null,
+          "couple": null
+        },
+        {
+          "mode": "XLinkedDominant",
+          "status": "RuledOut",
+          "strictFeasible": true,
+          "currentFeasible": false,
+          "conflicts": [],
+          "validAssignments": 0,
+          "truncated": false,
+          "logLikelihood": 0,
+          "explanation": "An affected son needs an affected mother; an affected father passes the allele to every daughter and no son. A complete genotype assignment is consistent with the observed phenotypes under full penetrance (2 valid configurations), but the mode is ruled out under the configured parameters.",
+          "individuals": [
+            {
+              "id": "A",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "XᴬXᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "XᴬXᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aa",
+                  "label": "XᵃXᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": null,
+          "couple": null
+        },
+        {
+          "mode": "XLinkedRecessive",
+          "status": "RuledOut",
+          "strictFeasible": true,
+          "currentFeasible": false,
+          "conflicts": [],
+          "validAssignments": 0,
+          "truncated": false,
+          "logLikelihood": 0,
+          "explanation": "An affected daughter inherits a disease allele from her father, who would himself be affected; an affected son needs a carrier or affected mother. A complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations), but the mode is ruled out under the configured parameters.",
+          "individuals": [
+            {
+              "id": "A",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "XᴬXᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "XᴬXᵃ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": true
+                },
+                {
+                  "genotype": "aa",
+                  "label": "XᵃXᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": null,
+          "couple": null
+        },
+        {
+          "mode": "YLinked",
+          "status": "RuledOut",
+          "strictFeasible": false,
+          "currentFeasible": false,
+          "conflicts": [
+            "A"
+          ],
+          "validAssignments": 0,
+          "truncated": false,
+          "logLikelihood": 0,
+          "explanation": "The observed phenotypes force a genetic contradiction under full penetrance. A is affected but is not male; a Y-linked trait cannot be carried by a female. Only males are affected; an affected father passes the allele to every son.",
+          "individuals": [
+            {
+              "id": "A",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "--",
+                  "label": "—",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": null,
+          "couple": null
+        },
+        {
+          "mode": "Mitochondrial",
+          "status": "RuledOut",
+          "strictFeasible": true,
+          "currentFeasible": false,
+          "conflicts": [],
+          "validAssignments": 0,
+          "truncated": false,
+          "logLikelihood": 0,
+          "explanation": "Mitochondrial disease is transmitted by the mother to all of her children; an affected father transmits none. A complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations), but the mode is ruled out under the configured parameters.",
+          "individuals": [
+            {
+              "id": "A",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "A",
+                  "label": "mtᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "a",
+                  "label": "mtᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": null,
+          "couple": null
+        }
+      ],
+      "modelPosterior": [
+        {
+          "mode": "AutosomalDominant",
+          "weight": 0
+        },
+        {
+          "mode": "AutosomalRecessive",
+          "weight": 0
+        },
+        {
+          "mode": "XLinkedDominant",
+          "weight": 0
+        },
+        {
+          "mode": "XLinkedRecessive",
+          "weight": 0
+        },
+        {
+          "mode": "YLinked",
+          "weight": 0
+        },
+        {
+          "mode": "Mitochondrial",
+          "weight": 0
+        }
+      ],
+      "targetModelPosterior": [],
+      "warnings": [
+        "Add at least two individuals to make the inheritance analysis meaningful."
+      ],
+      "individuals": [
+        {
+          "id": "A",
+          "label": "A"
+        }
+      ],
+      "schemaVersion": 1
+    }
+  },
+  {
+    "name": "empty-parent-id",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "",
+          "label": "",
+          "sex": "Female",
+          "affected": false,
+          "obligate_carrier": false,
+          "deceased": false,
+          "mother_id": null,
+          "father_id": null
+        },
+        {
+          "id": "F",
+          "label": "F",
+          "sex": "Male",
+          "affected": true,
+          "obligate_carrier": false,
+          "deceased": false,
+          "mother_id": null,
+          "father_id": null
+        },
+        {
+          "id": "C",
+          "label": "C",
+          "sex": "Male",
+          "affected": true,
+          "obligate_carrier": false,
+          "deceased": false,
+          "mother_id": "",
+          "father_id": "F"
+        }
+      ],
+      "config": {
+        "penetrance": 1,
+        "phenocopy_rate": 0,
+        "de_novo_rate": 0,
+        "allele_freq_q": 0.01,
+        "founder_inbreeding": null
+      },
+      "target_individual_id": "C"
+    },
+    "expected": {
+      "modes": [
+        {
+          "mode": "AutosomalDominant",
+          "status": "Compatible",
+          "strictFeasible": true,
+          "currentFeasible": true,
+          "conflicts": [],
+          "validAssignments": 4,
+          "truncated": false,
+          "logLikelihood": -4.595318869937717,
+          "explanation": "An affected person needs at least one affected parent, unless the allele arose de novo. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (4 valid configurations).",
+          "individuals": [
+            {
+              "id": "",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 1,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "F",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0.9900980295078722,
+                  "atRisk": true,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 0.009901970492127935,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "C",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0.9900980295078722,
+                  "atRisk": true,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 0.009901970492127935,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": {
+            "id": "C",
+            "carrierRisk": 0,
+            "posteriors": [
+              {
+                "genotype": "AA",
+                "label": "AA",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": false
+              },
+              {
+                "genotype": "Aa",
+                "label": "Aa",
+                "prob": 0.9900980295078722,
+                "atRisk": true,
+                "carrier": false
+              },
+              {
+                "genotype": "aa",
+                "label": "aa",
+                "prob": 0.009901970492127935,
+                "atRisk": true,
+                "carrier": false
+              }
+            ]
+          },
+          "couple": null
+        },
+        {
+          "mode": "AutosomalRecessive",
+          "status": "Compatible",
+          "strictFeasible": true,
+          "currentFeasible": true,
+          "conflicts": [],
+          "validAssignments": 2,
+          "truncated": false,
+          "logLikelihood": -13.815510557964274,
+          "explanation": "An affected child inherits one disease allele from each parent; two affected parents have only affected children. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (2 valid configurations).",
+          "individuals": [
+            {
+              "id": "",
+              "carrierRisk": 0.019801980198019806,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0.9801980198019802,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0.019801980198019806,
+                  "atRisk": false,
+                  "carrier": true
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "F",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": true
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "C",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "AA",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "Aa",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": true
+                },
+                {
+                  "genotype": "aa",
+                  "label": "aa",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": {
+            "id": "C",
+            "carrierRisk": 0,
+            "posteriors": [
+              {
+                "genotype": "AA",
+                "label": "AA",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": false
+              },
+              {
+                "genotype": "Aa",
+                "label": "Aa",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": true
+              },
+              {
+                "genotype": "aa",
+                "label": "aa",
+                "prob": 1,
+                "atRisk": true,
+                "carrier": false
+              }
+            ]
+          },
+          "couple": null
+        },
+        {
+          "mode": "XLinkedDominant",
+          "status": "Compatible",
+          "strictFeasible": true,
+          "currentFeasible": true,
+          "conflicts": [],
+          "validAssignments": 1,
+          "truncated": false,
+          "logLikelihood": -9.210340371976182,
+          "explanation": "An affected son needs an affected mother; an affected father passes the allele to every daughter and no son. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations).",
+          "individuals": [
+            {
+              "id": "",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "XᴬXᴬ",
+                  "prob": 1,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "XᴬXᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aa",
+                  "label": "XᵃXᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "F",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AY",
+                  "label": "XᴬY",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aY",
+                  "label": "XᵃY",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "C",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AY",
+                  "label": "XᴬY",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aY",
+                  "label": "XᵃY",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": {
+            "id": "C",
+            "carrierRisk": 0,
+            "posteriors": [
+              {
+                "genotype": "AY",
+                "label": "XᴬY",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": false
+              },
+              {
+                "genotype": "aY",
+                "label": "XᵃY",
+                "prob": 1,
+                "atRisk": true,
+                "carrier": false
+              }
+            ]
+          },
+          "couple": null
+        },
+        {
+          "mode": "XLinkedRecessive",
+          "status": "Compatible",
+          "strictFeasible": true,
+          "currentFeasible": true,
+          "conflicts": [],
+          "validAssignments": 2,
+          "truncated": false,
+          "logLikelihood": -9.210340371976182,
+          "explanation": "An affected daughter inherits a disease allele from her father, who would himself be affected; an affected son needs a carrier or affected mother. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (2 valid configurations).",
+          "individuals": [
+            {
+              "id": "",
+              "carrierRisk": 0.019801980198019802,
+              "posteriors": [
+                {
+                  "genotype": "AA",
+                  "label": "XᴬXᴬ",
+                  "prob": 0.9801980198019802,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "Aa",
+                  "label": "XᴬXᵃ",
+                  "prob": 0.019801980198019802,
+                  "atRisk": false,
+                  "carrier": true
+                },
+                {
+                  "genotype": "aa",
+                  "label": "XᵃXᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "F",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AY",
+                  "label": "XᴬY",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aY",
+                  "label": "XᵃY",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "C",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AY",
+                  "label": "XᴬY",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aY",
+                  "label": "XᵃY",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": {
+            "id": "C",
+            "carrierRisk": 0,
+            "posteriors": [
+              {
+                "genotype": "AY",
+                "label": "XᴬY",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": false
+              },
+              {
+                "genotype": "aY",
+                "label": "XᵃY",
+                "prob": 1,
+                "atRisk": true,
+                "carrier": false
+              }
+            ]
+          },
+          "couple": null
+        },
+        {
+          "mode": "YLinked",
+          "status": "Compatible",
+          "strictFeasible": true,
+          "currentFeasible": true,
+          "conflicts": [],
+          "validAssignments": 1,
+          "truncated": false,
+          "logLikelihood": -4.605170185988091,
+          "explanation": "Only males are affected; an affected father passes the allele to every son. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations).",
+          "individuals": [
+            {
+              "id": "",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "--",
+                  "label": "—",
+                  "prob": 1,
+                  "atRisk": false,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "F",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AY",
+                  "label": "Yᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aY",
+                  "label": "Yᵃ",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "C",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "AY",
+                  "label": "Yᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "aY",
+                  "label": "Yᵃ",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": {
+            "id": "C",
+            "carrierRisk": 0,
+            "posteriors": [
+              {
+                "genotype": "AY",
+                "label": "Yᴬ",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": false
+              },
+              {
+                "genotype": "aY",
+                "label": "Yᵃ",
+                "prob": 1,
+                "atRisk": true,
+                "carrier": false
+              }
+            ]
+          },
+          "couple": null
+        },
+        {
+          "mode": "Mitochondrial",
+          "status": "Compatible",
+          "strictFeasible": true,
+          "currentFeasible": true,
+          "conflicts": [],
+          "validAssignments": 1,
+          "truncated": false,
+          "logLikelihood": -9.210340371976182,
+          "explanation": "Mitochondrial disease is transmitted by the mother to all of her children; an affected father transmits none. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations).",
+          "individuals": [
+            {
+              "id": "",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "A",
+                  "label": "mtᴬ",
+                  "prob": 1,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "a",
+                  "label": "mtᵃ",
+                  "prob": 0,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "F",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "A",
+                  "label": "mtᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "a",
+                  "label": "mtᵃ",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            },
+            {
+              "id": "C",
+              "carrierRisk": 0,
+              "posteriors": [
+                {
+                  "genotype": "A",
+                  "label": "mtᴬ",
+                  "prob": 0,
+                  "atRisk": false,
+                  "carrier": false
+                },
+                {
+                  "genotype": "a",
+                  "label": "mtᵃ",
+                  "prob": 1,
+                  "atRisk": true,
+                  "carrier": false
+                }
+              ]
+            }
+          ],
+          "target": {
+            "id": "C",
+            "carrierRisk": 0,
+            "posteriors": [
+              {
+                "genotype": "A",
+                "label": "mtᴬ",
+                "prob": 0,
+                "atRisk": false,
+                "carrier": false
+              },
+              {
+                "genotype": "a",
+                "label": "mtᵃ",
+                "prob": 1,
+                "atRisk": true,
+                "carrier": false
+              }
+            ]
+          },
+          "couple": null
+        }
+      ],
+      "modelPosterior": [
+        {
+          "mode": "AutosomalDominant",
+          "weight": 0.4950490196078429
+        },
+        {
+          "mode": "AutosomalRecessive",
+          "weight": 0.00004901960784313725
+        },
+        {
+          "mode": "XLinkedDominant",
+          "weight": 0.004901960784313727
+        },
+        {
+          "mode": "XLinkedRecessive",
+          "weight": 0.004901960784313727
+        },
+        {
+          "mode": "YLinked",
+          "weight": 0.49019607843137253
+        },
+        {
+          "mode": "Mitochondrial",
+          "weight": 0.004901960784313727
+        }
+      ],
+      "targetModelPosterior": [
+        {
+          "id": "C",
+          "label": "C",
+          "informative": true,
+          "posterior": [
+            {
+              "mode": "AutosomalDominant",
+              "weight": 0.3279428478649132
+            },
+            {
+              "mode": "AutosomalRecessive",
+              "weight": 0.006462088001298908
+            },
+            {
+              "mode": "XLinkedDominant",
+              "weight": 0.006462088001298915
+            },
+            {
+              "mode": "XLinkedRecessive",
+              "weight": 0.006462088001298915
+            },
+            {
+              "mode": "YLinked",
+              "weight": 0.6462088001298911
+            },
+            {
+              "mode": "Mitochondrial",
+              "weight": 0.006462088001298915
+            }
+          ]
+        }
+      ],
+      "warnings": [
+        "An individual is missing an id."
+      ],
+      "individuals": [
+        {
+          "id": "",
+          "label": ""
+        },
+        {
+          "id": "F",
+          "label": "F"
+        },
+        {
+          "id": "C",
+          "label": "C"
+        }
+      ],
+      "schemaVersion": 1
+    }
+  },
+  {
     "name": "incomplete-penetrance",
     "input": {
       "schema_version": 1,
@@ -30823,6 +31877,10 @@
   },
   {
     "name": "preset:starter",
+    "preset": {
+      "name": "Starter trio",
+      "tag": "TRIO"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -31673,6 +32731,10 @@
   },
   {
     "name": "preset:ar-skip",
+    "preset": {
+      "name": "Recessive, one generation skipped",
+      "tag": "AR"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -33045,6 +34107,10 @@
   },
   {
     "name": "preset:xlr-hemophilia",
+    "preset": {
+      "name": "X-linked recessive bleeding disorder",
+      "tag": "XLR"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -34567,6 +35633,10 @@
   },
   {
     "name": "preset:xld",
+    "preset": {
+      "name": "X-linked dominant, father to daughters",
+      "tag": "XLD"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -35643,6 +36713,10 @@
   },
   {
     "name": "preset:ylinked",
+    "preset": {
+      "name": "Y-linked, father to every son",
+      "tag": "Y"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -36886,6 +37960,10 @@
   },
   {
     "name": "preset:mitochondrial",
+    "preset": {
+      "name": "Mitochondrial, maternal inheritance",
+      "tag": "MT"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -38292,6 +39370,10 @@
   },
   {
     "name": "preset:consanguineous",
+    "preset": {
+      "name": "First-cousin mating",
+      "tag": "AR"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -40123,6 +41205,10 @@
   },
   {
     "name": "preset:ad-incomplete",
+    "preset": {
+      "name": "Dominant with incomplete penetrance",
+      "tag": "AD"
+    },
     "input": {
       "schema_version": 1,
       "persons": [
@@ -41503,6 +42589,10 @@
   },
   {
     "name": "preset:mixed",
+    "preset": {
+      "name": "Consanguinity plus a de novo allele",
+      "tag": "AD / AR"
+    },
     "input": {
       "schema_version": 1,
       "persons": [

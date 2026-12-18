@@ -68,7 +68,7 @@ export interface Marker {
  * which is a different state from `NoCall`, `NotTested` and `Missing`.
  */
 export interface GenotypeCall {
-  /** `${scope}::${markerId}::${individualId}` — the store key. */
+  /** Length-prefixed scope/marker/individual store key; see `callKey`. */
   id: string;
   /**
    * The chart workbench this call was imported into. Person ids are local to a

@@ -471,3 +471,57 @@ fn a_null_likelihood_table_is_the_same_payload() {
         mode(&nulled, InheritanceMode::AutosomalRecessive).log_likelihood
     );
 }
+
+#[test]
+fn malformed_likelihood_entries_are_no_observation_not_a_rejected_payload() {
+    // Non-array tables and empty tables are skipped, unusable entries stay at
+    // their own index, and the record survives on its table alone.
+    let input: PedigreeInput = serde_json::from_str(
+        r#"{
+          "schema_version": 1,
+          "persons": [
+            {"id": "F", "label": "I-1", "sex": "Male", "affected": false},
+            {"id": "M", "label": "I-2", "sex": "Female", "affected": false}
+          ],
+          "config": {"penetrance": 1.0, "phenocopy_rate": 0.0, "de_novo_rate": 0.0,
+                     "allele_freq_q": 0.01},
+          "marker_evidence": [{
+            "marker_id": "rs-hap",
+            "observed_dosages": {},
+            "likelihoods": {
+              "F": [null, 0.5, "bad", 0.9],
+              "M": "not-an-array",
+              "empty": []
+            }
+          }]
+        }"#,
+    )
+    .expect("malformed tables must not reject the payload");
+    let record = &input.marker_evidence.as_ref().expect("record kept")[0];
+    let tables = record.likelihoods.as_ref().expect("tables kept");
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables["F"], vec![-1.0, 0.5, -1.0]);
+    assert!(!tables.contains_key("M"));
+    assert!(!tables.contains_key("empty"));
+}
+
+#[test]
+fn an_all_unusable_likelihood_table_blocks_dosage_fallback() {
+    // A declared table with only nulls is present as "no observation", so the
+    // dosage beside it must not come back.
+    let with_table = solve(
+        r#""marker_evidence": [{"marker_id": "rs-hap", "observed_dosages": {"F": 2}, "likelihoods": {"F": [null, null]}}]"#,
+    );
+    let plain = solve("");
+    for want in [
+        InheritanceMode::AutosomalRecessive,
+        InheritanceMode::AutosomalDominant,
+    ] {
+        assert_eq!(
+            mode(&with_table, want).log_likelihood,
+            mode(&plain, want).log_likelihood,
+            "{}: the dosage must not come back",
+            want.id()
+        );
+    }
+}

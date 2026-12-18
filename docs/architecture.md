@@ -67,10 +67,12 @@ The solver no longer walks every complete assignment. It builds a factor graph:
    rule. An unrecorded phenotype contributes exactly one.
 3. One **equality factor** per monozygotic twin pair, over the two people's
    genotypes: 1 when the genotype labels agree, 0 otherwise. The pair also
-   drops the base factor of one deterministic member (the larger person
-   index), because the equality fixes that member's genotype; both phenotype
-   and marker factors stay on both twins. Dizygotic twins add nothing, so they
-   are ordinary siblings.
+   drops the base factor of one deterministic member: an unknown-sex member
+   when the co-twin's sex is known, otherwise the larger person index. The
+   equality fixes that member's genotype, and the skip is based on sex rather
+   than pair order so a sex-linked model never makes the pair impossible; both
+   phenotype and marker factors stay on both twins. Dizygotic twins add
+   nothing, so they are ordinary siblings.
 
 Genotype *states* are small integer indices in `Uint8Array`; probability tables
 are `Float64Array`. When the factor graph is a tree (any pedigree without a

@@ -7,6 +7,7 @@ import {
   attrSelector,
   coalesce,
   configHistoryKey,
+  detachedAfterFamilyDelete,
   endHistorySessionKey,
   endMoveSessions,
   familySelector,
@@ -14,7 +15,10 @@ import {
   importedChartFingerprint,
   keyupEndsMoveSession,
   MAX_IMPORTED_PERSONS,
+  mayTogglePalette,
   notebookFocusOutEndsNotesSession,
+  openTabHistories,
+  personPatchChanges,
   quickAddPersonRefusal,
   sameImportedContent,
   shouldArmMergeSuppression,
@@ -519,5 +523,68 @@ describe('dialog focus restore falls back when the tracked opener unmounted', ()
     // An element reporting no connection state is disconnected for this picker.
     const fallback = el(true);
     expect(pickRestoreTarget(el(undefined), fallback)).toBe(fallback);
+  });
+});
+
+describe('history and draft ownership after a remote close or delete', () => {
+  it('forgets undo history for tabs a merge closed', () => {
+    const histories = new Map([
+      ['tab-a', 1],
+      ['tab-b', 2],
+    ]);
+    expect(openTabHistories(histories, [{ id: 'tab-a' }])).toEqual(new Map([['tab-a', 1]]));
+    // Nothing closed: the same map comes back, so the ref keeps its identity.
+    expect(openTabHistories(histories, [{ id: 'tab-a' }, { id: 'tab-b' }])).toBe(histories);
+  });
+
+  it('marks a tab whose saved chart was deleted as a dirty draft', () => {
+    const tab: FamilyTab = {
+      ...emptyChartState(),
+      id: 'tab-a',
+      workbenchId: 'wb-a',
+      declaredMarkers: [],
+      weighByQuality: false,
+      familyId: 'fam-1',
+      title: 'Chart',
+      presetId: null,
+      sheet: null,
+      baseline: { ...emptyChartState(), title: 'Chart' },
+    };
+    expect(detachedAfterFamilyDelete(tab, 'fam-1')).toMatchObject({
+      familyId: null,
+      familyDeleted: true,
+    });
+    // Another family's deletion leaves this tab bound.
+    expect(detachedAfterFamilyDelete(tab, 'fam-2')).toBe(tab);
+  });
+});
+
+describe('a no-op edit is not a history step', () => {
+  it('ignores unchanged fields and undefined values', () => {
+    const p: Person = person('A', { sex: 'Female', affected: true });
+    expect(personPatchChanges(p, { sex: 'Female' })).toBe(false);
+    expect(personPatchChanges(p, { affected: true, sex: 'Female' })).toBe(false);
+    // undefined means "not part of this patch", not "set to undefined".
+    expect(personPatchChanges(p, { mother_id: undefined })).toBe(false);
+    expect(personPatchChanges(p, {})).toBe(false);
+  });
+
+  it('sees a real change, including to null', () => {
+    const p: Person = person('A', { sex: 'Female', affected: true, mother_id: 'M' });
+    expect(personPatchChanges(p, { sex: 'Male' })).toBe(true);
+    expect(personPatchChanges(p, { affected: null })).toBe(true);
+    expect(personPatchChanges(p, { mother_id: null })).toBe(true);
+  });
+});
+
+describe('the palette owns no other dialog', () => {
+  it('toggles itself but never opens over another modal', () => {
+    expect(mayTogglePalette(false, false, false)).toBe(true);
+    // The palette is itself a modal: Ctrl+K there closes it.
+    expect(mayTogglePalette(true, true, false)).toBe(true);
+    // Quick add, the notebook, the import wizard or a shell dialog is open.
+    expect(mayTogglePalette(true, false, false)).toBe(false);
+    // A workspace dialog read from the DOM.
+    expect(mayTogglePalette(false, false, true)).toBe(false);
   });
 });

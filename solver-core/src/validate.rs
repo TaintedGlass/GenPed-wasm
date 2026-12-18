@@ -114,6 +114,9 @@ pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>
         })
         .collect();
     let are_partners = |a: &Person, b: &Person| -> bool {
+        if a.id.is_empty() || b.id.is_empty() {
+            return false;
+        }
         let key = if a.id < b.id {
             format!("{}|{}", a.id, b.id)
         } else {
@@ -317,19 +320,21 @@ pub fn validate_pedigree(persons: &[Person], couples: &[Vec<String>]) -> Vec<Str
             // Two men, or two women, cannot reproduce, so a child cannot have
             // two parents of the same sex, mirroring the reference engine's
             // per-person ordering.
-            if let (Some(mother), Some(father)) = (by_id.get(m), by_id.get(f)) {
-                if !can_be_partners(mother.sex, father.sex) {
-                    warnings.push(format!(
-                        "{} has two {} parents ({} and {}), which cannot reproduce.",
-                        display_name(person),
-                        if mother.sex == Sex::Male {
-                            "male"
-                        } else {
-                            "female"
-                        },
-                        mother.label,
-                        father.label
-                    ));
+            if !m.is_empty() && !f.is_empty() {
+                if let (Some(mother), Some(father)) = (by_id.get(m), by_id.get(f)) {
+                    if !can_be_partners(mother.sex, father.sex) {
+                        warnings.push(format!(
+                            "{} has two {} parents ({} and {}), which cannot reproduce.",
+                            display_name(person),
+                            if mother.sex == Sex::Male {
+                                "male"
+                            } else {
+                                "female"
+                            },
+                            mother.label,
+                            father.label
+                        ));
+                    }
                 }
             }
         }
@@ -424,7 +429,7 @@ pub fn has_parent_cycle(persons: &[Person]) -> bool {
                 [person.mother_id.as_deref(), person.father_id.as_deref()]
                     .into_iter()
                     .flatten()
-                    .filter(|parent_id| by_id.contains_key(parent_id))
+                    .filter(|parent_id| !parent_id.is_empty() && by_id.contains_key(parent_id))
                     .collect()
             })
             .unwrap_or_default()
@@ -507,6 +512,51 @@ mod tests {
         // that is not in the pedigree would make the engines disagree.
         let persons = vec![person("A", Some(""), Some(""))];
         assert_eq!(validate_pedigree(&persons, &[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn empty_parent_ids_are_not_a_same_sex_parent_pair() {
+        // Even with a person whose id is "", an empty parent id is absent.
+        // Both would-be parents are male: before the guard the pair was
+        // resolved and warned about as two men, now the empty one is no link.
+        let mut ghost = person("", Some(""), None);
+        ghost.sex = Sex::Male;
+        let mut father = person("F", None, None);
+        father.sex = Sex::Male;
+        let persons = vec![ghost, father, person("C", Some(""), Some("F"))];
+        let warnings = validate_pedigree(&persons, &[]);
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning.contains("cannot reproduce")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn empty_parent_ids_do_not_make_twins_partners() {
+        let mut persons = vec![
+            twin("", Sex::Male, Some("F"), Some(TwinZygosity::MZ)),
+            twin("F", Sex::Male, Some(""), Some(TwinZygosity::MZ)),
+        ];
+        persons[1].father_id = None;
+        let mut child = person("C", Some(""), Some("F"));
+        child.sex = Sex::Male;
+        persons.push(child);
+        let (pairs, warnings) = twin_links(&persons, &[]);
+        assert_eq!(pairs.len(), 1);
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning.contains("as partners")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn an_empty_parent_id_does_not_close_a_cycle() {
+        let persons = vec![person("", Some("C"), None), person("C", Some(""), None)];
+        assert!(!has_parent_cycle(&persons));
     }
 
     fn twin(id: &str, sex: Sex, twin_id: Option<&str>, zygosity: Option<TwinZygosity>) -> Person {

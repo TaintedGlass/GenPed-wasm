@@ -563,6 +563,40 @@ describe('merging tabs written by another window (F10)', () => {
     expect(merged[1]).toBe(remoteOnly);
   });
 
+  it('does not re-adopt a locally closed tab on the persist path', () => {
+    const closed = storedTab('tab-closed');
+    expect(mergeTabsForPersist([], [closed], new Set(), new Set(['tab-closed']))).toEqual([]);
+  });
+
+  it('does not resurrect a closed tab from a second stale write', () => {
+    // The first stale merge consumed the sync snapshot; the closed-id guard
+    // must outlive it.
+    const closed = storedTab('tab-closed');
+    expect(mergeTabsFromStorage([], [closed], new Set(), new Set(['tab-closed']))).toEqual([]);
+  });
+
+  it('keeps a tab opened here since the last write on the listener path', () => {
+    // Without the sync history a clean local-only tab looks closed elsewhere
+    // and is dropped; it was merely never written yet.
+    const old = storedTab('tab-old');
+    const draft = storedTab('tab-new');
+    const synced = new Set(['tab-old']);
+    expect(
+      mergeTabsFromStorage([old, draft], [old], synced).map((tab) => tab.id),
+    ).toEqual(['tab-old', 'tab-new']);
+    // The old keep-all rule still applies when no history is available.
+    expect(mergeTabsFromStorage([old, draft], [old]).map((tab) => tab.id)).toEqual(['tab-old']);
+  });
+
+  it('does not resurrect a tab this window closed on the listener path', () => {
+    const closed = storedTab('tab-closed');
+    const synced = new Set(['tab-closed']);
+    // A stale strip still lists it, but this window closed it after the write.
+    expect(mergeTabsFromStorage([], [closed], synced)).toEqual([]);
+    // Without history, storage is the only word and it is adopted.
+    expect(mergeTabsFromStorage([], [closed]).map((tab) => tab.id)).toEqual(['tab-closed']);
+  });
+
   it('lets a newer remote tab replace the local one only when the local tab is clean', () => {
     const localClean = storedTab('tab-a', { title: 'Local' });
     // Stored tabs carry no timestamp, so the merge judges by content: the

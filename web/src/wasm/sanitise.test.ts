@@ -206,6 +206,40 @@ describe('sanitiseInput', () => {
     });
   });
 
+  it('drops a null person instead of throwing before the fallback', () => {
+    const out = sanitiseInput(
+      input({ persons: [null, [], person({ id: 'B' })] as unknown as Person[] }),
+    );
+    expect(out.persons.map((entry) => entry.id)).toEqual(['B']);
+  });
+
+  it('keeps only well-shaped couples', () => {
+    const out = sanitiseInput(
+      input({
+        couples: [{}, ['a'], ['a', 'b'], [1, 2]] as unknown as PedigreeInput['couples'],
+      }),
+    );
+    expect(out.couples).toEqual([
+      ['a', 'b'],
+      ['1', '2'],
+    ]);
+    expect(sanitiseInput(input({ couples: null })).couples).toBeNull();
+    expect(sanitiseInput(input()).couples).toBeUndefined();
+  });
+
+  it('drops a null marker evidence record instead of throwing', () => {
+    const out = sanitiseInput(
+      input({
+        marker_evidence: [
+          null as unknown as NonNullable<PedigreeInput['marker_evidence']>[number],
+          { marker_id: 'rs1', observed_dosages: { A: 1 } },
+        ],
+      }),
+    );
+    expect(out.marker_evidence).toHaveLength(1);
+    expect(out.marker_evidence?.[0].marker_id).toBe('rs1');
+  });
+
   it('drops a non-array persons list instead of throwing before the fallback', () => {
     const out = sanitiseInput(input({ persons: 'nope' as unknown as Person[] }));
     expect(out.persons).toEqual([]);

@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Person, SolverConfig } from '../types/genetics';
-import { downloadText, exportPed, parsePedigreeFile, pedText, pedigreeExportBlockers, slug, toPedigreeFile } from './export';
+import {
+  downloadText,
+  exportPed,
+  inlineComputedPaint,
+  parsePedigreeFile,
+  pedText,
+  pedigreeExportBlockers,
+  slug,
+  toPedigreeFile,
+} from './export';
 import { MAX_STORED_PERSONS } from './families';
 
 const config: SolverConfig = {
@@ -321,6 +330,37 @@ describe('pedigree file round-trip', () => {
     expect(parsed.persons).toHaveLength(3);
   });
 
+  it('rejects a non-boolean affected instead of erasing the phenotype', () => {
+    for (const affected of ['false', 1, {}]) {
+      expect(() =>
+        parsePedigreeFile(
+          JSON.stringify({
+            schema_version: 1,
+            persons: [{ ...persons[0], affected }],
+            config,
+          }),
+        ),
+      ).toThrow(/affected/);
+    }
+    // null and absent stay "not recorded".
+    const parsed = parsePedigreeFile(
+      JSON.stringify({
+        schema_version: 1,
+        persons: [{ ...persons[0], affected: null }],
+        config,
+      }),
+    );
+    expect(parsed.persons[0].affected).toBeNull();
+  });
+
+  it('refuses to export a chart with no people', () => {
+    // The importer refuses an empty pedigree, so the exporter must not write
+    // a file the app itself cannot read back.
+    expect(pedigreeExportBlockers([])).toEqual([expect.stringContaining('no people')]);
+    expect(() => pedText([])).toThrow(/no people/);
+    expect(() => toPedigreeFile([], config)).toThrow(/no people/);
+  });
+
   it('rejects invalid sex values', () => {
     expect(() =>
       parsePedigreeFile(
@@ -589,5 +629,39 @@ describe('downloading', () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('export paint', () => {
+  it('copies computed paint onto the clone, by index', () => {
+    const make = () => {
+      const props: Record<string, string> = {};
+      return {
+        props,
+        style: {
+          setProperty: (key: string, value: string) => {
+            props[key] = value;
+          },
+        },
+      };
+    };
+    const source = [make(), make()];
+    const clone = [make(), make()];
+    const computed: Record<number, Record<string, string>> = {
+      0: {},
+      1: { fill: 'rgb(255, 0, 0)', stroke: 'rgb(0, 0, 255)', display: 'inline' },
+    };
+    inlineComputedPaint(
+      source as unknown as Element[],
+      clone as unknown as Element[],
+      (element, property) =>
+        computed[source.indexOf(element as unknown as (typeof source)[number])]?.[property] ?? '',
+    );
+    expect(clone[0].props).toEqual({});
+    expect(clone[1].props).toEqual({
+      fill: 'rgb(255, 0, 0)',
+      stroke: 'rgb(0, 0, 255)',
+      display: 'inline',
+    });
   });
 });

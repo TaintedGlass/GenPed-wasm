@@ -104,10 +104,15 @@ export function matchesCall(call: GenotypeCall, marker: Marker | null, filter: G
 /** `A/G` and `GA` are the same call. Used for filter matching only. */
 export function normaliseGenotypeKey(genotype: string): string {
   const trimmed = genotype.trim().toUpperCase();
-  if (trimmed.includes('/') || trimmed.includes('|')) {
-    return trimmed.split(/[/|]/).filter(Boolean).sort().join('');
-  }
-  return trimmed;
+  const alleles = allelesOf(trimmed);
+  if (!alleles) return trimmed;
+  // Length-prefix each allele before sorting: joining `A` + `AT` and `AA` + `T`
+  // as plain text both read `AAT`, so two different genotypes filtered (and
+  // counted) as one.
+  return alleles
+    .map((allele) => `${allele.length}:${allele}`)
+    .sort()
+    .join('/');
 }
 
 /**

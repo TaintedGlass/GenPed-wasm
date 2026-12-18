@@ -63,8 +63,12 @@ export interface SnapshotInput {
   evidence: MarkerEvidenceRequest[];
   /** One dosage table per declared marker, in the same order. */
   dosages: DosageTable[];
-  /** The solver records, in the same order, carrying any per-call rates. */
-  records?: MarkerEvidenceRecord[];
+  /**
+   * One entry per declared marker, in the same order: its solver record, or
+   * null when it contributed none. Per-call rates are read by position, so a
+   * marker without a record must keep its slot instead of shifting the rest.
+   */
+  records?: (MarkerEvidenceRecord | null)[];
   redaction?: Redaction;
 }
 

@@ -8,6 +8,7 @@ import {
   canBePartners,
   coupleFromKey,
   coupleKey,
+  pairMemoKey,
   parentCycleProblem,
   partnerIds,
 } from './relationships';
@@ -533,6 +534,12 @@ function explanationFor(
     : '';
 
   if (report.strictFeasible) {
+    if (report.status === 'RuledOut') {
+      // Full penetrance can explain the phenotypes, but the configured model
+      // cannot (zero penetrance on an affected person, say). Saying the
+      // assignment is "consistent" alone read as a verdict the status denies.
+      return `${rule} A complete genotype assignment is consistent with the observed phenotypes under full penetrance (${formatValidAssignments(report.validAssignments)} valid configurations), but the mode is ruled out under the configured parameters.${approximateSentence}`;
+    }
     return `${rule} At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (${formatValidAssignments(report.validAssignments)} valid configurations).`;
   }
   if (report.status === 'PossibleWithIncompletePenetranceOrDeNovo') {
@@ -773,10 +780,13 @@ export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLi
   const coupleKeys = new Set(
     couples
       .filter((pair) => Array.isArray(pair) && pair.length === 2)
-      .map(([a, b]) => coupleKey(a, b)),
+      .map(([a, b]) => pairMemoKey(a, b)),
   );
   const arePartners = (a: Person, b: Person): boolean => {
-    if (coupleKeys.has(coupleKey(a.id, b.id))) return true;
+    // The Rust twin check returns false for empty ids; without this, a person
+    // with id "" matched every child whose parent id was "".
+    if (!a.id || !b.id) return false;
+    if (coupleKeys.has(pairMemoKey(a.id, b.id))) return true;
     return persons.some(
       (child) =>
         (child.mother_id === a.id && child.father_id === b.id) ||
@@ -827,7 +837,7 @@ export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLi
     if ((claims.get(person.id)?.length ?? 0) > 1 || (claims.get(twin.id)?.length ?? 0) > 1) {
       continue;
     }
-    const key = coupleKey(person.id, twin.id);
+    const key = pairMemoKey(person.id, twin.id);
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -1167,7 +1177,13 @@ function evidenceFromInput(input: PedigreeInput, persons: Person[]): MarkerEvide
     if (observations.size === 0 && likelihoods.size === 0) continue;
     const errorRates = new Map<string, number>();
     for (const [id, rate] of Object.entries(record.error_rates ?? {})) {
-      if (observations.has(id)) errorRates.set(id, normaliseErrorRate(rate));
+      if (!observations.has(id)) continue;
+      // An unreadable per-call rate is no rate at all, so the batch error rate
+      // stays the only one for this person. The Wasm boundary drops the same
+      // entries; mapping them to 0 would claim a perfect assay on one engine
+      // and fall back on the other.
+      if (typeof rate !== 'number' || !Number.isFinite(rate)) continue;
+      errorRates.set(id, normaliseErrorRate(rate));
     }
     evidence.push({
       markerId: record.marker_id ?? 'declared marker',
@@ -1289,7 +1305,12 @@ function targetModelPosteriorFor(
     if (!report || !report.currentFeasible) {
       return { mode, logEvidence: Number.NEGATIVE_INFINITY };
     }
-    const logEvidence = informative ? (targetLogs.get(mode) ?? 0) : 0;
+    // A refused selection leaves `targetLogs` unset for its mode. Reading that
+    // as 0 gave it the best possible evidence and could top the Inspector;
+    // no computed evidence is -Infinity, exactly like a ruled-out mode.
+    const logEvidence = informative
+      ? (targetLogs.get(mode) ?? Number.NEGATIVE_INFINITY)
+      : 0;
     return { mode, logEvidence };
   });
   const finite = entries.filter((entry) => Number.isFinite(entry.logEvidence));

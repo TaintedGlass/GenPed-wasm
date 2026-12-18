@@ -529,12 +529,21 @@ describe('a tab carries its chart\u2019s workbench', () => {
     expect(back.weighByQuality).toBe(true);
   });
 
-  it('gives a tab from an older build a fresh workbench rather than the legacy one', () => {
-    const r = readTabsFrom(tabStorage([{ id: 't1', title: 'Old', ...emptyChartState() }]));
-    const [back] = r.status === 'ok' ? r.tabs : [];
-    expect(back.workbenchId).toBeTruthy();
-    expect(back.workbenchId).not.toBe('');
-    expect(back.declaredMarkers).toEqual([]);
+  it('gives a tab from an older build a stable workbench rather than the legacy one', () => {
+    const text = tabStorage([
+      { id: 't1', title: 'Old', ...emptyChartState() },
+      { id: 't2', title: 'Old 2', ...emptyChartState() },
+    ]);
+    const once = readTabsFrom(text);
+    const twice = readTabsFrom(text);
+    const first = once.status === 'ok' ? once.tabs : [];
+    const second = twice.status === 'ok' ? twice.tabs : [];
+    // Every read, in every window, must agree, or the scope changes under the
+    // chart on the first persist and orphans its genomic rows.
+    expect(first.map((tab) => tab.workbenchId)).toEqual(['wb-t1', 'wb-t2']);
+    expect(second.map((tab) => tab.workbenchId)).toEqual(['wb-t1', 'wb-t2']);
+    expect(first[0].workbenchId).not.toBe('');
+    expect(first[0].declaredMarkers).toEqual([]);
   });
 });
 

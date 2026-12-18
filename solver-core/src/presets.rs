@@ -1,7 +1,9 @@
 //! The nine authored teaching cases.
 //!
-//! These mirror `web/src/engine/presets.ts` exactly, so the Rust and
-//! TypeScript engines are checked against the same pedigrees.
+//! The pedigree, config and proband mirror `web/src/engine/presets.ts`;
+//! `cross_check.rs` compares them against the TypeScript-generated fixtures,
+//! so the two engines are checked against the same cases and cannot drift
+//! apart unnoticed. Name and tag are display metadata only.
 
 use crate::model::{InheritanceMode, Person, Sex, SolverConfig};
 
@@ -46,7 +48,7 @@ pub fn presets() -> Vec<Preset> {
         Preset {
             id: "starter",
             name: "Starter trio",
-            tag: "NEW",
+            tag: "TRIO",
             focus_mode: InheritanceMode::AutosomalDominant,
             proband_id: "p3",
             config: SolverConfig::default(),

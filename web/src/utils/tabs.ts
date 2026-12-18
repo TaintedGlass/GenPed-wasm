@@ -138,6 +138,17 @@ export function newTabId(): string {
   return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * The workbench a stored tab without one gets.
+ *
+ * Deterministic: every read, in every window, must agree, or the scope changes
+ * under the chart 280 ms after boot and orphans its genomic rows. Derived from
+ * the tab id, which is unique in the strip. Never the legacy empty scope.
+ */
+export function restoredWorkbenchId(tabId: string): string {
+  return `wb-${tabId}`;
+}
+
 /** A tab with the given content, not yet saved. */
 export function makeTab(
   state: ChartState,
@@ -529,7 +540,9 @@ export function readTabs(text: string | null): TabsRead {
         ...state,
         id: tab.id,
         workbenchId:
-          typeof tab.workbenchId === 'string' && tab.workbenchId ? tab.workbenchId : newTabId(),
+          typeof tab.workbenchId === 'string' && tab.workbenchId
+            ? tab.workbenchId
+            : restoredWorkbenchId(tab.id),
         // Stored markers are untrusted: normalize them like the family
         // reader does, or a malformed entry reaches collectDeclaredEvidence
         // and throws on `request.markerId`, discarding all evidence.
@@ -803,22 +816,37 @@ function adoptRemoteTab(local: FamilyTab, remote: FamilyTab): FamilyTab {
  *   storage event. When the local tab is clean, the incoming copy wins, so
  *   a rename or edit made elsewhere is adopted rather than fought.
  * - A tab present only locally was closed elsewhere. It is dropped when it
- *   is clean - the other window's close is honoured - but a dirty local tab
- *   survives as a local draft: closing this window must not destroy the
- *   only copy of work the other window never saw.
+ *   is clean AND the last write knew it (`syncedIds`) - the other window's
+ *   close is honoured - but a dirty local tab, or a clean one opened here
+ *   since that write, survives. A dirty local tab is a draft: closing this
+ *   window must not destroy the only copy of work the other window never saw.
+ * - A tab only storage lists is adopted, unless this window closed it:
+ *   `syncedIds` is the last write's ids and `closedIds` remembers local closes
+ *   until storage agrees, so a stale strip cannot resurrect either.
  * - Order follows `incoming` (the window that last wrote the strip owns its
  *   layout); local-only tabs keep their relative order after it.
  *
  * Returns `local` itself when nothing changed, so a caller can compare by
  * identity before updating state, mirroring `mergeFamilyStores`.
  */
-export function mergeTabsFromStorage(local: FamilyTab[], incoming: FamilyTab[]): FamilyTab[] {
+export function mergeTabsFromStorage(
+  local: FamilyTab[],
+  incoming: FamilyTab[],
+  syncedIds?: ReadonlySet<string>,
+  closedIds?: ReadonlySet<string>,
+): FamilyTab[] {
   const localById = new Map(local.map((tab) => [tab.id, tab]));
   const incomingIds = new Set(incoming.map((tab) => tab.id));
   const merged: FamilyTab[] = [];
   for (const remote of incoming) {
     const mine = localById.get(remote.id);
     if (!mine) {
+      // Synced and no longer local: this window closed it, so a stale strip
+      // must not resurrect it. `closedIds` outlives the one-shot sync snapshot:
+      // a second stale write from another window still lists the tab after the
+      // first merge consumed the history. Without either, the old keep-all
+      // rule stands.
+      if (syncedIds?.has(remote.id) || closedIds?.has(remote.id)) continue;
       merged.push(remote);
     } else if (isTabDirty(mine)) {
       merged.push(mine);
@@ -828,7 +856,9 @@ export function mergeTabsFromStorage(local: FamilyTab[], incoming: FamilyTab[]):
   }
   for (const mine of local) {
     if (incomingIds.has(mine.id)) continue;
-    if (isTabDirty(mine)) merged.push(mine);
+    // A clean tab opened here since the last write was never in storage, so
+    // its absence is not a remote close; only a synced tab can be one.
+    if (isTabDirty(mine) || (syncedIds && !syncedIds.has(mine.id))) merged.push(mine);
   }
   const unchanged =
     merged.length === local.length && merged.every((tab, index) => tab === local[index]);
@@ -916,6 +946,7 @@ export function mergeTabsForPersist(
   local: FamilyTab[],
   persisted: FamilyTab[],
   syncedIds?: ReadonlySet<string>,
+  closedIds?: ReadonlySet<string>,
 ): FamilyTab[] {
   const persistedById = new Map(persisted.map((tab) => [tab.id, tab]));
   const localById = new Map(local.map((tab) => [tab.id, tab]));
@@ -953,8 +984,9 @@ export function mergeTabsForPersist(
       push(mergeOne(mine, remote));
       return;
     }
-    // Was synced, no longer local: this window closed it. Do not resurrect.
-    if (syncedIds && syncedIds.has(remote.id)) return;
+    // Was synced (or explicitly closed here), no longer local: this window
+    // closed it. Do not resurrect it from a stale strip.
+    if (syncedIds?.has(remote.id) || closedIds?.has(remote.id)) return;
     push(remote);
   };
 

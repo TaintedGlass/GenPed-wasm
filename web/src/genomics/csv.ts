@@ -24,7 +24,10 @@ const UNSAFE_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/g;
  */
 export function rawCell(value: unknown): string {
   const text = value === null || value === undefined ? '' : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // A leading `#` would be read back as a comment line by `splitRecords`, so
+  // a marker id like `#rs1` has to be quoted even though it holds no comma.
+  const needsQuote = /[",\n\r]/.test(text) || text.startsWith('#');
+  return needsQuote ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 export function rawLine(cells: readonly unknown[]): string {
@@ -38,10 +41,14 @@ export function csvCell(value: unknown): string {
     // A control character or U+FFFD makes the file look binary to the importer;
     // \t is kept because it is ordinary whitespace in a label.
     text = text.replace(UNSAFE_TEXT, ' ');
-    // A literal apostrophe before a guard leader is data, not the guard. Double
-    // it so unescapeFormulaGuard can tell the two apart and restore one.
-    if (/^\s*'[=+@|%-]/.test(text)) {
-      text = text.replace(/^(\s*)'/, "$1''");
+    // A run of apostrophes before a guard leader is data, not the guard. Write
+    // one more apostrophe than the value holds, so unescapeFormulaGuard can
+    // count them back unambiguously (`'=x` → `''=x`, `''=x` → `'''=x`).
+    const blanks = /^\s*/.exec(text)![0];
+    const rest = text.slice(blanks.length);
+    const apostrophes = /^'*/.exec(rest)![0].length;
+    if (apostrophes > 0 && /^[=+@|%-]/.test(rest.slice(apostrophes))) {
+      text = `${blanks}${"'".repeat(apostrophes + 1)}${rest.slice(apostrophes)}`;
     }
   }
   // A cell beginning with =, +, -, @, | or % is a formula to a spreadsheet

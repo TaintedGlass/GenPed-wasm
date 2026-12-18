@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { applySampleMap, parseGenomicFile } from './import';
 import {
   MemoryDatabase,
@@ -204,6 +204,7 @@ describe('store: replacement and reset', () => {
       sortDir: 'asc',
     });
     expect(first.total).toBe(12);
+    expect(first.truncated).toBe(false);
     expect(first.calls).toHaveLength(2);
     expect(first.calls.map((call) => call.position)).toEqual([32340300, 32340300]);
 
@@ -223,6 +224,22 @@ describe('store: replacement and reset', () => {
       sortDir: 'desc',
     });
     expect(descending.calls[0].position).toBe(117548628);
+  });
+
+  it('reports a window cut short by the collect cap', async () => {
+    const { store } = await seededStore();
+    const full = await store.collect(EMPTY_FILTER);
+    vi.spyOn(store, 'collect').mockResolvedValue({
+      ...full,
+      calls: full.calls.slice(0, 1),
+    });
+    const page = await store.window(EMPTY_FILTER, {
+      offset: 0,
+      limit: 50,
+      sortKey: 'position',
+      sortDir: 'asc',
+    });
+    expect(page.truncated).toBe(true);
   });
 
   it('keeps the total honest when a filter narrows the window', async () => {
@@ -319,8 +336,8 @@ describe('one workbench per chart', () => {
     const b = new MemoryGenomicStore('family-b', db);
     await a.replace(applied('rs1', 'AA'), { name: 'a.csv', sampleMap: {} });
     await b.replace(applied('rs1', 'GG'), { name: 'b.csv', sampleMap: {} });
-    expect((await firstPage(a)).calls[0].id).toBe('family-a::rs1::n1');
-    expect((await firstPage(b)).calls[0].id).toBe('family-b::rs1::n1');
+    expect((await firstPage(a)).calls[0].id).toBe('8:family-a:3:rs1:n1');
+    expect((await firstPage(b)).calls[0].id).toBe('8:family-b:3:rs1:n1');
     // One database, two rows: neither replaced the other.
     expect(db.calls).toHaveLength(2);
   });
@@ -360,7 +377,7 @@ describe('one workbench per chart', () => {
     expect(adopted.dataset?.name).toBe('old.csv');
     // The adopted dataset is a library record now; the chart keeps the mapping.
     expect(adopted.attachment).toMatchObject({ scope: 'family-a', sampleMap: {} });
-    expect((await firstPage(chart)).calls[0].id).toBe('family-a::rs1::n1');
+    expect((await firstPage(chart)).calls[0].id).toBe('8:family-a:3:rs1:n1');
     // The legacy bucket is empty afterwards, so it cannot be adopted twice.
     expect(await chart.legacy()).toBeNull();
     expect(await chart.adoptLegacy()).toBe(0);
@@ -402,7 +419,7 @@ describe('one workbench per chart', () => {
     const chart = new MemoryGenomicStore('family-a', db);
     expect(await chart.adoptLegacy()).toBe(2);
     const ids = (await firstPage(chart)).calls.map((call) => call.id).sort();
-    expect(ids).toEqual(['family-a::rs1::n1', 'family-a::rs2::n1']);
+    expect(ids).toEqual(['8:family-a:3:rs1:n1', '8:family-a:3:rs2:n1']);
   });
 
   it('offers a legacy dataset stored under the key the IndexedDB backend writes', async () => {
