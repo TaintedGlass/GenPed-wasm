@@ -12,6 +12,15 @@ answers cannot drift apart; see [Roadmap](#roadmap).
 
 ## Run it
 
+### The easy way (no terminal)
+
+Double-click `START HERE.html` and follow the card for your system: `START-Windows.bat`,
+`START-macOS.command`, or `START-Linux.desktop`. The launcher checks Node.js, installs the web
+dependencies the first time, starts Vite and opens the app in your browser. Node.js
+(<https://nodejs.org/>) is the only thing you need to install yourself.
+
+### From a terminal
+
 ```bash
 cd web
 bun install

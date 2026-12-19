@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Start GenPed</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#fbfcf8, #1b201d);
+        --panel: light-dark(#ffffff, #232925);
+        --ink: light-dark(#17261f, #e9eeea);
+        --ink-soft: light-dark(#3a4c43, #c6cec8);
+        --muted: light-dark(#5c6b63, #9aa8a0);
+        --line: light-dark(#dfe5e0, #333b36);
+        --accent: light-dark(#0d5f4c, #74d7b8);
+        --accent-deep: light-dark(#0b5243, #95e4c9);
+        --accent-soft: light-dark(#d8e8e0, #1f3a32);
+        --accent-line: light-dark(#a8c6ba, #35604f);
+        --code-bg: light-dark(#eef4f0, #151a17);
+        --shadow: 0 1px 2px rgb(23 38 31 / 6%), 0 8px 24px rgb(23 38 31 / 6%);
+        --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--paper); }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font-family: var(--sans);
+        font-size: 16px;
+        line-height: 1.55;
+        background:
+          radial-gradient(1100px 480px at 50% -160px, var(--accent-soft), transparent 70%),
+          var(--paper);
+      }
+      .shell {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 56px 24px 40px;
+      }
+      .hero { margin-bottom: 44px; }
+      .brand { display: flex; align-items: center; gap: 14px; }
+      .mark {
+        width: 46px;
+        height: 46px;
+        padding: 9px;
+        border-radius: 13px;
+        background: var(--accent);
+        color: var(--paper);
+        flex: none;
+      }
+      .eyebrow {
+        margin: 0 0 2px;
+        font-size: 0.72rem;
+        font-weight: 650;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(2.2rem, 5vw, 3.1rem);
+        line-height: 1.05;
+        letter-spacing: -0.035em;
+        font-weight: 700;
+      }
+      .lede {
+        max-width: 58ch;
+        margin: 18px 0 0;
+        font-size: 1.08rem;
+        color: var(--ink-soft);
+      }
+      .detect {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        margin-top: 22px;
+        padding: 7px 14px 7px 11px;
+        border: 1px solid var(--accent-line);
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent-deep);
+        font-size: 0.88rem;
+        font-weight: 600;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+      }
+      h2 {
+        margin: 0 0 6px;
+        font-size: 1.35rem;
+        letter-spacing: -0.015em;
+      }
+      .section-note {
+        margin: 0 0 20px;
+        max-width: 68ch;
+        color: var(--ink-soft);
+      }
+      section { margin-bottom: 40px; }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(232px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 22px 20px 20px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+      }
+      .card.is-detected {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), var(--shadow);
+      }
+      .card-head { display: flex; align-items: center; gap: 10px; }
+      .os-icon {
+        width: 34px;
+        height: 34px;
+        padding: 7px;
+        border-radius: 9px;
+        background: var(--accent-soft);
+        color: var(--accent-deep);
+        flex: none;
+      }
+      .card h3 { margin: 0; font-size: 1.02rem; font-weight: 650; }
+      .badge {
+        display: none;
+        margin-left: auto;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--paper);
+        font-size: 0.64rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .is-detected .badge { display: inline-block; }
+      code {
+        font-family: var(--mono);
+        font-size: 0.86em;
+        background: var(--code-bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 2px 7px;
+        white-space: nowrap;
+      }
+      .file {
+        align-self: flex-start;
+        font-family: var(--mono);
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: var(--ink);
+        background: var(--code-bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 10px;
+        overflow-wrap: anywhere;
+      }
+      .card p { margin: 0; font-size: 0.92rem; color: var(--ink-soft); }
+      .card p strong { color: var(--ink); font-weight: 650; }
+      .node {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        flex-wrap: wrap;
+        padding: 26px;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-line);
+        border-radius: 16px;
+      }
+      .node h2 { font-size: 1.15rem; }
+      .node p { margin: 4px 0 0; max-width: 52ch; color: var(--ink-soft); }
+      .button {
+        display: inline-block;
+        padding: 11px 20px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--paper);
+        font-weight: 650;
+        font-size: 0.95rem;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: background 120ms ease;
+      }
+      .button:hover { background: var(--accent-deep); }
+      .button:focus-visible, a:focus-visible, summary:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      .how ol {
+        margin: 14px 0 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+      .how li {
+        counter-increment: step;
+        position: relative;
+        padding: 4px 0 14px 44px;
+        color: var(--ink-soft);
+      }
+      .how li::before {
+        content: counter(step);
+        position: absolute;
+        left: 0;
+        top: 2px;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-line);
+        color: var(--accent-deep);
+        font-size: 0.8rem;
+        font-weight: 700;
+      }
+      .how li strong { color: var(--ink); font-weight: 650; }
+      .fine { margin: 4px 0 0; font-size: 0.88rem; color: var(--muted); }
+      details {
+        border-top: 1px solid var(--line);
+        padding-top: 18px;
+        color: var(--ink-soft);
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+        color: var(--ink);
+      }
+      details pre {
+        margin: 14px 0 8px;
+        padding: 16px 18px;
+        background: var(--code-bg);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow-x: auto;
+        font-family: var(--mono);
+        font-size: 0.86rem;
+        line-height: 1.7;
+        color: var(--ink);
+      }
+      details pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+      details p { margin: 0; font-size: 0.9rem; }
+      footer {
+        margin-top: 40px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 0.86rem;
+      }
+      footer p { margin: 0; }
+      @media (max-width: 560px) {
+        .shell { padding: 36px 16px 28px; }
+        .node { padding: 20px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div class="brand">
+          <svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+            <rect x="4" y="4" width="9" height="9" rx="1.5" />
+            <circle cx="23.5" cy="8.5" r="4.5" />
+            <path d="M8.5 13v5.5h11V13" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="19.5" cy="23.5" r="4.5" />
+          </svg>
+          <div>
+            <p class="eyebrow">Pedigree workbench</p>
+            <h1>GenPed</h1>
+          </div>
+        </div>
+        <p class="lede">
+          Draw a family, mark phenotypes, and compare six inheritance models side by side.
+          Every calculation runs on this computer; nothing is uploaded.
+        </p>
+        <div class="detect" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="detect-text">Checking your operating system&hellip;</span>
+        </div>
+      </header>
+
+      <section aria-labelledby="start-title">
+        <h2 id="start-title">Start the app</h2>
+        <p class="section-note">
+          Double-click the file for your computer. The first run installs what it needs
+          (internet required once), then your browser opens automatically.
+        </p>
+        <div class="cards" id="cards">
+          <article class="card" data-os="windows">
+            <div class="card-head">
+              <svg class="os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1" />
+                <rect x="13" y="3.5" width="7.5" height="7.5" rx="1" />
+                <rect x="3.5" y="13" width="7.5" height="7.5" rx="1" />
+                <rect x="13" y="13" width="7.5" height="7.5" rx="1" />
+              </svg>
+              <h3>Windows</h3>
+              <span class="badge">This computer</span>
+            </div>
+            <span class="file">START-Windows.bat</span>
+            <p>Double-click it. If Windows shows a warning, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+          </article>
+
+          <article class="card" data-os="mac">
+            <div class="card-head">
+              <svg class="os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="11" rx="2" />
+                <path d="M2 19.5h20" stroke-linecap="round" />
+              </svg>
+              <h3>macOS</h3>
+              <span class="badge">This computer</span>
+            </div>
+            <span class="file">START-macOS.command</span>
+            <p>
+              Double-click it in Finder. If macOS refuses the first time, right-click it and choose
+              <strong>Open</strong>.
+            </p>
+          </article>
+
+          <article class="card" data-os="linux">
+            <div class="card-head">
+              <svg class="os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="M7 9.5l3 2.5-3 2.5M12.5 15h4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <h3>Linux</h3>
+              <span class="badge">This computer</span>
+            </div>
+            <span class="file">START-Linux.desktop</span>
+            <p>
+              Double-click it. If nothing happens, right-click &rarr; <strong>Allow Launching</strong>,
+              or run <code>START-Linux.sh</code> in a terminal.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="node" aria-labelledby="node-title">
+        <div>
+          <h2 id="node-title">Nothing happened, or it mentions Node?</h2>
+          <p>
+            GenPed needs Node.js. Install the LTS version once from the official site, then
+            double-click the launcher again. The launcher will tell you if it is missing.
+          </p>
+        </div>
+        <a class="button" id="node-link" href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">
+          Get Node.js
+        </a>
+      </section>
+
+      <section class="how" aria-labelledby="how-title">
+        <h2 id="how-title">What the launcher does</h2>
+        <ol>
+          <li><strong>Checks Node.js.</strong> If it is missing, it opens the download page and says so.</li>
+          <li><strong>Installs the app's dependencies.</strong> First run only; needs the internet once.</li>
+          <li><strong>Starts the local server and opens your browser.</strong> The app then runs offline.</li>
+        </ol>
+        <p class="fine">Keep the launcher window open while you use the app. Closing it stops the server.</p>
+      </section>
+
+      <details class="terminal">
+        <summary>Prefer the terminal?</summary>
+        <pre><code>cd web
+npm install
+npm run start</code></pre>
+        <p>Or <code>npm run dev</code>, then open the URL Vite prints (by default <code>http://localhost:5173</code>).</p>
+      </details>
+
+      <footer>
+        <p>No account, no upload. Charts and datasets stay in this browser's local storage.</p>
+      </footer>
+    </main>
+
+    <script>
+      (() => {
+        const ua = navigator.userAgent;
+        const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+        const touchMac = navigator.maxTouchPoints > 1 && /Mac/.test(platform);
+        const mobile = /iPhone|iPad|iPod|Android/i.test(ua) || touchMac;
+
+        let os = null;
+        if (!mobile) {
+          if (/Windows|Win/i.test(platform) || /Windows/i.test(ua)) os = 'windows';
+          else if (/Mac/i.test(platform) || /Mac OS X/i.test(ua)) os = 'mac';
+          else if (/Linux|X11/i.test(platform) || /Linux|X11/i.test(ua)) os = 'linux';
+        }
+
+        const text = document.getElementById('detect-text');
+        const cards = document.getElementById('cards');
+        const names = { windows: 'Windows', mac: 'macOS', linux: 'Linux' };
+
+        if (mobile) {
+          text.textContent = 'Open this page on the computer that will run GenPed.';
+          return;
+        }
+        if (!os) {
+          text.textContent = 'We could not tell which system this is - pick the matching card below.';
+          return;
+        }
+        text.textContent = `You are on ${names[os]}.`;
+        const card = cards.querySelector(`[data-os="${os}"]`);
+        if (card) {
+          card.classList.add('is-detected');
+          cards.prepend(card);
+        }
+        const link = document.getElementById('node-link');
+        link.textContent = `Get Node.js for ${names[os]}`;
+      })();
+    </script>
+  </body>
+</html>

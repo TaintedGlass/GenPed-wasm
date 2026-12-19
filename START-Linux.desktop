@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Start GenPed
+Comment=Start the GenPed server and open it in your browser
+Exec=sh -c "dirname \"%k\" | sed 's|^file://||' | xargs -I@ sh -c 'cd \"@\" && exec ./START-Linux.sh'"
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;
