@@ -128,7 +128,7 @@ import {
   type TabsRead,
   type TabsReadCache,
 } from './utils/tabs';
-import { evaluatePedigree, evaluatePedigreeAsync, evaluatePedigreeLean, loadSolver, solverBackend, SolverSupersededError, WORKER_THRESHOLD, type LeanUpdate, type SolverBackend } from './wasm/engine';
+import { evaluatePedigree, evaluatePedigreeAsync, evaluatePedigreeLean, loadSolver, solverBackend, SolverDeadlineError, SolverSupersededError, WORKER_THRESHOLD, type LeanUpdate, type SolverBackend } from './wasm/engine';
 
 /** A complete restorable view of a chart, including what the user was looking at. */
 interface Snapshot extends ChartState {
@@ -1341,6 +1341,8 @@ export default function App() {
    * exists, and a report solved for another chart must not be relabelled.
    */
   const [solveFailure, setSolveFailure] = useState(NO_SOLVE_FAILURE);
+  /** The last failure was the worker's deadline, not a generic solve error. */
+  const [solveDeadline, setSolveDeadline] = useState(false);
   /** Bumped by Retry to re-run the solve effect after a failure. */
   const [solveAttempt, setSolveAttempt] = useState(0);
   const report = reportState.tabId === activeTabId ? reportState.report : EMPTY_REPORT;
@@ -1499,6 +1501,7 @@ export default function App() {
           setReportState({ tabId: activeTabId, report: next, selectedId, targetPartnerId, engine: named });
         });
         setSolveFailure((current) => clearSolveFailure(current, activeTabId));
+        setSolveDeadline(false);
         setIsComputing(false);
       };
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
@@ -1618,6 +1621,7 @@ export default function App() {
           .catch((error) => {
             if (cancelled || error instanceof SolverSupersededError) return;
             console.warn('The background solver failed; keeping the last report.', error);
+            setSolveDeadline(error instanceof SolverDeadlineError);
             markStale();
           });
       } else {
@@ -4241,6 +4245,9 @@ export default function App() {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#ws-panel-Pedigree">
+        Skip to chart
+      </a>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden>
@@ -4386,6 +4393,7 @@ export default function App() {
 
       <div className={`shell ${workspace === 'Pedigree' ? '' : 'is-wide'}`}>
         <div className="main-column">
+          <div className="main-column-banners">
           {unreadableStoreText && (
             <div className="banner storage-notice" role="alert">
               <IconAlert />
@@ -4419,6 +4427,7 @@ export default function App() {
               </button>
             </div>
           )}
+          </div>
           <WorkspaceNav
             active={workspace}
             onChange={setWorkspace}
@@ -4611,12 +4620,14 @@ export default function App() {
             <div className="stale-banner" role="alert">
               <IconAlert />
               <p>
-                {report.modes.length > 0
-                  ? 'The last analysis could not be updated. These results are from an earlier version of this chart.'
-                  : 'The analysis failed, so there is no result for this chart yet.'}
+                {solveDeadline
+                  ? 'The background analysis ran past its 20 second deadline. Large pedigrees with consanguinity loops can be slow; the analysis is capped at 1,000 people. Retrying runs it again.'
+                  : report.modes.length > 0
+                    ? 'The last analysis could not be updated. These results are from an earlier version of this chart.'
+                    : 'The analysis failed, so there is no result for this chart yet.'}
               </p>
               <button type="button" className="small-button" onClick={retrySolve}>
-                Retry
+                {solveDeadline ? 'Retry analysis' : 'Retry'}
               </button>
             </div>
           )}
@@ -5210,7 +5221,7 @@ export default function App() {
             <h2 id="save-prompt-title">Save your changes?</h2>
             <p>
               This chart has edits that exist only in this browser. Save them to your
-              charts before you {pendingAction.label.toLowerCase()}?
+              charts before you {pendingAction.label.charAt(0).toLowerCase() + pendingAction.label.slice(1)}?
             </p>
             {savePromptError && (
               <p className="form-error" id="save-prompt-error" role="alert">

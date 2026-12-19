@@ -211,14 +211,14 @@ export function GenomeWorkspace({
           </div>
         </header>
         {legacyNotice}
-        {/* With a stored dataset the way in is to attach it, so the library
-            comes before the import actions rather than below them. */}
-        <DatasetLibrary
-          api={api}
-          onOpenImport={onOpenImport}
-          chartTitles={chartTitles}
-          liveScopes={liveScopes}
-        />
+        {api.library.length > 0 && (
+          <DatasetLibrary
+            api={api}
+            onOpenImport={onOpenImport}
+            chartTitles={chartTitles}
+            liveScopes={liveScopes}
+          />
+        )}
         <GxEmpty
           title={
             api.library.length > 0
@@ -228,15 +228,13 @@ export function GenomeWorkspace({
           hint={
             api.library.length > 0
               ? 'Attach a stored dataset above with this chart’s own sample mapping, or import a new one. The pedigree keeps working exactly as it does now.'
-              : 'Start from a template or the bundled sample, or import a genotype table with the button above. The pedigree keeps working exactly as it does now.'
+              : 'Start from a template or the bundled sample, or import a genotype table. The pedigree keeps working exactly as it does now.'
           }
           action={
             <div className="gx-empty-actions">
-              {api.library.length > 0 && (
-                <button type="button" className="primary-button" onClick={onOpenImport}>
-                  Import a new dataset
-                </button>
-              )}
+              <button type="button" className="primary-button" onClick={onOpenImport}>
+                Import genotype data
+              </button>
               <button
                 type="button"
                 className="small-button"

@@ -671,7 +671,7 @@ export function Inspector({
                 onChange={(event) =>
                   edit({ label: event.target.value }, `label:${selected.id}:${labelSession.current}`)
                 }
-                maxLength={24}
+                maxLength={120}
               />
             </label>
             <div className="field">
@@ -1128,6 +1128,7 @@ export function Inspector({
                       six bars share one scale and the rank marker costs no width. */}
                   <span className="mode-posterior-bar" aria-hidden>
                     <span
+                      className={isTopRanked ? 'is-leading' : undefined}
                       style={{
                         width: hasEvidence
                           ? `${Math.max(0, Math.min(100, posterior * 100))}%`

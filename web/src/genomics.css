@@ -265,7 +265,7 @@
 
 .gx-chrom-bar {
   height: 7px;
-  border-radius: var(--r-xs);
+  border-radius: 2px;
   background: var(--accent-line);
   display: block;
 }
@@ -584,7 +584,7 @@
 }
 
 .gx-legend-note {
-  font-style: italic;
+  font-style: normal;
 }
 
 /* ---------- Marker detail ---------- */
@@ -708,7 +708,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  z-index: var(--z-menu);
+  z-index: var(--z-modal);
 }
 
 .gx-dialog {
@@ -778,6 +778,7 @@
 .gx-mapping-list select {
   font: inherit;
   font-size: 13px;
+  min-height: 32px;
   padding: 2px 4px;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
@@ -889,7 +890,7 @@
   flex-direction: column;
   gap: 2px;
   text-align: left;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
   padding: var(--sp-2) var(--sp-3);
@@ -1070,6 +1071,17 @@
   white-space: nowrap;
 }
 
+input.gx-config-name {
+  min-height: 32px;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+}
+
 .gx-config-name em {
   font-style: normal;
   color: var(--muted);
@@ -1077,7 +1089,7 @@
 
 .gx-counts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1103,8 +1115,7 @@
 .gx-counts .gx-count span {
   font-size: 11px;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
 }
 
 .gx-counts .gx-count.is-bad strong {
@@ -1658,6 +1669,14 @@ dl.gx-evidence {
   color: var(--muted);
 }
 
+.gx-qc .gx-table-scroll {
+  max-width: 780px;
+}
+
+.gx-qc-table {
+  width: 100%;
+}
+
 .gx-qc-table caption {
   font-weight: 600;
   padding-bottom: 4px;
@@ -1738,13 +1757,52 @@ dl.gx-evidence {
   margin: 8px 0;
 }
 
-/* The data workspaces are read and clicked at length: keep their controls at a
-   comfortable target even when the text is dense. 24px is the WCAG floor;
-   32px is a deliberate mouse target, 44px a touch one. */
+/* The data workspaces and dialogs are read and clicked at length: keep their
+   controls at a comfortable target even when the text is dense. 24px is the
+   WCAG floor; 32px is a deliberate mouse target, 44px a touch one. */
 .gx-workspace button,
 .gx-workspace select,
-.gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+.gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+.gx-dialog button,
+.gx-dialog select,
+.gx-dialog input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
   min-height: 32px;
+}
+
+.gx-workspace .small-button,
+.gx-filters .small-button {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.gx-checks {
+  margin: 0;
+}
+
+.gx-checks-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.gx-checks-head h3 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+}
+
+.gx-file::file-selector-button {
+  margin-right: 8px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  cursor: pointer;
 }
 
 /* The (i) is a glyph, not a control with a label: the 32px floor above would

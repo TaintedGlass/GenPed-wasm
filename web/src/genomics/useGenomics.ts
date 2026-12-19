@@ -559,16 +559,24 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
         refreshWarning =
           cause instanceof Error ? cause.message : 'the view could not be refreshed';
       }
+      const memoryOnly =
+        store.kind === 'memory'
+          ? ' This browser did not provide IndexedDB, so the dataset is memory-only and will be lost on reload.'
+          : '';
       const report: ImportReport = {
         ok: true,
-        message: `Imported ${applied.markers.length} marker${applied.markers.length === 1 ? '' : 's'} and ${applied.calls.length} call${applied.calls.length === 1 ? '' : 's'} for ${applied.individuals.length} individual${applied.individuals.length === 1 ? '' : 's'}.${
+        message: `Imported ${applied.markers.length} marker${applied.markers.length === 1 ? '' : 's'} and ${applied.calls.length} call${applied.calls.length === 1 ? '' : 's'} for ${applied.individuals.length} individual${applied.individuals.length === 1 ? '' : 's'}.${memoryOnly}${
           refreshWarning
             ? ` The data was stored, but the view could not be refreshed: ${refreshWarning}`
             : ''
         }`,
-        warnings: refreshWarning
-          ? [...warnings, `The data was stored, but the view could not be refreshed: ${refreshWarning}`]
-          : warnings,
+        warnings: [
+          ...warnings,
+          ...(memoryOnly ? [memoryOnly.trim()] : []),
+          ...(refreshWarning
+            ? [`The data was stored, but the view could not be refreshed: ${refreshWarning}`]
+            : []),
+        ],
         diff,
       };
       // The rows landed in the asking chart's workbench either way (and

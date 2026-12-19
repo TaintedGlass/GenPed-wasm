@@ -37,6 +37,7 @@ import {
   type SavedImportConfiguration,
 } from '../genomics/configurations';
 import { takeImportIntent, type ImportTemplate } from './importIntent';
+import { IconX } from './icons';
 
 interface Props {
   api: GenomicsApi;
@@ -300,7 +301,15 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    const timer = window.setTimeout(() => fileRef.current?.focus(), 30);
+    const timer = window.setTimeout(() => {
+      if (step === 1 && fileRef.current) {
+        fileRef.current.focus();
+        return;
+      }
+      dialogRef.current
+        ?.querySelector<HTMLElement>('.gx-wizard-body h3[tabindex="-1"]')
+        ?.focus();
+    }, 30);
     return () => window.clearTimeout(timer);
   }, [open, step]);
 
@@ -680,7 +689,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
         <header className="gx-dialog-head">
           <h2 id="gx-import-title">Import genotype data</h2>
           <button type="button" className="icon-button" onClick={close} aria-label="Close import">
-            ×
+            <IconX />
           </button>
         </header>
 
@@ -706,7 +715,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
         <div className="gx-wizard-body">
           {step === 1 && (
             <section aria-label="Select a source">
-              <h3>Select a source</h3>
+              <h3 tabIndex={-1}>Select a source</h3>
               <p className="gx-muted">
                 Nothing is uploaded: the file is read in this browser and stored in this browser.
               </p>
@@ -759,7 +768,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
           {step === 2 && (
             <section aria-label="Map columns">
-              <h3>Map columns</h3>
+              <h3 tabIndex={-1}>Map columns</h3>
               <p className="gx-muted">
                 {source
                   ? `${fileName} · ${header.length} column${header.length === 1 ? '' : 's'}. Detected fields are editable; nothing is hidden.`
@@ -947,7 +956,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
           {step === 3 && (
             <section aria-label="Validate the import">
-              <h3>Check what was read</h3>
+              <h3 tabIndex={-1}>Check what was read</h3>
               {parsed && (
                 <p className="gx-muted">
                   {fileName} · {parsed.markers.length} marker
@@ -968,7 +977,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
                     </div>
                     <div className={`gx-count ${validation.missingValues > 0 ? 'is-warn' : ''}`}>
                       <strong>{validation.missingValues.toLocaleString()}</strong>
-                      <span>missing values</span>
+                      <span>missing value{validation.missingValues === 1 ? '' : 's'}</span>
                     </div>
                     <div className={`gx-count ${validation.invalidGenotypes > 0 ? 'is-bad' : ''}`}>
                       <strong>{validation.invalidGenotypes.toLocaleString()}</strong>
@@ -1068,7 +1077,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
           {step === 4 && (
             <section aria-label="Match samples to people">
-              <h3>Which person is each sample?</h3>
+              <h3 tabIndex={-1}>Which person is each sample?</h3>
               <p className="gx-muted">
                 {fileName} · {samples.length} sample{samples.length === 1 ? '' : 's'}. Unmapped
                 samples are skipped, never guessed.

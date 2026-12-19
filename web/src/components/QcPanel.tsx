@@ -51,10 +51,10 @@ export function QcPanel({ report, labelOf, sites }: Props) {
         <thead>
           <tr>
             <th scope="col">Individual</th>
-            <th scope="col">Called</th>
-            <th scope="col">Heterozygosity</th>
-            <th scope="col">Call rate</th>
-            <th scope="col">Mean quality</th>
+            <th scope="col" className="is-numeric">Called</th>
+            <th scope="col" className="is-numeric">Heterozygosity</th>
+            <th scope="col" className="is-numeric">Call rate</th>
+            <th scope="col" className="is-numeric">Mean quality</th>
           </tr>
         </thead>
         <tbody>
@@ -81,10 +81,10 @@ export function QcPanel({ report, labelOf, sites }: Props) {
           <thead>
             <tr>
               <th scope="col">Pair</th>
-              <th scope="col">Kinship</th>
+              <th scope="col" className="is-numeric">Kinship</th>
               <th scope="col">Band</th>
-              <th scope="col">IBS0 / 1 / 2</th>
-              <th scope="col">Sites</th>
+              <th scope="col" className="is-numeric">IBS0 / 1 / 2</th>
+              <th scope="col" className="is-numeric">Sites</th>
             </tr>
           </thead>
           <tbody>

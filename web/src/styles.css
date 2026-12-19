@@ -462,6 +462,39 @@ input {
   min-height: 0;
 }
 
+.main-column-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.main-column-banners:empty {
+  display: none;
+}
+
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: var(--z-toast);
+  padding: 8px 12px;
+  background: var(--accent);
+  color: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: 13px;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 /* The open-chart tab's panel: it holds all three workspaces, so switching
    workspace never hides the panel of the selected chart tab. */
 .workspace-host {
@@ -520,6 +553,7 @@ input {
   text-align: center;
   padding: 4px 0;
   border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
   color: var(--ink-soft);
   background: var(--panel);
   margin-top: 2px;
@@ -1011,6 +1045,7 @@ input {
   letter-spacing: 0.02em;
   padding: 2px 8px;
   border: 1px solid var(--accent-line);
+  border-radius: var(--r-xs);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -1306,12 +1341,18 @@ input {
   border-color: var(--accent-line);
 }
 
-.grow-btn:hover,
-.grow-btn:focus-visible {
+.grow-btn:hover {
   color: var(--accent);
   border-color: var(--accent-line);
   background: var(--accent-soft);
-  outline: none;
+}
+
+.grow-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 
 .grow-controls .grow-btn + .grow-btn {
@@ -1630,9 +1671,6 @@ input {
   flex: 1 1 auto;
   min-height: 380px;
   background-color: var(--paper);
-  background-image: linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px),
-    linear-gradient(color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px);
-  background-size: 88px 88px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
   overflow: hidden;
@@ -1649,7 +1687,6 @@ input {
 
 .ped-node {
   cursor: grab;
-  transition: filter 120ms var(--ease);
 }
 
 .ped-node:active {
@@ -1796,7 +1833,7 @@ input {
   /* The pulsing opacity is decoration; the text itself must stay readable.
      --accent-soft is a surface tint (1.04:1 light, 1.47:1 dark on paper). */
   color: var(--accent);
-  animation: pulse 2s ease-in-out infinite;
+  animation: pulse 2s var(--ease) infinite;
 }
 
 @keyframes pulse {
@@ -1834,7 +1871,7 @@ input {
   background: var(--paper);
   overflow-y: auto;
   /* The last panel ends flush against the footer without this. */
-  padding-bottom: 24px;
+  padding-bottom: var(--sp-6);
   min-height: 0;
   scrollbar-color: var(--line-strong) transparent;
   /* Absolutely positioned helpers inside (the visually-hidden file input)
@@ -1882,6 +1919,9 @@ input {
   color: var(--muted);
   letter-spacing: 0.02em;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mode-list {
@@ -1961,8 +2001,13 @@ input {
   display: block;
   border-radius: inherit;
   height: 100%;
+  background: var(--line-strong);
+  /* The width snap is deliberate: it is a value change, not a layout tween. */
+  transition: none;
+}
+
+.mode-posterior-bar > span.is-leading {
   background: var(--accent);
-  transition: width 180ms var(--ease);
 }
 
 .mode-row:hover {
@@ -2588,7 +2633,8 @@ input {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 180ms var(--ease);
+  /* The width snap is deliberate: it is a value change, not a layout tween. */
+  transition: none;
 }
 
 .bar-fill.is-risk {
@@ -2982,7 +3028,7 @@ input {
 .toast {
   position: fixed;
   left: 20px;
-  bottom: 54px;
+  bottom: 76px;
   max-width: 380px;
   /* Ink on paper in the light theme; a raised panel in the dark one, where an
      inverted card would glare. One rule, so a dark override cannot go dead by
@@ -2990,6 +3036,7 @@ input {
   background: light-dark(var(--ink), var(--panel));
   color: light-dark(var(--paper), var(--ink));
   border: 1px solid light-dark(var(--ink), var(--line-strong));
+  border-radius: var(--r-sm);
   padding: var(--sp-2) var(--sp-3);
   font-size: var(--fs-sm);
   line-height: 1.4;
@@ -3014,7 +3061,7 @@ input {
 }
 
 .toast .text-button {
-  margin-left: 10px;
+  margin-left: 8px;
   padding: 2px 6px;
   color: inherit;
   border-color: color-mix(in srgb, currentColor 45%, transparent);
@@ -3221,6 +3268,14 @@ input {
      its narrowest; let its chips wrap rather than clip. */
   .verdict-counts {
     max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  /* The chart action row (416px nowrap) has more buttons than this band's
+     width; let it shrink and wrap instead of adding a horizontal scrollbar. */
+  .chart-name-row .case-actions {
+    flex: 1 1 auto;
+    min-width: 0;
     flex-wrap: wrap;
   }
 }
@@ -3667,6 +3722,10 @@ input {
     fill: CanvasText;
   }
 
+  .paper-ground {
+    fill: Canvas !important;
+  }
+
   /* The resting stroke is the foreground colour; a focused node swaps to
      Highlight so keyboard focus reads without hue. Evidence/target strokes
      that meant something by colour collapse to the same foreground here.
@@ -3934,7 +3993,7 @@ input {
   background: transparent;
   border: 0;
   border-radius: var(--r-xs);
-  opacity: 0.55;
+  opacity: 0.8;
   transition: opacity 120ms var(--ease), background 120ms var(--ease);
 }
 
@@ -3950,6 +4009,8 @@ input {
 }
 
 .tab-new {
+  position: sticky;
+  right: 0;
   flex: 0 0 auto;
   align-self: center;
   min-width: 28px;
@@ -3958,7 +4019,7 @@ input {
   padding: 0 8px;
   font-size: 14px;
   color: var(--muted);
-  background: transparent;
+  background: var(--panel-deep);
   border: 1px solid transparent;
   border-radius: var(--r-xs);
 }
@@ -4056,6 +4117,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 
 .family-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;
@@ -4066,6 +4128,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
   border-radius: var(--r-xs);
 }
 
@@ -4091,6 +4154,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   padding: 8px 4px 8px 8px;
   text-align: left;
   background: transparent;
@@ -4277,6 +4341,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   z-index: var(--z-menu);
 }
 
+/* The bar loops only while the chart is computing; no step feels slower than
+   the others because the easing matches every other motion in the app. */
 .preset-menu {
   position: absolute;
   top: calc(100% + var(--sp-2));
@@ -4291,6 +4357,16 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--ink) 50%, transparent);
+  animation: menu-fade 180ms var(--ease);
+}
+
+@keyframes menu-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .preset-menu-item {
@@ -4577,6 +4653,11 @@ p {
   overflow-wrap: break-word;
 }
 
+.notebook-editor:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .notebook-editor:empty::before {
   content: attr(data-placeholder);
   color: var(--muted);
@@ -4758,6 +4839,7 @@ details.panel[open] > summary.panel-head::after {
 /* --- Command palette and shortcut sheet ---------------------------------- */
 .command-palette {
   width: min(620px, 100%);
+  max-width: 620px;
   padding-bottom: 12px;
 }
 
@@ -4840,8 +4922,16 @@ details.panel[open] > summary.panel-head::after {
 
 .shortcuts-sheet {
   width: min(620px, 100%);
+  max-width: 620px;
   max-height: min(80vh, 640px);
   overflow: auto;
+}
+
+.shortcuts-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .shortcuts-sheet .gx-table {
@@ -4920,9 +5010,18 @@ details.panel[open] > summary.panel-head::after {
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
+  min-width: 0;
+}
+
+.rail-person strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rail-person span {
+  flex: 0 0 auto;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
@@ -4960,7 +5059,7 @@ details.panel[open] > summary.panel-head::after {
    data workspaces; nothing here is a second design. */
 
 
-.ev-dialog {
+.gx-dialog.ev-dialog {
   width: min(720px, 100%);
 }
 

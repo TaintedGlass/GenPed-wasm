@@ -33,6 +33,7 @@ import {
 } from '../genomics/evidenceConfigurations';
 import { HAPLOTYPE_MODE_ADVANCED, offersHaplotypeGrouping } from './advancedFlags';
 import { useDialogFocus, lockBodyScroll } from '../utils/dialogFocus';
+import { IconX } from './icons';
 
 const STEPS = [
   { id: 'source', label: 'Source' },
@@ -556,6 +557,8 @@ export function EvidenceWizard({
   };
 
   return (
+    // Unlike the other dialogs, the backdrop does not dismiss: this wizard
+    // holds an unsaved declaration draft, and a stray click must not lose it.
     <div className="gx-dialog-backdrop" role="presentation">
       <div
         className="gx-dialog ev-dialog"
@@ -568,7 +571,7 @@ export function EvidenceWizard({
         <header className="gx-dialog-head">
           <h2 id="ev-title">Declare marker evidence</h2>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close evidence wizard">
-            ×
+            <IconX />
           </button>
         </header>
 

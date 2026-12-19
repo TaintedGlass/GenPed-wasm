@@ -181,7 +181,7 @@ export function MarkerTable({
                     {statusChip(row.call.status, null)}
                     {note && <span className="gx-row-note">{note}</span>}
                   </td>
-                  <td className="gx-col-quality">{row.call.quality ?? <span className="gx-muted">—</span>}</td>
+                  <td className="is-numeric gx-col-quality">{row.call.quality ?? <span className="gx-muted">—</span>}</td>
                   <td className="gx-nowrap gx-muted gx-col-phased">
                     {row.call.phased
                       ? 'phased (order not kept)'

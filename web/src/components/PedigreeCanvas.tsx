@@ -985,6 +985,7 @@ export function PedigreeCanvas({
         </pattern>
       </defs>
       <rect
+        className="paper-ground"
         x={box.x}
         y={box.y}
         width={box.width}
@@ -1010,7 +1011,7 @@ export function PedigreeCanvas({
       />
       <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="url(#dot-grid)" pointerEvents="none" />
 
-      <g aria-hidden="true">
+      <g aria-hidden="true" pointerEvents="none">
         {Array.from({ length: maxGen + 1 }, (_, gen) => (
           <g key={`gen-${gen}`}>
             <text
@@ -1035,7 +1036,7 @@ export function PedigreeCanvas({
         ))}
       </g>
 
-      <g aria-hidden="true">
+      <g aria-hidden="true" pointerEvents="none">
         {couples.map(({ mother, father, children }) => {
           const a = positions[mother.id];
           const b = positions[father.id];
@@ -1338,7 +1339,7 @@ export function PedigreeCanvas({
                     y={51}
                     width={54}
                     height={15}
-                    rx={7.5}
+                    rx={4}
                     className={`overlay-pill overlay-${overlay ? overlay.status : 'Absent'}`}
                   />
                   <text

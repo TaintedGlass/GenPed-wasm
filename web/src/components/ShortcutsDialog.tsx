@@ -46,7 +46,12 @@ export function ShortcutsDialog({ open, onClose }: Props) {
         aria-modal="true"
         aria-labelledby="shortcuts-title"
       >
-        <h2 id="shortcuts-title">Keys and gestures</h2>
+        <div className="shortcuts-head">
+          <h2 id="shortcuts-title">Keys and gestures</h2>
+          <button type="button" className="small-button" onClick={onClose}>
+            Close
+          </button>
+        </div>
         <table className="gx-table">
           <caption>Keyboard</caption>
           <tbody>
@@ -71,11 +76,6 @@ export function ShortcutsDialog({ open, onClose }: Props) {
             ))}
           </tbody>
         </table>
-        <div className="modal-actions">
-          <button type="button" className="small-button" onClick={onClose}>
-            Close
-          </button>
-        </div>
       </div>
     </div>
   );

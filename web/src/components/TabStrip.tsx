@@ -47,13 +47,19 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
     return () => strip.removeEventListener('wheel', onWheel);
   }, [hasTabs]);
 
-  // Keep the active tab in view when it is selected from the preset picker,
-  // the saved-chart rail or the keyboard.
+  // Keep the active tab (and its close button) in view when it is selected
+  // from the preset picker, the saved-chart rail, the keyboard, or a resize.
   useEffect(() => {
     if (!activeTabId) return;
-    document
-      .getElementById(`tab-${activeTabId}`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const reveal = () => {
+      document
+        .getElementById(`tab-${activeTabId}`)
+        ?.closest('.tab')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
   }, [activeTabId]);
 
   if (!tabs.length) {
