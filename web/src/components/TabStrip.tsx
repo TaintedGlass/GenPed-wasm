@@ -9,6 +9,8 @@ interface Props {
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
+  /** Move a tab to a new index (drag or Alt+Shift+Left/Right). */
+  onMoveTab?: (id: string, toIndex: number) => void;
 }
 
 /**
@@ -23,8 +25,9 @@ interface Props {
  * announces one name instead of swallowing a button. The dot is described by
  * aria-describedby rather than being a second labelled control.
  */
-export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props) {
+export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew, onMoveTab }: Props) {
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const draggingTab = useRef<string | null>(null);
   const hasTabs = tabs.length > 0;
 
   // Ctrl/Cmd+T is the browser's new-tab shortcut; the button is the way in.
@@ -105,7 +108,31 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
         const dirty = isTabDirty(tab);
         const label = labelFor(tab);
         return (
-          <div key={tab.id} className={`tab ${active ? 'is-active' : ''}`} role="presentation">
+          <div
+            key={tab.id}
+            className={`tab ${active ? 'is-active' : ''}`}
+            role="presentation"
+            draggable
+            onDragStart={(event) => {
+              draggingTab.current = tab.id;
+              event.dataTransfer?.setData('text/plain', tab.id);
+              if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(event) => {
+              if (draggingTab.current && draggingTab.current !== tab.id) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              const dragged = draggingTab.current ?? event.dataTransfer?.getData('text/plain');
+              draggingTab.current = null;
+              if (!dragged || dragged === tab.id) return;
+              const targetIndex = tabs.findIndex((item) => item.id === tab.id);
+              if (targetIndex >= 0) onMoveTab?.(dragged, targetIndex);
+            }}
+            onDragEnd={() => {
+              draggingTab.current = null;
+            }}
+          >
             <button
               type="button"
               id={`tab-${tab.id}`}
@@ -133,6 +160,23 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
                 if (event.key === 'Delete' || event.key === 'Backspace') {
                   event.preventDefault();
                   closeAndRefocus(tab.id);
+                  return;
+                }
+                if (
+                  onMoveTab &&
+                  event.altKey &&
+                  event.shiftKey &&
+                  (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+                ) {
+                  event.preventDefault();
+                  const index = tabs.findIndex((item) => item.id === tab.id);
+                  const target = index + (event.key === 'ArrowLeft' ? -1 : 1);
+                  if (target >= 0 && target < tabs.length) {
+                    onMoveTab(tab.id, target);
+                    requestAnimationFrame(() => {
+                      document.getElementById(`tab-${tab.id}`)?.focus();
+                    });
+                  }
                   return;
                 }
                 // A tablist is one tab stop: the arrow keys move between tabs.

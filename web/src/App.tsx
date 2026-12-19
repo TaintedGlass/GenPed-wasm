@@ -4500,6 +4500,17 @@ export default function App() {
             onSelect={selectTab}
             onClose={closeTab}
             onNew={() => newTab(emptyChartState(), 'Untitled chart')}
+            onMoveTab={(id, toIndex) => {
+              const current = tabsRef.current;
+              const from = current.findIndex((tab) => tab.id === id);
+              if (from < 0) return;
+              const nextTabs = [...current];
+              const [moved] = nextTabs.splice(from, 1);
+              const target = Math.max(0, Math.min(nextTabs.length, toIndex));
+              nextTabs.splice(target, 0, moved);
+              tabsRef.current = nextTabs;
+              setTabs(nextTabs);
+            }}
           />
 
           <div

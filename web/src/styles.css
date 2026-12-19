@@ -2893,10 +2893,18 @@ input {
   gap: var(--sp-1);
 }
 
+input[type='checkbox'],
+input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
 .check {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  min-height: 28px;
   border: 1px solid var(--line-control);
   background: var(--paper);
   padding: 4px 8px;
