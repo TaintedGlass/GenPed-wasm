@@ -156,7 +156,8 @@ export function LibraryRail({
             >
               <span className="family-name">{family.name}</span>
               <span className="family-meta">
-                {family.tag} · {family.persons.length}
+                {family.tag} · {family.persons.length}{' '}
+                {family.persons.length === 1 ? 'person' : 'people'}
               </span>
             </button>
           </div>

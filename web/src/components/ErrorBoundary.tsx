@@ -36,7 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="fatal-error-inner">
           <h1>Something went wrong in the workbench</h1>
           <p>
-            The pedigree could not be drawn. Your saved families are still in this browser and
+            This screen could not be drawn. Your saved families are still in this browser and
             were not touched.
           </p>
           <pre className="fatal-error-detail">{error.message}</pre>
@@ -45,19 +45,19 @@ export class ErrorBoundary extends Component<Props, State> {
               type="button"
               className="primary-button"
               onClick={() => {
-                this.setState({ error: null });
+                window.location.reload();
               }}
             >
-              Try again
+              Reload the workbench
             </button>
             <button
               type="button"
               className="small-button"
               onClick={() => {
-                window.location.reload();
+                void navigator.clipboard?.writeText(String(error.stack ?? error.message));
               }}
             >
-              Reload the workbench
+              Copy error details
             </button>
           </div>
         </div>

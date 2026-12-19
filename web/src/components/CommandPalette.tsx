@@ -151,7 +151,7 @@ export function CommandPalette({ open, commands, onClose }: Props) {
         <input
           ref={inputRef}
           className="command-input"
-          placeholder="Type an action or a person…"
+          placeholder="Search actions and people"
           aria-label="Filter commands"
           role="combobox"
           aria-expanded

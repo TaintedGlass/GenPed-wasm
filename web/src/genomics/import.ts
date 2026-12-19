@@ -636,7 +636,7 @@ function finish(
   assembly: string | null,
 ): ParseOutcome {
   if (markers.length === 0) {
-    return { ok: false, error: 'No marker rows were found. Check that the file has a header row.' };
+    return { ok: false, error: 'The header was read, but it holds no marker rows.' };
   }
   const byStatus = emptyStatusCounts();
   for (const call of calls) byStatus[call.status] += 1;

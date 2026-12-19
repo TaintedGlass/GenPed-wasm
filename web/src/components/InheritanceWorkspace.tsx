@@ -617,7 +617,7 @@ export function InheritanceWorkspace({
                 <td data-label="Observed calls" className="is-numeric">{summary?.markers.toLocaleString() ?? '—'}</td>
                 <td data-label="Completeness" className="is-numeric">{formatPercentCell(summary?.completeness ?? null, { indicateBelow: false })}</td>
                 <td data-label="Inferred genotype">
-                  {top ? `${top.label} ${formatPercentCell(top.prob)}` : <span className="gx-muted">no fit</span>}
+                  {top ? `${top.label} ${formatPercentCell(top.prob)}` : <span className="gx-muted">no possible genotype</span>}
                   <span className="gx-inferred-tag">inferred</span>
                 </td>
                 {/* A missing posterior is not a zero risk, and 0% carrier is not

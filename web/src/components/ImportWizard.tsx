@@ -938,6 +938,13 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   {error}
                 </p>
               )}
+              {!canMap && !busy && (
+                <p className="gx-small gx-muted">
+                  {source?.kind === 'plink'
+                    ? 'Choose the sample column before checking the data.'
+                    : 'Choose the chromosome and position columns before checking the data.'}
+                </p>
+              )}
               <div className="gx-wizard-actions">
                 <button type="button" className="small-button" onClick={() => setStep(1)}>
                   Back

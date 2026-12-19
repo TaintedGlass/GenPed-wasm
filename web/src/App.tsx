@@ -2722,8 +2722,16 @@ export default function App() {
     return { kind: 'saved', family: stored };
   };
 
+  const savingChartRef = useRef(false);
   const saveActiveTab = () => {
     if (!activeTab) return;
+    // A same-task double activation (programmatic or AT) would save twice from
+    // the same pre-render families closure; block until this task yields.
+    if (savingChartRef.current) return;
+    savingChartRef.current = true;
+    queueMicrotask(() => {
+      savingChartRef.current = false;
+    });
     const result = saveTabAsFamily(activeTab);
     if (result.kind === 'refused') {
       setNotice({ text: saveRefusalMessage(result.refusal), kind: 'error' });

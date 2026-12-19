@@ -310,7 +310,6 @@ export function GenomeWorkspace({
             {totalMarkers.toLocaleString()} marker{totalMarkers === 1 ? '' : 's'} ·{' '}
             {api.dataset.callCount.toLocaleString()} call{api.dataset.callCount === 1 ? '' : 's'} ·{' '}
             {api.dataset.assembly ?? 'assembly not stated'}
-            {api.loadMs === null ? '' : ` · read in ${Math.round(api.loadMs)} ms`}
           </p>
         </div>
         <div className="gx-workspace-actions">

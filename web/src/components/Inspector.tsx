@@ -596,7 +596,7 @@ export function Inspector({
   const genotypeSummary = (entry: typeof focusedPersonEntry): string => {
     if (!entry) return '—';
     const nonzero = entry.posteriors.filter((g) => g.prob > 0).sort((a, b) => b.prob - a.prob);
-    if (nonzero.length === 0) return 'no fit';
+    if (nonzero.length === 0) return 'no possible genotype';
     const shown = nonzero.filter((g) => g.prob >= 0.0005);
     return (shown.length > 0 ? shown : nonzero.slice(0, 1))
       .map((g) => `${g.label} ${formatPercent(g.prob)}`)
@@ -621,7 +621,7 @@ export function Inspector({
         </div>
         {selected && (
           <div className="rail-person">
-            <strong>{selected.label}</strong>
+            <strong>{selected.label || selected.id}</strong>
             <span>
               {selected.sex} · {phenotypeLabel(selected)}
             </span>
@@ -671,6 +671,11 @@ export function Inspector({
                 onChange={(event) =>
                   edit({ label: event.target.value }, `label:${selected.id}:${labelSession.current}`)
                 }
+                onBlur={() => {
+                  // An empty label would leave the rail, report and notes reading
+                  // "Person " with no name; fall back to the stable person id.
+                  if (!selected.label.trim()) edit({ label: selected.id });
+                }}
                 maxLength={120}
               />
             </label>
@@ -1545,7 +1550,7 @@ export function Inspector({
                       </span>
                     )}
                     {shown.length === 0 && (
-                      <span className="genotype-fact is-none">— no fit</span>
+                      <span className="genotype-fact is-none">— no possible genotype</span>
                     )}
                     {shown.map((g) => (
                       <span key={g.genotype} className="genotype-fact">
@@ -1596,7 +1601,7 @@ export function Inspector({
                       // colours, where the tones collapse) still gets it.
                       const toneLabel =
                         tone === 'is-none'
-                          ? 'no fit'
+                          ? 'no possible genotype'
                           : tone === 'is-risk'
                             ? 'affected genotype likely'
                             : tone === 'is-carrier'

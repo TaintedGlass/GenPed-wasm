@@ -202,6 +202,8 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
   const sharedSeq = useRef(0);
   /** Newest marker-overlay query, invalidated by a revision change. */
   const overlaySeq = useRef(0);
+  /** Guards a same-task double activation of the import commit. */
+  const commitBusyRef = useRef(false);
 
   // A scope switch supersedes this store. Closing its connection when the
   // effect is torn down (or the component unmounts) stops every chart visit
@@ -492,7 +494,12 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
 
   const commitImport = useCallback(
     async (sampleMap: Record<string, string>): Promise<ImportReport> => {
+      if (commitBusyRef.current) {
+        return { ok: false, message: 'An import is already being committed.', warnings: [] };
+      }
       if (!pending) return { ok: false, message: 'Nothing to import.', warnings: [] };
+      commitBusyRef.current = true;
+      try {
       const { applied, warnings } = applySampleMap(pending.parsed, sampleMap);
       if (applied.individuals.length === 0) {
         return {
@@ -588,6 +595,9 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
       // somewhere the user can still read it.
       setLastImport(report);
       return report;
+      } finally {
+        commitBusyRef.current = false;
+      }
     },
     [pending, refreshMeta, scope, store, dataset],
   );

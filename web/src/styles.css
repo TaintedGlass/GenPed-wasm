@@ -32,6 +32,7 @@
   --panel: light-dark(#f2f5f0, #212724);
   --panel-deep: light-dark(#edf1ec, #181c1a);
   --ink: light-dark(#17261f, #e9eeea);
+  --shadow-ink: light-dark(#17261f, #000000);
   --ink-soft: light-dark(#3a4c43, #c6cec8);
   /* The secondary tone. It reads at 5.04:1 on the lightest ground it is used
      on (the accent tint), which clears WCAG AA for body text with a margin;
@@ -393,7 +394,7 @@ input {
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--ink) 50%, transparent), 0 1px 0 var(--paper) inset;
+  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--shadow-ink) 50%, transparent), 0 1px 0 var(--paper) inset;
   padding: var(--sp-1);
   z-index: var(--z-menu);
   display: grid;
@@ -1156,6 +1157,8 @@ input {
 
 .chart-name-input:focus-visible {
   border-bottom-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .chart-name-row .case-actions {
@@ -1371,7 +1374,7 @@ input {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: color-mix(in srgb, var(--ink) 45%, transparent);
+  background: color-mix(in srgb, var(--shadow-ink) 45%, transparent);
   display: grid;
   /* One constrained track: an auto track would grow to the dialog's 320px
      min-width and push it past a 320px viewport's padding. */
@@ -1401,7 +1404,7 @@ input {
   padding: 24px 24px 16px;
   min-width: 320px;
   max-width: 420px;
-  box-shadow: 0 10px 40px -16px color-mix(in srgb, var(--ink) 50%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--ink) 20%, transparent);
+  box-shadow: 0 10px 40px -16px color-mix(in srgb, var(--shadow-ink) 50%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--shadow-ink) 20%, transparent);
   animation: slideUp 180ms var(--ease);
 }
 
@@ -1557,7 +1560,7 @@ input {
   background: color-mix(in srgb, var(--paper) 96%, transparent);
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
-  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--ink) 15%, transparent);
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--shadow-ink) 15%, transparent);
   z-index: var(--z-canvas);
 }
 
@@ -1614,7 +1617,7 @@ input {
   background: color-mix(in srgb, var(--paper) 94%, transparent);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--ink) 50%, transparent);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
   text-align: center;
 }
 
@@ -1981,8 +1984,7 @@ input {
 .mode-posterior-label {
   font-family: var(--sans);
   font-size: var(--fs-2xs);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--muted);
 }
 
@@ -2566,6 +2568,7 @@ input {
   font-size: 12px;
   color: var(--ink);
   border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
   background: var(--paper);
   padding: 2px 8px;
 }
@@ -2606,6 +2609,7 @@ input {
   letter-spacing: 0.02em;
   padding: 2px 4px;
   border: 1px solid;
+  border-radius: var(--r-xs);
 }
 
 .tag-risk {
@@ -3290,7 +3294,7 @@ input {
 
   .app {
     height: auto;
-    min-height: 100%;
+    min-height: 100dvh;
   }
 
   .topbar {
@@ -3346,7 +3350,7 @@ input {
 
   .canvas-frame {
     flex: none;
-    height: 56vh;
+    height: clamp(300px, 46vh, 56vh);
     min-height: 340px;
   }
 
@@ -3381,6 +3385,12 @@ input {
   .inspector {
     border-top: 0;
     overflow: visible;
+  }
+
+  .inspector .panel {
+    max-width: 640px;
+    margin-inline: auto;
+    width: 100%;
   }
 
   .app-footer {
@@ -4192,7 +4202,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--ink) 18%, transparent), 0 1px 2px color-mix(in srgb, var(--ink) 10%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--shadow-ink) 18%, transparent), 0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent);
 }
 
 .family-context-menu button {
@@ -4262,7 +4272,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--ink) 50%, transparent),
+  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--shadow-ink) 50%, transparent),
     0 1px 0 var(--paper) inset;
   z-index: var(--z-menu);
   animation: menu-in 180ms var(--ease);
@@ -4298,6 +4308,10 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   .theme-menu {
     right: auto;
     left: 0;
+  }
+
+  .family-modal {
+    min-width: 0;
   }
 }
 
@@ -4356,7 +4370,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--ink) 50%, transparent);
+  box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
   animation: menu-fade 180ms var(--ease);
 }
 
@@ -4487,7 +4501,7 @@ p {
   align-items: center;
   justify-content: center;
   padding: clamp(10px, 3vw, 34px);
-  background: color-mix(in srgb, var(--ink) 44%, transparent);
+  background: color-mix(in srgb, var(--shadow-ink) 44%, transparent);
   backdrop-filter: blur(2px);
 }
 
@@ -4498,7 +4512,7 @@ p {
   height: min(86vh, 800px);
   background: var(--paper);
   border: 1px solid var(--line-strong);
-  box-shadow: 0 26px 70px -24px color-mix(in srgb, var(--ink) 60%, transparent);
+  box-shadow: 0 26px 70px -24px color-mix(in srgb, var(--shadow-ink) 60%, transparent);
   border-radius: var(--r-lg);
   overflow: hidden;
 }
