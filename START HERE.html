@@ -102,6 +102,39 @@
         max-width: 68ch;
         color: var(--ink-soft);
       }
+      .where {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin: 0 0 22px;
+        font-size: 0.88rem;
+        color: var(--muted);
+      }
+      .path {
+        font-family: var(--mono);
+        font-size: 0.8rem;
+        padding: 5px 9px;
+        border-radius: 8px;
+        background: var(--code-bg);
+        border: 1px solid var(--line);
+        color: var(--ink-soft);
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+      .copy {
+        font: inherit;
+        font-size: 0.8rem;
+        font-weight: 600;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--accent-line);
+        background: var(--panel);
+        color: var(--accent-deep);
+        cursor: pointer;
+      }
+      .copy:hover { background: var(--accent-soft); }
+      .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       section { margin-bottom: 40px; }
       .cards {
         display: grid;
@@ -297,9 +330,15 @@
       <section aria-labelledby="start-title">
         <h2 id="start-title">Start the app</h2>
         <p class="section-note">
-          Double-click the file for your computer. The first run installs what it needs
-          (internet required once), then your browser opens automatically.
+          Double-click the file for your computer in your file manager (Explorer, Finder or
+          Files) - a browser page is not allowed to start a program for you. The first run
+          installs what it needs (internet required once), then your browser opens automatically.
         </p>
+        <div class="where">
+          <span>The files live in</span>
+          <code class="path" id="folder-path">&hellip;</code>
+          <button class="copy" id="copy-path" type="button">Copy path</button>
+        </div>
         <div class="cards" id="cards">
           <article class="card" data-os="windows">
             <div class="card-head">
@@ -403,6 +442,34 @@ npm run start</code></pre>
         const text = document.getElementById('detect-text');
         const cards = document.getElementById('cards');
         const names = { windows: 'Windows', mac: 'macOS', linux: 'Linux' };
+
+        // The page cannot start the server, but it can tell people exactly where
+        // the launcher files are: this page is opened from that folder.
+        const folderPath = (() => {
+          const path = decodeURIComponent(window.location.pathname)
+            .replace(/[^/]*$/, '')
+            .replace(/\/$/, '');
+          if (/^\/[A-Za-z]:\//.test(path)) return path.slice(1).replaceAll('/', '\\');
+          return path || 'this folder';
+        })();
+        document.getElementById('folder-path').textContent = folderPath;
+        const copy = document.getElementById('copy-path');
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(folderPath);
+          } catch {
+            const field = document.createElement('textarea');
+            field.value = folderPath;
+            document.body.appendChild(field);
+            field.select();
+            document.execCommand('copy');
+            field.remove();
+          }
+          copy.textContent = 'Copied';
+          window.setTimeout(() => {
+            copy.textContent = 'Copy path';
+          }, 1600);
+        });
 
         if (mobile) {
           text.textContent = 'Open this page on the computer that will run GenPed.';
