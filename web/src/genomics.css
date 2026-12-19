@@ -133,7 +133,7 @@
 .gx-workspace-head h2 {
   margin: 0 0 4px;
   font-size: var(--fs-lg);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track);
 }
 
 /* The line under a workspace title is a caption, not body prose: same size
@@ -176,7 +176,7 @@
 
 .gx-summary dt {
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -197,8 +197,8 @@
 }
 
 .gx-breadcrumb .is-current {
-  color: var(--ink);
-  font-weight: 600;
+  color: var(--ink-soft);
+  font-weight: 500;
 }
 
 .gx-crumb-sep {
@@ -302,7 +302,7 @@
 
 .gx-field > span {
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -381,7 +381,7 @@
   background: var(--panel-deep);
   border-bottom: 1px solid var(--line-strong);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -414,7 +414,7 @@
   border: 0;
   font: inherit;
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: inherit;
   padding: 0;
   cursor: pointer;
@@ -568,7 +568,7 @@
 }
 
 .gx-legend-title {
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   font-size: 12px;
   color: var(--muted);
 }
@@ -703,7 +703,7 @@
 .gx-dialog-backdrop {
   position: fixed;
   inset: 0;
-  background: color-mix(in srgb, var(--shadow-ink) 34%, transparent);
+  background: var(--backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -748,6 +748,11 @@
   font: inherit;
   font-size: 13px;
   min-height: 32px;
+  color: transparent;
+}
+
+.gx-file::file-selector-button {
+  color: var(--ink-soft);
 }
 
 .gx-mapping-list {
@@ -1045,7 +1050,7 @@
   padding-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .gx-config-list {
@@ -1059,7 +1064,7 @@
 
 .gx-config-list li {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -1170,7 +1175,7 @@ dl.gx-evidence {
 
 .gx-evidence dt {
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -1247,7 +1252,7 @@ dl.gx-evidence {
   display: inline-block;
   margin-left: 4px;
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
@@ -1644,7 +1649,7 @@ dl.gx-evidence {
 .gx-qc-flag {
   font-weight: 600;
   font-size: 11px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   padding: 2px 4px;
   border-radius: var(--r-xs);
   background: var(--warn-soft);
@@ -1902,7 +1907,7 @@ dl.gx-evidence {
 
 .gx-library-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   flex: 0 0 auto;
 }
@@ -1918,7 +1923,7 @@ dl.gx-evidence {
 .gx-library-holders {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -1945,7 +1950,7 @@ dl.gx-evidence {
 .gx-delete-attached {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
@@ -1967,7 +1972,7 @@ dl.gx-evidence {
 .gx-attach {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--line);

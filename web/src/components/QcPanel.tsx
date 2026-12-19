@@ -32,9 +32,10 @@ export function QcPanel({ report, labelOf, sites }: Props) {
       </summary>
 
       <p className="gx-muted gx-small">
-        {sites.toLocaleString()} autosomal call{sites === 1 ? '' : 's'} read
+        {sites.toLocaleString()} autosomal site{sites === 1 ? '' : 's'} read
         {report.truncated ? ', part of the dataset' : ''}. Kinship is the KING-robust
-        coefficient: 0.25 for a parent and child, 0.5 for one sample read twice. These are prompts to
+        coefficient: 0.25 for a parent and child, 0.5 for one sample read twice. Heterozygosity
+        and kinship need at least 20 comparable sites; fewer is shown as —. These are prompts to
         re-check the sample map — not findings about a person.
       </p>
 
@@ -63,7 +64,11 @@ export function QcPanel({ report, labelOf, sites }: Props) {
               <td>{labelOf(sample.individualId)}</td>
               <td className="is-numeric">{sample.called.toLocaleString()}</td>
               <td className="is-numeric">
-                {percent(sample.heterozygosity)}
+                {sample.heterozygosity === null ? (
+                  <span title={`${sample.called} called sites; needs 20`}>— (needs 20 sites)</span>
+                ) : (
+                  percent(sample.heterozygosity)
+                )}
                 {sample.outlier && (
                   <span className="gx-qc-flag">{sample.outlier === 'high' ? ' high' : ' low'}</span>
                 )}
@@ -93,7 +98,15 @@ export function QcPanel({ report, labelOf, sites }: Props) {
                 <td>
                   {labelOf(pair.a)} · {labelOf(pair.b)}
                 </td>
-                <td className="is-numeric">{fixed(pair.kinship)}</td>
+                <td className="is-numeric">
+                  {pair.kinship === null ? (
+                    <span title={`${pair.sites} comparable sites; needs 20`}>
+                      — (needs 20 sites)
+                    </span>
+                  ) : (
+                    fixed(pair.kinship)
+                  )}
+                </td>
                 <td>{pair.band}</td>
                 <td className="is-numeric">
                   {pair.ibs0} / {pair.ibs1} / {pair.ibs2}

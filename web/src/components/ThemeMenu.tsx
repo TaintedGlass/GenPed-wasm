@@ -62,7 +62,7 @@ export function ThemeMenu({ preference, onChange }: Props) {
               >
                 <Icon />
                 {label}
-                {preference === id && <IconCheck className="theme-check" width={14} height={14} />}
+                {preference === id && <IconCheck className="theme-check" width={16} height={16} />}
               </button>
             ))}
           </div>

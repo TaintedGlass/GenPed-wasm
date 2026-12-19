@@ -24,10 +24,6 @@ import type { DosageTable } from './genomics/markerEvidence';
 import { buildSnapshot, methodsText, type Redaction } from './repro/export';
 import {
   IconAlert,
-  IconChevronDown,
-  IconChevronLeft,
-  IconChevronRight,
-  IconChevronUp,
   IconDownload,
   IconLink,
   IconPencil,
@@ -1178,6 +1174,16 @@ export default function App() {
   const persons = activeTab?.persons ?? [];
   const couples = activeTab?.couples ?? [];
   const [workspace, setWorkspace] = useState<Workspace>('Pedigree');
+  const [canvasHintHidden, setCanvasHintHidden] = useState(false);
+  useEffect(() => {
+    // Switching workspaces starts at the top of the new one, not wherever the
+    // previous workspace's scroller happened to be.
+    document
+      .querySelectorAll<HTMLElement>('.workspace')
+      .forEach((element) => {
+        element.scrollTop = 0;
+      });
+  }, [workspace]);
   /** Workspaces visited once stay mounted; their chunks load on first visit. */
   const [visitedWorkspaces, setVisitedWorkspaces] = useState<Set<Workspace>>(
     () => new Set<Workspace>(['Pedigree']),
@@ -4015,6 +4021,13 @@ export default function App() {
         // `modalOpen` already covers Quick add, the notebook, the import
         // wizard and every shell dialog.
         if (mayTogglePalette(modalOpen, paletteOpen, workspaceDialogOpen)) {
+          if (!paletteOpen) {
+            const active = document.activeElement;
+            lastOutsideFocus.current =
+              active instanceof HTMLElement && active !== document.body
+                ? active
+                : document.querySelector<HTMLElement>('.palette-trigger');
+          }
           setPaletteOpen((open) => !open);
         }
         return;
@@ -4555,6 +4568,7 @@ export default function App() {
 
             <div className="chart-name-row">
               {titleEditing ? (
+                <span className="chart-name-edit">
                 <input
                   ref={titleInputRef}
                   id="chart-name"
@@ -4577,6 +4591,29 @@ export default function App() {
                   }}
                   onBlur={commitTitleEdit}
                 />
+                <button
+                  type="button"
+                  className="small-button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    titleFocusReturn.current = true;
+                    commitTitleEdit();
+                  }}
+                >
+                  Done
+                </button>
+                <button
+                  type="button"
+                  className="small-button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    titleFocusReturn.current = true;
+                    cancelTitleEdit();
+                  }}
+                >
+                  Cancel
+                </button>
+                </span>
               ) : (
                 <button
                   ref={chartNameRef}
@@ -4600,7 +4637,7 @@ export default function App() {
                   <span className="chart-name-text">
                     {activeTab?.title || 'Untitled chart'}
                   </span>
-                  <IconPencil className="chart-name-pencil" width={14} height={14} />
+                  <IconPencil className="chart-name-pencil" width={16} height={16} />
                 </button>
               )}
               <div className="case-actions">
@@ -4681,7 +4718,13 @@ export default function App() {
           )}
 
           {persons.length >= 2 && (
-            <div className="verdict-strip" aria-label="Mode summary" aria-busy={isComputing}>
+            <div
+              className="verdict-strip"
+              role="status"
+              aria-live="polite"
+              aria-label="Mode summary"
+              aria-busy={isComputing}
+            >
               {/* One line of plain counts, separated by dots: they read as
                   text, not as three buttons. A zero carries no meaning, so it
                   stays grey; only a count above zero earns its colour. */}
@@ -4859,8 +4902,19 @@ export default function App() {
 
             {/* One line. The rest of the gesture list lives in the chart's
                 aria-label, where it does not compete with the drawing. */}
-            {persons.length > 0 && (
-              <div className="canvas-hint">Drag a node to reposition · scroll to zoom</div>
+            {persons.length > 0 && !canvasHintHidden && (
+              <div className="canvas-hint">
+                Drag a node to reposition · scroll to zoom
+                <button
+                  type="button"
+                  className="canvas-hint-dismiss"
+                  aria-label="Dismiss chart hint"
+                  title="Dismiss"
+                  onClick={() => setCanvasHintHidden(true)}
+                >
+                  ×
+                </button>
+              </div>
             )}
           </div>
 
@@ -4906,7 +4960,7 @@ export default function App() {
                   aria-label="Add a column on the left"
                   title="Add a column on the left"
                 >
-                  <IconChevronLeft />
+                  <IconPlus />
                 </button>
                 <button
                   type="button"
@@ -4915,7 +4969,7 @@ export default function App() {
                   aria-label="Add a column on the right"
                   title="Add a column on the right"
                 >
-                  <IconChevronRight />
+                  <IconPlus />
                 </button>
                 <button
                   type="button"
@@ -4924,7 +4978,7 @@ export default function App() {
                   aria-label="Add a row above"
                   title="Add a row above"
                 >
-                  <IconChevronUp />
+                  <IconPlus />
                 </button>
                 <button
                   type="button"
@@ -4933,7 +4987,7 @@ export default function App() {
                   aria-label="Add a row below"
                   title="Add a row below"
                 >
-                  <IconChevronDown />
+                  <IconPlus />
                 </button>
               </div>
             </div>
@@ -5058,7 +5112,9 @@ export default function App() {
                 'Your chart is kept in this browser while it is open. Choose Save to charts to keep it in the library.'}
             </p>
             <span className="note-meta">
-              {persons.length} people · {report.modes.length} models · schema v1
+              {persons.length === 0
+                ? 'empty chart · schema v1'
+                : `${persons.length} people · ${report.modes.length} models · schema v1`}
             </span>
           </div>
         </div>
@@ -5285,7 +5341,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className="small-button"
+                className="small-button danger"
                 onClick={() => {
                   const action = pendingAction;
                   setPendingAction(null);
@@ -5360,7 +5416,7 @@ export default function App() {
               <input
                 autoFocus={!isCoarsePointer()}
                 value={renameName}
-                maxLength={40}
+                maxLength={120}
                 onChange={(event) => {
                   setRenameName(event.target.value);
                   if (renameError) setRenameError('');

@@ -185,7 +185,7 @@ Flat by default — surfaces separate by tonal steps (`--ground` → `--paper` �
 
 ## Shapes
 
-One radius scale, nested by subtraction (inner corner = outer minus padding): **4px** (`--r-xs`) for controls, badges, keycaps, segments, and chips; **8px** (`--r-sm`) for cards, popovers, and menus; **12px** (`--r-lg`) for panels and sheets. There is deliberately no pill — `--r-pill` is aliased to 8px so one control shape exists. Borders are 1px everywhere; the genotype/status chips are small rounded rectangles with a 1px border in their status line colour.
+One radius scale, nested by subtraction (inner corner = outer minus padding): **4px** (`--r-xs`) for controls, badges, keycaps, segments, and chips; **8px** (`--r-sm`) for cards, popovers, and menus; **12px** (`--r-lg`) for panels and sheets; **50%** (`--r-circle`) for circles. There is deliberately no pill. Borders are 1px everywhere; the genotype/status chips are small rounded rectangles with a 1px border in their status line colour.
 
 The pedigree notation is the form language: square (36×40, rx 0.5) male, circle (r 20.5) female, diamond (46×46 diagonals) sex not recorded; relationship lines join partners, descent lines drop to children, consanguineous matings double the partner line, deceased carries a diagonal slash, the proband an arrow, conflicts a ring, MZ/DZ twins a compact badge. All shapes use inline SVG attributes so exports are self-contained. In forced-colours mode the same marks survive as filled (affected) / open (unaffected) / dashed (unknown).
 
@@ -226,7 +226,7 @@ The pedigree notation is the form language: square (36×40, rx 0.5) male, circle
 
 ### Signature: the Pedigree Canvas
 
-A hand-authored, keyboard-operable SVG on dotted graph paper (body background is a 22px radial-dot grid in `--line`). Nodes are focusable `<g>` elements with `role`/`aria-label` ("I-1, not recorded, unaffected…"); `:focus-visible` rings the node shape in accent. Typographic labels sit under each symbol; the pedigree key (affected / unaffected / not recorded / known carrier, twin badge, sex shapes) prints under the canvas. Zoom is wheel-around-pointer plus click-to-zoom mode with inline level controls — the canvas itself never scrolls the page.
+A hand-authored, keyboard-operable SVG on dotted graph paper (the 22px dot grid is drawn inside the SVG sheet in `--line`; the frame around it is plain `--paper`). Nodes are focusable `<g>` elements with `role`/`aria-label` ("I-1, not recorded, unaffected…"); `:focus-visible` rings the node shape in accent. Typographic labels sit under each symbol; the pedigree key (affected / unaffected / not recorded / known carrier, twin badge, sex shapes) prints under the canvas. Zoom is wheel-around-pointer plus click-to-zoom mode with inline level controls — the canvas itself never scrolls the page.
 
 ### Signature: The Inspector
 

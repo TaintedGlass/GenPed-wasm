@@ -297,6 +297,17 @@ export function GenomeWorkspace({
   };
   const totalMarkers = api.dataset.markerCount;
   const largestChromosome = Math.max(...api.dataset.chromosomeCounts.map((entry) => entry.count), 1);
+  const activeFilterNames: string[] = [];
+  if (filter.chromosome) activeFilterNames.push(`chromosome ${filter.chromosome}`);
+  if (filter.gene) activeFilterNames.push(`gene ${filter.gene}`);
+  if (filter.positionFrom !== null || filter.positionTo !== null) activeFilterNames.push('position range');
+  if (filter.genotype) activeFilterNames.push(`genotype ${filter.genotype}`);
+  if (filter.status !== 'Any') activeFilterNames.push(`call status ${filter.status}`);
+  if (filter.search.trim()) activeFilterNames.push(`search “${filter.search.trim()}”`);
+  const emptyHint =
+    activeFilterNames.length > 0
+      ? `Widen or clear the active filter${activeFilterNames.length === 1 ? '' : 's'}: ${activeFilterNames.join(', ')}.`
+      : 'No records match the current view.';
 
   return (
     <section className="gx-workspace" aria-label="Genomics">
@@ -339,14 +350,16 @@ export function GenomeWorkspace({
         </div>
       </header>
 
-      <nav className="gx-breadcrumb" aria-label="Genomic location">
-        {path.map((crumb, index) => (
-          <span key={`${crumb}-${index}`} className={index === path.length - 1 ? 'is-current' : undefined}>
-            {crumb}
-            {index < path.length - 1 && <span className="gx-crumb-sep" aria-hidden> / </span>}
-          </span>
-        ))}
-      </nav>
+      {path.length > 1 && (
+        <nav className="gx-breadcrumb" aria-label="Genomic location">
+          {path.map((crumb, index) => (
+            <span key={`${crumb}-${index}`} className={index === path.length - 1 ? 'is-current' : undefined}>
+              {crumb}
+              {index < path.length - 1 && <span className="gx-crumb-sep" aria-hidden> / </span>}
+            </span>
+          ))}
+        </nav>
+      )}
 
       {legacyNotice}
 
@@ -398,7 +411,7 @@ export function GenomeWorkspace({
         truncated={Boolean(api.page?.truncated)}
         caption="Marker records across every individual"
         emptyTitle="No record matches these filters"
-        emptyHint="Widen the chromosome, region or gene filter."
+        emptyHint={emptyHint}
         showIndividual
         individualLabel={labelOf}
       />

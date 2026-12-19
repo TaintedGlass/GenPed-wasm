@@ -157,6 +157,8 @@ export interface DatasetRecord {
   chromosomeCounts: { chromosome: string; count: number }[];
   /** Gene symbols present, sorted. Empty when the source had no annotations. */
   genes: string[];
+  /** Stable fingerprint of the imported content, used to replace a re-import. */
+  contentHash?: string;
   warnings: string[];
   /**
    * Approximate size of this dataset's master rows, in JSON characters,

@@ -173,18 +173,18 @@ export function PedigreeKey() {
         </li>
       ))}
       <li>
-        <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
+        <svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true">
           <rect
             x="1"
-            y="1.5"
-            width="20"
-            height="11"
+            y="1"
+            width="24"
+            height="14"
             rx="3"
             fill={COLORS.paper}
             stroke={COLORS.ink}
             strokeWidth="1.4"
           />
-          <text x="11" y="10" textAnchor="middle" fontSize="7" fontWeight="700" fill={COLORS.ink}>
+          <text x="13" y="12" textAnchor="middle" fontSize="11" fontWeight="600" fill={COLORS.ink}>
             MZ
           </text>
         </svg>
@@ -504,8 +504,8 @@ export function PedigreeCanvas({
    */
   const renderScale = frame ? Math.min(frame.width / box.width, frame.height / box.height) * clampZoom(zoom) : 1;
   const labelFontScale = renderScale > 0 && renderScale < 1 ? Math.min(1 / renderScale, 2.2) : 1;
-  const labelFontSize = 12.5 * labelFontScale;
-  const labelOpacity = renderScale > 0 && 12.5 * renderScale * labelFontScale < 6 ? 0.45 : 1;
+  const labelFontSize = 12 * labelFontScale;
+  const labelOpacity = renderScale > 0 && 12 * renderScale * labelFontScale < 6 ? 0.45 : 1;
 
   /**
    * How many characters a node's label may keep.
@@ -1066,7 +1066,7 @@ export function PedigreeCanvas({
               fill={COLORS.muted}
               fontSize={11}
               letterSpacing="0.06em"
-              fontFamily="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Noto Sans Mono', monospace"
+              fontFamily="var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Noto Sans Mono', monospace)"
             >
               {roman(gen + 1)}
             </text>
@@ -1293,8 +1293,7 @@ export function PedigreeCanvas({
                   r={NODE_HALF + 13}
                   fill="none"
                   stroke={COLORS.accent}
-                  strokeWidth={1.4}
-                  strokeDasharray="3 4"
+                  strokeWidth={2}
                   data-export="exclude"
                   pointerEvents="none"
                 />
@@ -1303,21 +1302,21 @@ export function PedigreeCanvas({
               {twinZygosity && (
                 <g pointerEvents="none">
                   <rect
-                    x={NODE_HALF - 6}
-                    y={-NODE_HALF - 14}
-                    width={22}
-                    height={12}
-                    rx={3}
+                    x={NODE_HALF - 8}
+                    y={-NODE_HALF - 18}
+                    width={26}
+                    height={15}
+                    rx={4}
                     fill={COLORS.paper}
                     stroke={COLORS.ink}
                     strokeWidth={1}
                   />
                   <text
                     x={NODE_HALF + 5}
-                    y={-NODE_HALF - 5}
+                    y={-NODE_HALF - 6}
                     textAnchor="middle"
-                    fontSize={8}
-                    fontWeight={700}
+                    fontSize={11}
+                    fontWeight={600}
                     fill={COLORS.ink}
                   >
                     {twinZygosity}
@@ -1368,7 +1367,7 @@ export function PedigreeCanvas({
                 y={45}
                 textAnchor="middle"
                 fontSize={labelFontSize}
-                fontFamily="ui-sans-serif, system-ui, 'DejaVu Sans', 'Noto Sans', sans-serif"
+                fontFamily="var(--sans, ui-sans-serif, system-ui, 'Public Sans', 'DejaVu Sans', 'Noto Sans', sans-serif)"
                 fill={COLORS.inkSoft}
                 opacity={labelOpacity}
                 pointerEvents="none"
@@ -1389,9 +1388,9 @@ export function PedigreeCanvas({
                     x={0}
                     y={62}
                     textAnchor="middle"
-                    fontSize={10.5}
+                    fontSize={11}
                     fontWeight={600}
-                    fontFamily="ui-sans-serif, system-ui, 'DejaVu Sans', 'Noto Sans', sans-serif"
+                    fontFamily="var(--sans, ui-sans-serif, system-ui, 'Public Sans', 'DejaVu Sans', 'Noto Sans', sans-serif)"
                     fill={COLORS.ink}
                   >
                     {overlay
@@ -1446,7 +1445,7 @@ export function PedigreeCanvas({
       {zoomMode && (
         <div className="zoom-mode-overlay" role="status" aria-live="polite">
           <div className="zoom-mode-prompt">
-            <IconSearch width={20} height={20} />
+            <IconSearch width={16} height={16} />
             <p>Click anywhere on the chart to zoom in</p>
             <span>Esc to cancel</span>
           </div>

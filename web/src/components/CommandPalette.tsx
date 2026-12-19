@@ -178,6 +178,13 @@ export function CommandPalette({ open, commands, onClose }: Props) {
             } else if (event.key === 'Escape') {
               event.preventDefault();
               onClose();
+            } else if (event.key === 'Tab') {
+              event.preventDefault();
+              setIndex((current) => {
+                if (filtered.length === 0) return 0;
+                const step = event.shiftKey ? -1 : 1;
+                return Math.min(filtered.length - 1, Math.max(0, current + step));
+              });
             }
           }}
         />

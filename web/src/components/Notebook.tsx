@@ -408,7 +408,7 @@ export function Notebook({
               disabled={!canUndo}
               title="Undo (Ctrl+Z)"
             >
-              <IconUndo width={15} height={15} />
+              <IconUndo width={16} height={16} />
               Undo
             </button>
             <button
@@ -418,7 +418,7 @@ export function Notebook({
               disabled={!canRedo}
               title="Redo (Ctrl+Y)"
             >
-              <IconRedo width={15} height={15} />
+              <IconRedo width={16} height={16} />
               Redo
             </button>
             <button
@@ -431,7 +431,7 @@ export function Notebook({
                 onClose();
               }}
             >
-              <IconX width={18} height={18} />
+              <IconX width={16} height={16} />
             </button>
           </div>
         </header>

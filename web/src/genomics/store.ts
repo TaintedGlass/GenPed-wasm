@@ -181,6 +181,7 @@ export function buildLibraryDataset(
   applied: AppliedImport,
   meta: { name: string; sampleMap: Record<string, string> },
 ): { dataset: DatasetRecord; calls: GenotypeCall[]; markers: Marker[] } {
+  const signature = datasetSignature(applied, meta);
   const byPerson = sampleByPerson(meta.sampleMap);
   const calls = applied.calls.map((call) => {
     const sample = byPerson.get(call.individualId) ?? call.individualId;
@@ -213,10 +214,41 @@ export function buildLibraryDataset(
     individuals: [...new Set(calls.map((call) => call.individualId))],
     chromosomeCounts: applied.chromosomeCounts,
     genes: applied.genes,
+    contentHash: signature,
     warnings: applied.warnings,
     storedBytes,
   };
   return { dataset, calls, markers: applied.markers };
+}
+
+/**
+ * A stable fingerprint of an import's contents (sample-labelled calls and
+ * markers), independent of the library id or file name warp. Re-importing the
+ * same data reuses the existing library record instead of stacking a copy.
+ */
+function datasetSignature(
+  applied: AppliedImport,
+  meta: { name: string; sampleMap: Record<string, string> },
+): string {
+  const byPerson = sampleByPerson(meta.sampleMap);
+  let hash = 2166136261;
+  const feed = (text: string) => {
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+  };
+  // The source file name is part of the identity: two differently named files
+  // with the same rows are two datasets the user imported on purpose.
+  feed(meta.name);
+  for (const marker of applied.markers) {
+    feed(`${marker.id}|${marker.chromosome}|${marker.position}|${marker.ref ?? ''}|${marker.alt ?? ''}|${marker.gene ?? ''}`);
+  }
+  for (const call of applied.calls) {
+    const sample = byPerson.get(call.individualId) ?? call.individualId;
+    feed(`${call.markerId}|${sample}|${call.genotype ?? ''}|${call.status}|${call.quality ?? ''}|${call.phased}`);
+  }
+  return `${(hash >>> 0).toString(16)}-${applied.markers.length}-${applied.calls.length}`;
 }
 
 /** Summaries for the people a chart's own rows mention. */
@@ -694,7 +726,11 @@ export class MemoryGenomicStore implements GenomicStore {
       this.db.datasets.set(datasetKey(this.scope), built.dataset);
       return this.load();
     }
-    const id = newDatasetId();
+    const signature = datasetSignature(applied, meta);
+    const existing = [...this.db.datasets.values()].find(
+      (record) => record.contentHash === signature,
+    );
+    const id = existing?.id ?? newDatasetId();
     const built = buildLibraryDataset(id, applied, meta);
     this.db.datasets.set(id, built.dataset);
     this.db.datasetCalls.set(id, built.calls);
@@ -1547,7 +1583,11 @@ export class IndexedDbGenomicStore implements GenomicStore {
       await finished(transaction);
       return this.loadIn(generation);
     }
-    const id = newDatasetId();
+    const signature = datasetSignature(applied, meta);
+    const existing = (await this.listDatasets()).find(
+      (record) => record.contentHash === signature,
+    );
+    const id = existing?.id ?? newDatasetId();
     const built = buildLibraryDataset(id, applied, meta);
     const transaction = db.transaction(
       ['markers', 'calls', 'dataset', 'datasetCalls', 'datasetMarkers', 'attachment'],

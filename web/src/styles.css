@@ -33,6 +33,10 @@
   --panel-deep: light-dark(#edf1ec, #181c1a);
   --ink: light-dark(#17261f, #e9eeea);
   --shadow-ink: light-dark(#17261f, #000000);
+  --track: 0;
+  --track-label: 0.02em;
+  --r-circle: 50%;
+  --backdrop: color-mix(in srgb, var(--shadow-ink) 44%, transparent);
   --ink-soft: light-dark(#3a4c43, #c6cec8);
   /* The secondary tone. It reads at 5.04:1 on the lightest ground it is used
      on (the accent tint), which clears WCAG AA for body text with a margin;
@@ -275,13 +279,13 @@ input {
   margin: 0;
   font-size: var(--fs-lg);
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   line-height: 1.1;
 }
 
 .brand-text span {
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -324,7 +328,7 @@ input {
   padding: 4px 8px;
   border-radius: var(--r-xs);
   font-size: 13px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--ink-soft);
 }
 
@@ -350,14 +354,14 @@ input {
   justify-content: center;
   gap: 4px;
   min-width: 24px;
-  min-height: 24px;
+  min-height: 28px;
   padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--ink-soft);
   font-size: 13px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   line-height: 1.2;
   transition: background 120ms var(--ease), color 120ms var(--ease),
     border-color 120ms var(--ease), transform 120ms var(--ease);
@@ -430,7 +434,7 @@ input {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
 }
 
 .export-menu button:hover {
@@ -536,7 +540,7 @@ input {
   margin: 0;
   font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--ink-soft);
 }
 
@@ -550,7 +554,7 @@ input {
 .preset-tag {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   text-align: center;
   padding: 4px 0;
   border: 1px solid var(--line-strong);
@@ -576,7 +580,7 @@ input {
 .preset-name {
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   line-height: 1.25;
   color: var(--ink);
 }
@@ -738,7 +742,7 @@ input {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   white-space: nowrap;
 }
 
@@ -843,7 +847,7 @@ input {
 .stale-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 12px 0;
   padding: 10px 12px;
   /* A full border and a tint, not a side tab: the banner is a block, not a
@@ -1044,7 +1048,7 @@ input {
 .chart-owner {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   padding: 2px 8px;
   border: 1px solid var(--accent-line);
   border-radius: var(--r-xs);
@@ -1059,10 +1063,10 @@ input {
   padding: 2px 8px;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   background: transparent;
-  border: 1px dashed var(--line-control);
+  border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
 }
 
@@ -1140,6 +1144,14 @@ input {
   white-space: nowrap;
 }
 
+.chart-name-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
 .chart-name-input {
   flex: 0 1 540px;
   min-width: 120px;
@@ -1185,7 +1197,7 @@ input {
   margin-left: auto;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   white-space: nowrap;
   transition: color 180ms var(--ease);
@@ -1322,8 +1334,8 @@ input {
 .grow-btn {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   font-family: var(--mono);
   font-size: 12px;
@@ -1375,7 +1387,7 @@ input {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: color-mix(in srgb, var(--shadow-ink) 45%, transparent);
+  background: var(--backdrop);
   display: grid;
   /* One constrained track: an auto track would grow to the dialog's 320px
      min-width and push it past a 320px viewport's padding. */
@@ -1424,7 +1436,7 @@ input {
   margin: 0 0 8px;
   font-size: var(--fs-xl);
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
 }
 
 .family-modal > p {
@@ -1792,12 +1804,23 @@ input {
   line-height: 1.4;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   border: 1px solid var(--line);
   padding: 4px 8px;
   pointer-events: none;
+}
+
+.canvas-hint-dismiss {
+  pointer-events: auto;
+  margin-left: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .case-note {
@@ -1814,7 +1837,7 @@ input {
 .note-label {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--accent);
 }
 
@@ -1921,7 +1944,7 @@ input {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   white-space: nowrap;
   min-width: 0;
   overflow: hidden;
@@ -2044,7 +2067,7 @@ input {
 
 .mode-name {
   font-size: var(--fs-sm);
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   color: var(--ink);
   min-width: 0;
   /* A long model name wraps rather than ellipsizing: it is the row's content,
@@ -2149,7 +2172,7 @@ input {
   gap: 2px;
   font-size: 12px;
   color: var(--muted);
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
 }
 
 .person-risk-grid strong {
@@ -2157,7 +2180,7 @@ input {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   text-transform: none;
   font-variant-numeric: tabular-nums;
 }
@@ -2169,7 +2192,7 @@ input {
   gap: 4px;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   padding: 2px 4px;
   border: 1px solid;
   border-radius: var(--r-xs);
@@ -2200,7 +2223,7 @@ input {
   color: var(--ink-soft);
   background: var(--panel);
   border-color: var(--line);
-  border-style: dashed;
+  border-style: solid;
 }
 
 .mode-detail {
@@ -2239,7 +2262,7 @@ input {
   margin: 0;
   font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
 }
 
 .mode-explanation {
@@ -2268,7 +2291,7 @@ input {
   font-size: 17px;
   font-weight: 600;
   color: var(--accent);
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2305,7 +2328,7 @@ input {
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   border-bottom: 1px solid var(--line-strong);
   white-space: nowrap;
@@ -2403,6 +2426,7 @@ input {
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -2470,7 +2494,7 @@ input {
 }
 
 .evidence-chip.is-none {
-  border-style: dashed;
+  border-style: solid;
   color: var(--muted);
 }
 
@@ -2509,7 +2533,7 @@ input {
   display: block;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--alert);
   margin-bottom: 4px;
 }
@@ -2546,7 +2570,7 @@ input {
 .empty-note {
   margin: 12px 0 0;
   padding: 8px 12px;
-  border: 1px dashed var(--line-strong);
+  border: 1px solid var(--line);
   font-size: 13px;
   line-height: 1.45;
   color: var(--muted);
@@ -2607,7 +2631,7 @@ input {
 .tag {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   padding: 2px 4px;
   border: 1px solid;
   border-radius: var(--r-xs);
@@ -2666,7 +2690,7 @@ input {
   font-size: 17px;
   font-weight: 600;
   color: var(--accent);
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2702,7 +2726,7 @@ input {
   color: var(--muted);
   padding: 4px 0;
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
 }
 
 .risk-table thead th {
@@ -2781,7 +2805,7 @@ input {
 .field > span {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -2899,7 +2923,7 @@ input {
 .relationship-title {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -2916,7 +2940,7 @@ input {
 .relation-empty {
   margin: 0;
   padding: 4px 8px;
-  border: 1px dashed var(--line-strong);
+  border: 1px solid var(--line);
   font-size: 12px;
   color: var(--muted);
 }
@@ -3100,7 +3124,7 @@ input {
   margin: 0 0 8px;
   font-size: var(--fs-xl);
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
 }
 
 .fatal-error-inner p {
@@ -3386,6 +3410,7 @@ input {
   .inspector {
     border-top: 0;
     overflow: visible;
+    scroll-padding-top: 88px;
   }
 
   .inspector .panel {
@@ -3870,6 +3895,23 @@ input {
   }
 }
 
+.modal-actions .small-button,
+.modal-actions .primary-button,
+.gx-dialog-actions .small-button,
+.gx-wizard-actions .small-button,
+.gx-wizard-actions .primary-button {
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.gx-filters .text-button,
+.gx-workspace-actions .text-button {
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 /* --- The tab strip ---------------------------------------------------------
    A row of open charts under the title bar, in the desktop app's pattern: the
    active tab carries an underline, a tab with unsaved edits carries a dot,
@@ -3879,7 +3921,7 @@ input {
   display: flex;
   align-items: stretch;
   gap: 0;
-  min-height: 34px;
+  min-height: 32px;
   padding: 0 8px;
   background: var(--panel-deep);
   border-bottom: 1px solid var(--line-strong);
@@ -4101,7 +4143,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   cursor: pointer;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
   list-style: none;
 }
@@ -4122,7 +4164,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -4427,7 +4469,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   margin: 0 0 8px;
   font-size: var(--fs-lg);
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   color: var(--ink);
 }
 
@@ -4502,7 +4544,7 @@ p {
   align-items: center;
   justify-content: center;
   padding: clamp(10px, 3vw, 34px);
-  background: color-mix(in srgb, var(--shadow-ink) 44%, transparent);
+  background: var(--backdrop);
   backdrop-filter: blur(2px);
 }
 
@@ -4531,7 +4573,7 @@ p {
   margin: 0;
   font-size: var(--fs-xl);
   font-weight: 600;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
 }
 
 .notebook-head p {
@@ -4591,7 +4633,7 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 27px;
+  min-height: 28px;
   padding: 4px 8px;
   font-size: 12px;
   color: var(--ink-soft);
@@ -4763,7 +4805,7 @@ p {
 .gx-suggest-label {
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   color: var(--muted);
 }
 
@@ -4788,7 +4830,7 @@ p {
   cursor: pointer;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -4899,7 +4941,7 @@ details.panel[open] > summary.panel-head::after {
   padding: 0 12px;
   font-family: var(--mono);
   font-size: 11px;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   color: var(--muted);
 }
 
@@ -4958,11 +5000,12 @@ details.panel[open] > summary.panel-head::after {
   text-align: left;
   font-family: var(--mono);
   font-size: 12px;
-  letter-spacing: 0;
+  letter-spacing: var(--track);
   color: var(--muted);
 }
 
 .shortcuts-sheet th {
+  width: 1%;
   text-align: left;
   font-weight: 400;
   white-space: nowrap;
@@ -5101,7 +5144,7 @@ details.panel[open] > summary.panel-head::after {
   width: 18px;
   height: 18px;
   border: 1px solid var(--line-strong);
-  border-radius: 50%;
+  border-radius: var(--r-circle);
   font-family: var(--mono);
   font-size: 11px;
   line-height: 1;
@@ -5220,6 +5263,81 @@ details.panel[open] > summary.panel-head::after {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--paper);
+}
+
+.ev-config-name-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+
+.ev-config-name-row .gx-field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* One disclosure language: every fold summary carries the same +/- mark. */
+.gx-details > summary,
+.gx-warnings > summary,
+.gx-panel > summary,
+.evidence-expansion > summary,
+.advisor > summary,
+.partner-summary,
+.remove-summary,
+.inspector-genomic > summary,
+.mode-detail > summary.mode-detail-summary,
+.gx-checks > summary,
+.gx-catalogue-genes > summary {
+  list-style: none;
+}
+
+.gx-details > summary::-webkit-details-marker,
+.gx-warnings > summary::-webkit-details-marker,
+.gx-panel > summary::-webkit-details-marker,
+.evidence-expansion > summary::-webkit-details-marker,
+.advisor > summary::-webkit-details-marker,
+.partner-summary::-webkit-details-marker,
+.remove-summary::-webkit-details-marker,
+.inspector-genomic > summary::-webkit-details-marker,
+.mode-detail > summary.mode-detail-summary::-webkit-details-marker,
+.gx-checks > summary::-webkit-details-marker,
+.gx-catalogue-genes > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gx-details > summary::after,
+.gx-warnings > summary::after,
+.gx-panel > summary::after,
+.evidence-expansion > summary::after,
+.advisor > summary::after,
+.partner-summary::after,
+.remove-summary::after,
+.inspector-genomic > summary::after,
+.mode-detail > summary.mode-detail-summary::after,
+.gx-checks > summary::after,
+.gx-catalogue-genes > summary::after {
+  content: '+';
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+details[open].gx-details > summary::after,
+details[open].gx-warnings > summary::after,
+details[open].gx-panel > summary::after,
+details[open].evidence-expansion > summary::after,
+details[open].advisor > summary::after,
+details[open].partner-details > summary.partner-summary::after,
+details[open] > summary.remove-summary::after,
+details[open].inspector-genomic > summary::after,
+details[open].mode-detail > summary.mode-detail-summary::after,
+details[open].gx-checks > summary::after,
+details[open].gx-catalogue-genes > summary::after {
+  content: '\2212';
 }
 
 .ev-mapping-list,

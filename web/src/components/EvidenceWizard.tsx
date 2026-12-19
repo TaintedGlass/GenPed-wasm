@@ -717,23 +717,25 @@ export function EvidenceWizard({
               >
                 Delete
               </button>
-              <label className="gx-field">
-                <span>Configuration name</span>
-                <input
-                  type="text"
-                  value={configName}
-                  placeholder="e.g. Trio, two markers"
-                  onChange={(event) => setConfigName(event.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className="small-button"
-                disabled={!configName.trim() || selected.length === 0}
-                onClick={saveConfig}
-              >
-                Save configuration
-              </button>
+              <div className="ev-config-name-row">
+                <label className="gx-field">
+                  <span>Configuration name</span>
+                  <input
+                    type="text"
+                    value={configName}
+                    placeholder="e.g. Trio, two markers"
+                    onChange={(event) => setConfigName(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={!configName.trim() || selected.length === 0}
+                  onClick={saveConfig}
+                >
+                  Save configuration
+                </button>
+              </div>
             </div>
             {configNote && (
               <p className="gx-muted gx-small" role="status">

@@ -115,9 +115,10 @@ export function resolveColors(): ThemeColors {
 /** Keep the browser chrome's colour in step with the paper the app is using. */
 export function syncThemeColor(): void {
   if (typeof document === 'undefined') return;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (!meta) return;
-  meta.setAttribute('content', resolveColors().paper);
+  const paper = resolveColors().paper;
+  document
+    .querySelectorAll('meta[name="theme-color"]')
+    .forEach((meta) => meta.setAttribute('content', paper));
 }
 
 /** Colours that follow the operating system's setting or the user's choice. */

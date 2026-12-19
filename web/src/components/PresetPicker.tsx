@@ -40,7 +40,7 @@ export function PresetPicker({ activePresetId, onOpen }: Props) {
         onClick={() => setOpen((value) => !value)}
       >
         Teaching cases
-        <IconChevronDown width={13} height={13} />
+        <IconChevronDown width={16} height={16} />
       </button>
       {open && (
         <>

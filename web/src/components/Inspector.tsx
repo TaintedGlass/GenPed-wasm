@@ -253,6 +253,11 @@ export function Inspector({
    * expand, so the other five never each cost a full readout (R1.1).
    */
   const [modeDetailOpen, setModeDetailOpen] = useState(false);
+  /** The person-scoped marker table mounts only while its disclosure is open. */
+  const [genomicOpen, setGenomicOpen] = useState(false);
+  useEffect(() => {
+    setGenomicOpen(false);
+  }, [selected?.id]);
   useEffect(() => {
     if (fromDetail.current) {
       fromDetail.current = false;
@@ -586,6 +591,10 @@ export function Inspector({
     0,
     ...report.modelPosterior.map((entry) => entry.weight),
   );
+  // A lead smaller than one percentage point is a rounding difference, not a
+  // ranking: six near-equal models say "no model leads" instead of picking one.
+  const posteriorTied =
+    report.modelPosterior.filter((entry) => toppedPosterior - entry.weight < 0.01).length > 1;
   const focusedAffectedRisk =
     focusedPersonEntry?.posteriors.reduce(
       (sum, g) => sum + (g.atRisk ? g.prob : 0),
@@ -644,7 +653,6 @@ export function Inspector({
       <section className="panel">
         <div className="panel-head">
           <h2>Selected person</h2>
-          {selected && <span className="panel-note">Person {selected.label}</span>}
         </div>
         {!selected && persons.length > 0 && (
           <p className="empty-note">Click a node to edit sex, phenotype and carrier status.</p>
@@ -889,7 +897,6 @@ export function Inspector({
                   Partners{selectedPartners.length > 0 ? ` (${selectedPartners.length})` : ''}
                 </summary>
               <div className="field partner-field">
-                <span>Partners</span>
                 {selectedPartners.length === 0 ? (
                   <p className="relation-empty">No partner links yet</p>
                 ) : (
@@ -1068,7 +1075,11 @@ export function Inspector({
         <h3 className="analysis-layer-title">Family inheritance analysis</h3>
         <p className="footnote">
           The percentage beside each model is its posterior share of the pedigree
-          evidence (equal priors), not a disease probability.
+          evidence (equal priors), not a disease probability. Compatible means recorded
+          phenotypes and markers do not contradict the model.
+          {hasEvidence && toppedPosterior > 0 && posteriorTied
+            ? ' No model leads: the posteriors tie within rounding.'
+            : ''}
         </p>
         <ul className="mode-list">
           {orderedModes.map((mode) => {
@@ -1077,7 +1088,10 @@ export function Inspector({
             const personEntry = selectedByMode.get(mode.mode);
             const isConflict = Boolean(selected && mode.conflicts.includes(selected.id));
             const isTopRanked =
-              hasEvidence && toppedPosterior > 0 && posterior === toppedPosterior;
+              hasEvidence &&
+              toppedPosterior > 0 &&
+              !posteriorTied &&
+              posterior === toppedPosterior;
             return (
               <li key={mode.mode} className={isTopRanked ? 'top-ranked-mode' : ''}>
                 <button
@@ -1178,9 +1192,7 @@ export function Inspector({
                   posterior {hasEvidence ? formatPercent(focusedPosterior) : '—'}
                 </span>
               </span>
-              <span className="mode-detail-summary-hint">
-                {modeDetailOpen ? 'Hide detail' : 'View detail'}
-              </span>
+              <span className="mode-detail-summary-hint" />
             </span>
           </summary>
         <details className="evidence-expansion">
@@ -1631,9 +1643,13 @@ export function Inspector({
           put a marker two rail tabs away from the genotypes it explains. It is
           folded away by default so the posterior stays the first thing read. */}
       {genomicSlot ? (
-        <details className="panel inspector-genomic" open={false}>
+        <details
+          className="panel inspector-genomic"
+          open={genomicOpen}
+          onToggle={(event) => setGenomicOpen(event.currentTarget.open)}
+        >
           <summary>Markers for this person</summary>
-          {genomicSlot}
+          {genomicOpen ? genomicSlot : null}
         </details>
       ) : null}
       </>
