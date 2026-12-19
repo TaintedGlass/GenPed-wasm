@@ -767,7 +767,7 @@ input {
      below the 24px minimum, actions in dense panels included. */
   min-height: 24px;
   font-size: 0.75rem;
-  letter-spacing: 0.01em;
+  letter-spacing: var(--track);
   color: var(--ink-soft);
   border-radius: var(--r-xs);
   white-space: nowrap;
@@ -1728,17 +1728,13 @@ input {
   stroke: var(--alert);
 }
 
-.ped-node:hover {
-  filter: brightness(0.97);
-}
-
 /* A section title inside a panel. It sits one level below the panel's own h2
    (--fs-md), so it takes the next step down: a heading never grows with depth. */
 .analysis-layer-title {
   margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-sm);
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: var(--track);
 }
 .top-ranked-mode .mode-row {
   /* A rank marker that costs no layout: the row keeps the same width as the
@@ -2015,7 +2011,7 @@ input {
 .mode-posterior-label {
   font-family: var(--sans);
   font-size: var(--fs-2xs);
-  letter-spacing: 0.01em;
+  letter-spacing: var(--track);
   color: var(--muted);
 }
 
@@ -4551,7 +4547,7 @@ p {
   padding: 2px 8px;
   font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: var(--track);
   color: var(--muted);
   background: var(--panel-deep);
   border: 1px solid var(--line);

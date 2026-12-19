@@ -982,7 +982,7 @@
 .gx-field-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 6px 16px;
+  gap: var(--sp-2) var(--sp-4);
 }
 
 .gx-field-row {
@@ -1038,7 +1038,7 @@
 .gx-sample-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-  gap: 4px 10px;
+  gap: var(--sp-1) var(--sp-2);
   max-height: 140px;
   overflow: auto;
   border: 1px solid var(--line);
@@ -1139,7 +1139,7 @@ input.gx-config-name {
 .gx-counts .gx-count span {
   font-size: 0.6875rem;
   color: var(--muted);
-  letter-spacing: 0.01em;
+  letter-spacing: var(--track);
 }
 
 .gx-counts .gx-count.is-bad strong {
@@ -1295,7 +1295,7 @@ dl.gx-evidence {
   margin: 0;
   font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: var(--track);
 }
 
 .gx-segregation {
