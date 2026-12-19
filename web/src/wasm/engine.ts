@@ -138,7 +138,7 @@ export function evaluatePedigree(input: PedigreeInput): AnalysisReport {
  * Exported so the UI asks for a background solve on exactly the pedigrees the
  * solver would send to the worker.
  */
-export const WORKER_THRESHOLD = 50;
+export const WORKER_THRESHOLD = 30;
 
 /**
  * A worker solve longer than this is abandoned instead of waiting forever.

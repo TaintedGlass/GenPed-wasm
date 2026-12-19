@@ -197,7 +197,7 @@ export function PedigreeKey() {
 
 export function PedigreeCanvas({
   persons,
-  positions,
+  positions: layoutPositions,
   selectedId,
   evidenceRoles = {},
   conflictIds,
@@ -214,6 +214,20 @@ export function PedigreeCanvas({
   // The drawing follows the theme: same tokens as the stylesheet, read here
   // because an SVG attribute cannot inherit a CSS variable.
   const COLORS = useThemeColors();
+  const originalPositions = layoutPositions;
+  /** A node dragged in this gesture, painted transiently until pointerup. */
+  const [dragPreview, setDragPreview] = useState<{ id: string; x: number; y: number } | null>(null);
+  const positions = useMemo(
+    () =>
+      dragPreview && originalPositions[dragPreview.id]
+        ? {
+            ...originalPositions,
+            [dragPreview.id]: { x: dragPreview.x, y: dragPreview.y },
+          }
+        : originalPositions,
+    [originalPositions, dragPreview],
+  );
+  const dragFrame = useRef<number | null>(null);
   const drag = useRef<{
     id: string;
     pointerId: number;
@@ -221,6 +235,8 @@ export function PedigreeCanvas({
     startY: number;
     originX: number;
     originY: number;
+    nextX: number;
+    nextY: number;
     moved: boolean;
   } | null>(null);
   /** Set when a pointer gesture already performed the selection. */
@@ -524,7 +540,7 @@ export function PedigreeCanvas({
   const labelSlots = useMemo(() => {
     const slots = new Map<string, number>();
     const points = persons
-      .map((person) => ({ id: person.id, point: positions[person.id] }))
+      .map((person) => ({ id: person.id, point: layoutPositions[person.id] }))
       .filter((entry): entry is { id: string; point: Point } => Boolean(entry.point));
     // Nodes on one row differ by a row height in y, so grouping by y turns the
     // all-pairs gap search into one sort per row: the nearest neighbour on a
@@ -555,7 +571,7 @@ export function PedigreeCanvas({
       }
     }
     return slots;
-  }, [labelFontScale, persons, positions]);
+  }, [labelFontScale, persons, layoutPositions]);
 
   /**
    * Capture the opening factor once per chart identity, from the *settled*
@@ -856,9 +872,14 @@ export function PedigreeCanvas({
   /** Drops any in-flight press, drag or pan without selecting or moving anything. */
   const endGesture = () => {
     if (pan.current?.timer) clearTimeout(pan.current.timer);
+    if (dragFrame.current !== null) {
+      cancelAnimationFrame(dragFrame.current);
+      dragFrame.current = null;
+    }
     pan.current = null;
     drag.current = null;
     paperPress.current = null;
+    setDragPreview(null);
     setPanning(false);
   };
 
@@ -882,6 +903,8 @@ export function PedigreeCanvas({
       startY: local.y,
       originX: position.x,
       originY: position.y,
+      nextX: position.x,
+      nextY: position.y,
       moved: false,
     };
     // A press held on a node becomes a chart pan, the same as on the paper:
@@ -951,7 +974,16 @@ export function PedigreeCanvas({
         x: drag.current.originX + dx,
         y: drag.current.originY + dy,
       });
-      onMove(drag.current.id, next.x, next.y);
+      drag.current.nextX = next.x;
+      drag.current.nextY = next.y;
+      if (dragFrame.current === null) {
+        dragFrame.current = requestAnimationFrame(() => {
+          dragFrame.current = null;
+          const current = drag.current;
+          if (!current) return;
+          setDragPreview({ id: current.id, x: current.nextX, y: current.nextY });
+        });
+      }
     }
   };
 
@@ -979,6 +1011,9 @@ export function PedigreeCanvas({
     // pointer-down as well would fire the selection twice, which in *Link
     // people* mode would reject the second click of every link. A long-press
     // that activated a pan is not a click, the same as on the paper.
+    if (drag.current && drag.current.moved) {
+      onMove(drag.current.id, drag.current.nextX, drag.current.nextY);
+    }
     if (drag.current && !drag.current.moved && !wasPan) {
       handledByPointer.current = true;
       // Pointer select: hand the roving stop back to the selection below

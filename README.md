@@ -286,7 +286,7 @@ The engine is a reference implementation for teaching and analysis, not a clinic
 - Exhaustive enumeration has been replaced by exact factor-graph peeling. A family tree peels in
   one upward and one downward sweep; a consanguinity loop falls back to variable elimination. No
   assignment cap is needed, so large pedigrees no longer produce partial posteriors.
-- Pedigrees of 50 or more people are solved in a background worker and the result is applied on an
+- Pedigrees of 30 or more people are solved in a background worker and the result is applied on an
   animation frame, so the chart does not freeze while a large case is analysed.
 - Unknown sex is treated conservatively in layout and genotype display.
 

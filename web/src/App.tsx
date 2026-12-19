@@ -199,7 +199,7 @@ const clone = <T,>(items: T[]): T[] => items.map((item) => ({ ...item }));
  * thousand SVG nodes, each re-rendered on every drag frame, laid out over a
  * sheet no screen can show whole, and solved by peeling an elimination
  * graph whose scope grows with the cast. The solver only switches to the
- * worker at 50 people (`WORKER_THRESHOLD`), so a chart far past that is
+ * worker at 30 people (`WORKER_THRESHOLD`), so a chart far past that is
  * already expected to be expensive; 1,000 is twenty times that threshold —
  * far beyond any pedigree drawn or solved interactively here (the largest
  * teaching case is a few dozen people) — while still refusing the hostile
