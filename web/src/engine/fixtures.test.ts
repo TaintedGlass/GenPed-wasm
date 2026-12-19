@@ -224,10 +224,13 @@ describe('reference fixtures', () => {
       {
         // An empty parent id is no link in both engines. Rust used to look up
         // id "" and condition the child on that person; TypeScript treats the
-        // id as falsey and ignores it. The two reports must agree.
+        // id as falsey and ignores it. The two reports must agree. The founder
+        // has a real id: an empty person id is not valid file input, and the
+        // point here is the empty *parent* reference, which must resolve to
+        // nobody even though a founder is present.
         name: 'empty-parent-id',
         persons: [
-          { ...p('', 'Female', false) },
+          p('U', 'Female', false),
           p('F', 'Male', true),
           p('C', 'Male', true, '', 'F'),
         ],

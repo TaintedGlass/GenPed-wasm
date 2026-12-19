@@ -12,6 +12,7 @@ import {
   loadActiveTabId,
   makeTab,
   mergeTabsForPersist,
+  mergeTabsForPersistIfChanged,
   mergeTabsFromStorage,
   noteCommitDecision,
   noteStorageLimit,
@@ -792,6 +793,41 @@ describe('merging on the write path (persistTabsNow)', () => {
     expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-b']);
     expect(merged[1]).toBe(draft);
     // But not written back: that would resurrect the tab closed elsewhere.
+    expect(tabsToWrite(merged, persisted, synced).map((tab) => tab.id)).toEqual(['tab-a']);
+  });
+
+  it('does not merge when storage has not moved since the last read or write', () => {
+    // A preset loaded in place (or a chart just saved) is clean but not yet
+    // published: the stored copy is this window's own older value. Merging it
+    // back reverted the tab title and made the saved chart read dirty again.
+    const base = storedTab('tab-a');
+    const local = {
+      ...base,
+      title: 'Starter trio',
+      baseline: { ...base.baseline, title: 'Starter trio' },
+    };
+    expect(isTabDirty(local)).toBe(false);
+    // The merge alone lets the stale stored copy win...
+    expect(mergeTabsForPersist([local], [base])[0]).toBe(base);
+    // ...but an unchanged raw means there is nothing remote to adopt.
+    expect(mergeTabsForPersistIfChanged([local], [base], false)[0]).toBe(local);
+    // A changed raw still merges, so a genuine remote edit or close wins.
+    expect(mergeTabsForPersistIfChanged([local], [base], true)[0]).toBe(base);
+  });
+
+  it('still holds back a draft closed elsewhere when storage has not moved', () => {
+    const persisted = [storedTab('tab-a')];
+    const held = { ...storedTab('tab-b'), notes: 'unsaved edits' };
+    const synced = new Set(['tab-a', 'tab-b']);
+    const merged = mergeTabsForPersistIfChanged(
+      [...persisted, held],
+      persisted,
+      false,
+      synced,
+    );
+    // Still on screen...
+    expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-b']);
+    // ...and still not written back over the remote close.
     expect(tabsToWrite(merged, persisted, synced).map((tab) => tab.id)).toEqual(['tab-a']);
   });
 

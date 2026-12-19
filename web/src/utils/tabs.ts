@@ -1006,3 +1006,28 @@ export function mergeTabsForPersist(
     merged.length === local.length && merged.every((tab, index) => tab === local[index]);
   return unchanged ? local : merged;
 }
+
+/**
+ * The write path's merge, only when storage actually moved.
+ *
+ * `mergeTabsForPersist` lets the stored copy win over a clean local tab that
+ * differs. That is right for a remote edit, but when the freshly read raw is
+ * exactly the value this window last read or wrote, the "remote" copy is an
+ * older local one: a preset loaded in place or a chart just saved is clean and
+ * not yet published, and merging reverts it to the stored content (the tab
+ * title snaps back and the saved chart reads dirty again). Only a raw this
+ * window has not seen can carry a remote change; with an unchanged one the
+ * local strip stands, and `tabsToWrite` still holds back a draft whose tab was
+ * closed elsewhere.
+ */
+export function mergeTabsForPersistIfChanged(
+  local: FamilyTab[],
+  persisted: FamilyTab[],
+  storageChanged: boolean,
+  syncedIds?: ReadonlySet<string>,
+  closedIds?: ReadonlySet<string>,
+): FamilyTab[] {
+  return storageChanged
+    ? mergeTabsForPersist(local, persisted, syncedIds, closedIds)
+    : local;
+}

@@ -111,7 +111,7 @@ import {
   isTabDirty,
   loadActiveTabId,
   makeTab,
-  mergeTabsForPersist,
+  mergeTabsForPersistIfChanged,
   mergeTabsFromStorage,
   newTabId,
   persistActiveTabId,
@@ -823,7 +823,15 @@ export default function App() {
   // is never written over: the flag below keeps the autosave away from it
   // until the user explicitly resets it.
   const [tabsBoot] = useState(() => {
-    const read = readTabsFrom(defaultStorage());
+    const storage = defaultStorage();
+    let raw: string | null = null;
+    try {
+      raw = storage?.getItem(TABS_STORE_KEY) ?? null;
+    } catch {
+      // The read below reports the unreadable store; there is no raw to keep.
+      raw = null;
+    }
+    const read = readTabsFrom(storage);
     return {
       ...bootTabs(read),
       // The ids storage actually held at boot, in strip order. A fresh chart
@@ -832,6 +840,9 @@ export default function App() {
       syncedIds: new Set(
         read.status === 'ok' ? read.tabs.map((tab) => tab.id) : [],
       ) as ReadonlySet<string>,
+      // The exact value those ids came from: the first persist can then tell
+      // "nothing changed in storage" from "another window wrote since boot".
+      raw,
     };
   });
   const [tabs, setTabs] = useState<FamilyTab[]>(tabsBoot.tabs);
@@ -853,6 +864,15 @@ export default function App() {
    * when storage still holds exactly this string, the parse is skipped.
    */
   const tabsReadCache = useRef<TabsReadCache | null>(null);
+  /**
+   * The exact tabs raw value storage held when this window last read or wrote
+   * it. A persist whose fresh read still matches has no remote change to
+   * merge against: the stored strip is this window's own older value, and
+   * letting it win over a clean local tab would revert a preset loaded in
+   * place or a chart just saved. Updated after a successful write and when the
+   * storage listener adopts a remote value; never when a write is refused.
+   */
+  const lastStorageRaw = useRef<string | null>(tabsBoot.raw);
   const [activeTabId, setActiveTabId] = useState<string | null>(() =>
     resolveActiveTabId(tabs, loadActiveTabId()),
   );
@@ -1834,11 +1854,23 @@ export default function App() {
     // An absent store is not an empty strip — nothing was written elsewhere
     // to merge against, so the local strip stands (a cleared store is
     // written back whole).
+    // A raw unchanged since this window's last read or write is not a remote
+    // strip at all: merging would let this window's own older value win over
+    // a clean local tab that simply is not published yet (a preset loaded in
+    // place, a chart just saved). Only a value we have not seen can carry a
+    // remote change, and a genuine remote close still goes through the merge.
     const localTabs = tabsRef.current;
     const synced = syncedTabIds.current;
+    const storageChanged = raw !== lastStorageRaw.current;
     const mergedTabs =
       read.status === 'ok'
-        ? mergeTabsForPersist(localTabs, read.tabs, synced, closedTabIds.current)
+        ? mergeTabsForPersistIfChanged(
+            localTabs,
+            read.tabs,
+            storageChanged,
+            synced,
+            closedTabIds.current,
+          )
         : localTabs;
     // A dirty draft whose tab was closed elsewhere stays on screen but is held
     // back from storage (see `tabsToWrite`): writing it would resurrect the
@@ -1863,6 +1895,7 @@ export default function App() {
       new Set(writeableTabs.map((tab) => tab.id)),
       synced,
     );
+    lastStorageRaw.current = writtenRaw;
     tabsReadCache.current = {
       raw: writtenRaw,
       read: { status: 'ok', tabs: writeableTabs, tooMany: false, dropped: false },
@@ -1913,6 +1946,7 @@ export default function App() {
     if (tabsUnreadable) {
       try {
         storage?.removeItem(TABS_STORE_KEY);
+        lastStorageRaw.current = null;
         setTabsUnreadable(false);
       } catch {
         refused = true;
@@ -1948,6 +1982,7 @@ export default function App() {
         // tabs stay open in memory and nothing is merged or suppressed; the
         // next persist writes them back. There is no unreadable value left.
         tabsReadCache.current = null;
+        lastStorageRaw.current = null;
         setTabsUnreadable(false);
         return;
       }
@@ -1965,6 +2000,11 @@ export default function App() {
         return;
       }
       setTabsUnreadable(false);
+      // This event's value is what storage now holds: the next persist must
+      // not merge against it again as if it were an unseen remote change.
+      // Set only after the protected check above - an unreadable value must
+      // keep looking remote so the persist path's own refusal still runs.
+      lastStorageRaw.current = event.newValue ?? null;
       const before = tabsRef.current;
       const incoming = read.status === 'ok' ? read.tabs : [];
       const syncedBefore = syncedTabIds.current;

@@ -11067,8 +11067,8 @@
       "schema_version": 1,
       "persons": [
         {
-          "id": "",
-          "label": "",
+          "id": "U",
+          "label": "U",
           "sex": "Female",
           "affected": false,
           "obligate_carrier": false,
@@ -11120,7 +11120,7 @@
           "explanation": "An affected person needs at least one affected parent, unless the allele arose de novo. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (4 valid configurations).",
           "individuals": [
             {
-              "id": "",
+              "id": "U",
               "carrierRisk": 0,
               "posteriors": [
                 {
@@ -11242,7 +11242,7 @@
           "explanation": "An affected child inherits one disease allele from each parent; two affected parents have only affected children. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (2 valid configurations).",
           "individuals": [
             {
-              "id": "",
+              "id": "U",
               "carrierRisk": 0.019801980198019806,
               "posteriors": [
                 {
@@ -11364,7 +11364,7 @@
           "explanation": "An affected son needs an affected mother; an affected father passes the allele to every daughter and no son. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations).",
           "individuals": [
             {
-              "id": "",
+              "id": "U",
               "carrierRisk": 0,
               "posteriors": [
                 {
@@ -11465,7 +11465,7 @@
           "explanation": "An affected daughter inherits a disease allele from her father, who would himself be affected; an affected son needs a carrier or affected mother. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (2 valid configurations).",
           "individuals": [
             {
-              "id": "",
+              "id": "U",
               "carrierRisk": 0.019801980198019802,
               "posteriors": [
                 {
@@ -11566,7 +11566,7 @@
           "explanation": "Only males are affected; an affected father passes the allele to every son. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations).",
           "individuals": [
             {
-              "id": "",
+              "id": "U",
               "carrierRisk": 0,
               "posteriors": [
                 {
@@ -11653,7 +11653,7 @@
           "explanation": "Mitochondrial disease is transmitted by the mother to all of her children; an affected father transmits none. At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (1 valid configurations).",
           "individuals": [
             {
-              "id": "",
+              "id": "U",
               "carrierRisk": 0,
               "posteriors": [
                 {
@@ -11795,13 +11795,11 @@
           ]
         }
       ],
-      "warnings": [
-        "An individual is missing an id."
-      ],
+      "warnings": [],
       "individuals": [
         {
-          "id": "",
-          "label": ""
+          "id": "U",
+          "label": "U"
         },
         {
           "id": "F",
