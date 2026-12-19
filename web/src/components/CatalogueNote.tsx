@@ -9,8 +9,7 @@
 import { useEffect, useState } from 'react';
 import {
   INHERITANCE_LABEL,
-  curatedMarker,
-  loadMarkerCatalogue,
+  lookupCuratedMarker,
   significanceLabel,
   type CuratedMarker,
 } from '../genomics/catalogue';
@@ -42,12 +41,11 @@ export function CatalogueNote({ rs }: Props) {
       return;
     }
     let cancelled = false;
-    void loadMarkerCatalogue().then((catalogue) => {
+    void lookupCuratedMarker(rs).then((result) => {
       if (cancelled) return;
-      // A null catalogue is a failed load, not an empty catalogue: saying
-      // "no recorded association" for it would turn a read error into a
-      // clinical claim.
-      setNote({ rs, marker: catalogue ? curatedMarker(rs) : null, failed: catalogue === null });
+      // A failed shard read is not an empty catalogue: saying "no recorded
+      // association" for it would turn a read error into a clinical claim.
+      setNote({ rs, marker: result.marker, failed: !result.ok });
     });
     return () => {
       cancelled = true;

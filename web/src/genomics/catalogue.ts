@@ -20,6 +20,7 @@
  * lookup would put a rate limit between the user and the answer.
  */
 import type { InheritanceMode } from '../types/genetics';
+import { MARKER_SHARD_RANGES, markerShardLoaders } from './curated-marker-shards';
 
 export interface CuratedCoordinates {
   assembly: 'GRCh37' | 'GRCh38';
@@ -176,8 +177,7 @@ export class GeneCatalogue {
 }
 
 let geneCatalogue: GeneCatalogue | null = null;
-let markerFile: MarkerFile | null = null;
-let markerLoad: Promise<MarkerFile | null> | null = null;
+const markerShards = new Map<string, Promise<MarkerFile | null>>();
 
 /**
  * The gene half of the catalogue, loaded once.
@@ -198,43 +198,71 @@ export function loadedGeneCatalogue(): GeneCatalogue | null {
   return geneCatalogue;
 }
 
-/**
- * The marker half, loaded on first use.
- *
- * Returns null when the file is missing: the app must still work, it just
- * cannot say anything about a marker it has never heard of.
- */
-export async function loadMarkerCatalogue(): Promise<MarkerFile | null> {
-  if (markerFile) return markerFile;
-  if (!markerLoad) {
-    markerLoad = import('./curated-markers.json')
-      .then((data) => {
-        markerFile = data.default as unknown as MarkerFile;
-        return markerFile;
-      })
-      .catch(() => {
-        // One transient chunk failure must not disable the marker catalogue
-        // for the whole session: clear the cached promise so the next call
-        // retries the import.
-        markerLoad = null;
-        return null;
-      });
-  }
-  return markerLoad;
+/** One lookup's outcome: failed distinguishes a read error from a missing entry. */
+export interface CuratedMarkerLookup {
+  ok: boolean;
+  marker: CuratedMarker | null;
 }
 
-/** What the catalogue says about one rsID, or null. */
-export function curatedMarker(rs: string): CuratedMarker | null {
-  if (!markerFile) return null;
-  // The curated file keys markers by ClinVar's bare RS number while the app
-  // talks in rsIDs ("rs121918547"), so both spellings must find the entry.
-  // `Object.hasOwn` because a marker called `constructor` is not the Object
-  // constructor.
-  const key = rs.trim();
-  for (const candidate of [key, key.replace(/^rs/i, '')]) {
-    if (Object.hasOwn(markerFile.markers, candidate)) {
-      return markerFile.markers[candidate];
-    }
+/** The bare numeric key for an rsID, or null when the input is not an rsID. */
+function markerKey(rs: string): string | null {
+  const text = rs.trim();
+  for (const candidate of [text, text.replace(/^rs/i, '')]) {
+    if (/^\d+$/.test(candidate)) return candidate;
   }
   return null;
+}
+
+function shardFor(key: number): number | null {
+  let low = 0;
+  let high = MARKER_SHARD_RANGES.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const [first, last] = MARKER_SHARD_RANGES[mid];
+    if (key < first) high = mid - 1;
+    else if (key > last) low = mid + 1;
+    else return mid;
+  }
+  return null;
+}
+
+async function loadMarkerShard(index: number): Promise<MarkerFile | null> {
+  const name = String(index).padStart(2, '0');
+  let load = markerShards.get(name);
+  if (!load) {
+    const loader = markerShardLoaders[name];
+    if (!loader) return null;
+    load = loader()
+      .then((data) => data.default as unknown as MarkerFile)
+      .catch(() => {
+        // One transient chunk failure must not disable the shard for the whole
+        // session: clear the cached promise so the next lookup retries.
+        markerShards.delete(name);
+        return null;
+      });
+    markerShards.set(name, load);
+  }
+  return load;
+}
+
+/**
+ * What the catalogue says about one rsID, loading only its range shard.
+ *
+ * `ok: false` means the shard could not be fetched — a failed lookup, not a
+ * missing association. Non-numeric inputs and keys outside every range are a
+ * valid "no entry".
+ */
+export async function lookupCuratedMarker(rs: string): Promise<CuratedMarkerLookup> {
+  const key = markerKey(rs);
+  if (!key) return { ok: true, marker: null };
+  const index = shardFor(Number(key));
+  if (index === null) return { ok: true, marker: null };
+  const name = String(index).padStart(2, '0');
+  if (!markerShardLoaders[name]) return { ok: true, marker: null };
+  const shard = await loadMarkerShard(index);
+  if (!shard) return { ok: false, marker: null };
+  return {
+    ok: true,
+    marker: Object.hasOwn(shard.markers, key) ? shard.markers[key] : null,
+  };
 }

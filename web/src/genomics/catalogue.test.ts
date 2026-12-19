@@ -2,10 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   GeneCatalogue,
   INHERITANCE_LABEL,
-  curatedMarker,
   loadGeneCatalogue,
-  loadMarkerCatalogue,
   loadedGeneCatalogue,
+  lookupCuratedMarker,
   significanceLabel,
   type CuratedGene,
 } from './catalogue';
@@ -75,20 +74,20 @@ describe('labels', () => {
   });
 });
 
-describe('marker chunk retry', () => {
-  it('retries the marker file after a failed chunk load', async () => {
-    // A fresh module instance: the shared one may already hold the real file.
+describe('marker shard retry', () => {
+  it('retries the marker shard after a failed chunk load', async () => {
+    // Smallest keys live in shard 00, so rs661 is guaranteed to be in it.
     vi.resetModules();
     let fail = true;
-    vi.doMock('./curated-markers.json', () => {
+    vi.doMock('./curated-markers/00.json', () => {
       if (fail) throw new Error('chunk failed');
       return { default: { schema: 1, generated: '', markers: {} } };
     });
     const fresh = await import('./catalogue');
-    expect(await fresh.loadMarkerCatalogue()).toBeNull();
+    expect(await fresh.lookupCuratedMarker('rs661')).toEqual({ ok: false, marker: null });
     fail = false;
-    expect(await fresh.loadMarkerCatalogue()).not.toBeNull();
-    vi.doUnmock('./curated-markers.json');
+    expect(await fresh.lookupCuratedMarker('rs661')).toEqual({ ok: true, marker: null });
+    vi.doUnmock('./curated-markers/00.json');
   });
 });
 
@@ -113,16 +112,20 @@ describe('the shipped catalogue', () => {
     expect(withSentinels.gene('X')?.markers).toEqual(['12']);
   });
 
-  it('reads a marker by either spelling after the marker file loads', async () => {
-    expect(curatedMarker('rs121918547')).toBeNull();
-    const file = await loadMarkerCatalogue();
-    expect(file).not.toBeNull();
-    const key = Object.keys(file!.markers)[0];
-    expect(curatedMarker(key)?.rs).toBe(file!.markers[key].rs);
-    // The file keys markers by bare number; the app talks in rsIDs.
-    expect(curatedMarker(`rs${key}`)).toEqual(file!.markers[key]);
-    expect(curatedMarker('rs-not-there')).toBeNull();
-    // A second call is the same cached file.
-    expect(await loadMarkerCatalogue()).toBe(file);
+  it('reads a marker by either spelling from its range shard', async () => {
+    const shard = (await import('./curated-markers/00.json')).default as unknown as {
+      markers: Record<string, unknown>;
+    };
+    const key = Object.keys(shard.markers)[0];
+    const bare = await lookupCuratedMarker(key);
+    expect(bare.ok).toBe(true);
+    expect(bare.marker?.rs).toBe(key);
+    // The shards key markers by bare number; the app talks in rsIDs.
+    const prefixed = await lookupCuratedMarker(`rs${key}`);
+    expect(prefixed).toEqual(bare);
+    // A second lookup reuses the cached shard (same marker object).
+    expect((await lookupCuratedMarker(`rs${key}`)).marker).toBe(bare.marker);
+    expect(await lookupCuratedMarker('rs-not-there')).toEqual({ ok: true, marker: null });
+    expect(await lookupCuratedMarker('rs99999999999999')).toEqual({ ok: true, marker: null });
   });
 });
