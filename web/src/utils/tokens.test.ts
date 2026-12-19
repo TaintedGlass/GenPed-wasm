@@ -109,10 +109,12 @@ describe('CSS tokens', () => {
     }
   });
 
-  it('uses px, not rem (the app has a px-based scale)', () => {
-    const offenders = [...styles.matchAll(/^.*\d(?:\.\d+)?rem\b.*$/gm), ...genomics.matchAll(/^.*\d(?:\.\d+)?rem\b.*$/gm)].map(
-      (match) => match[0].trim(),
-    );
+  it('uses rem for text sizes so text-only scaling reaches the UI', () => {
+    const offenders = [
+      ...styles.matchAll(/font-size:\s*[^;]*\dpx/g),
+      ...genomics.matchAll(/font-size:\s*[^;]*\dpx/g),
+      ...styles.matchAll(/--fs-[\w-]+:\s*\d+(?:\.\d+)?px/g),
+    ].map((match) => match[0].trim());
     expect(offenders).toEqual([]);
   });
 });

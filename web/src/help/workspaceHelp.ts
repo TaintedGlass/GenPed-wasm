@@ -29,6 +29,7 @@ export const WORKSPACE_HELP: Record<'genomics' | 'inheritance' | 'pedigree', Wor
       'Click a person to edit them; drag a node to move it, and Auto layout puts everyone back.',
       'Quick add reads a whole family as text, one person per line, with parents after a colon.',
       'Ctrl+K opens every action, including a jump to any person; ? lists the shortcuts.',
+      'This browser saves the open chart as you edit (the dot marks unsaved changes); Save to charts keeps a copy in the library.',
     ],
   },
   genomics: {

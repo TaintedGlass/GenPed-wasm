@@ -477,6 +477,7 @@ export function EvidenceWizard({
 
   const removeConfig = () => {
     if (!configId) return;
+    if (!window.confirm('Delete the selected saved configuration? This cannot be undone.')) return;
     const removed = configs.find((entry) => entry.id === configId);
     // Honest delete (FINAL-FIX-STORAGE 4): the boolean is the truth source —
     // `Deleted` only when the write landed. Reload-verifying absence is

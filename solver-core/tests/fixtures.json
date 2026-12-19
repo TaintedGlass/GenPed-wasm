@@ -128,7 +128,7 @@
       ],
       "targetModelPosterior": [],
       "warnings": [
-        "Add at least two individuals to make the inheritance analysis meaningful."
+        "Add at least two people to screen the inheritance models."
       ],
       "individuals": [],
       "schemaVersion": 1
@@ -414,7 +414,7 @@
       ],
       "targetModelPosterior": [],
       "warnings": [
-        "Add at least two individuals to make the inheritance analysis meaningful."
+        "Add at least two people to screen the inheritance models."
       ],
       "individuals": [
         {
@@ -11050,7 +11050,7 @@
       ],
       "targetModelPosterior": [],
       "warnings": [
-        "Add at least two individuals to make the inheritance analysis meaningful."
+        "Add at least two people to screen the inheritance models."
       ],
       "individuals": [
         {

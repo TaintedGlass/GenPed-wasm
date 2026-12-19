@@ -39,6 +39,7 @@ import {
 import { takeImportIntent, type ImportTemplate } from './importIntent';
 import { IconX } from './icons';
 import { lockBodyScroll, useDialogFocus } from '../utils/dialogFocus';
+import { plural } from '../utils/plural';
 
 interface Props {
   api: GenomicsApi;
@@ -221,6 +222,8 @@ export function ImportWizard({ api, open, onClose }: Props) {
   const scopeRef = useRef(api.scope);
   /** The sample checkboxes were edited: an empty sample map is then explicit. */
   const [samplesEdited, setSamplesEdited] = useState(false);
+  /** How many sample rows were guessed from the first people (demo path). */
+  const [guessedCount, setGuessedCount] = useState(0);
 
   const refreshConfigurations = () => setConfigurations(loadImportConfigurations());
 
@@ -247,6 +250,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setLoadedMapping(null);
     setConfigurationName('');
     setSamplesEdited(false);
+    setGuessedCount(0);
     setReport(null);
     setError(null);
     setBusy(false);
@@ -274,6 +278,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setLoadedMapping(null);
     setConfigurationName('');
     setSamplesEdited(false);
+    setGuessedCount(0);
     mappedSamples.current = '';
     setConfigurations(loadImportConfigurations());
     setFormatChoice((intent?.format as FormatChoice | undefined) ?? 'auto');
@@ -330,6 +335,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
     if (mappedSamples.current === key) return;
     mappedSamples.current = key;
     let suggested = suggestSampleMap(samples, api.persons);
+    let guessed = 0;
     if (prefillFirstPeople.current) {
       // The demo's samples are S-01… and say nothing about who they are, so
       // the first people are a better guess than an empty map. It is only a
@@ -344,8 +350,10 @@ export function ImportWizard({ api, open, onClose }: Props) {
         // helper anyway: the write stays safe whatever the map's provenance.
         suggested = withSampleMapping(suggested, sample, api.persons[next].id);
         taken.add(api.persons[next].id);
+        guessed += 1;
       }
     }
+    setGuessedCount(guessed);
     // Upgrade to a null-prototype map regardless of source, so step 4's
     // writes (and Object.keys counting) behave for "__proto__" samples.
     setSampleMap(Object.assign(Object.create(null), suggested));
@@ -358,7 +366,10 @@ export function ImportWizard({ api, open, onClose }: Props) {
     // the commit still holds it: the import would land with the wizard gone,
     // or fail without a report. The wait is short; the buttons re-enable.
     if (busy) return;
-    if (!committed.current && api.pending) api.cancelImport();
+    if (!committed.current && api.pending) {
+      if (!window.confirm('Discard this pending import?')) return;
+      api.cancelImport();
+    }
     // A committed import swaps the workspace the opener lived in: the
     // "Explore sample data" button that opened this wizard is gone (the empty
     // state it sat in is replaced by the populated workspace), so the shell's
@@ -646,6 +657,14 @@ export function ImportWizard({ api, open, onClose }: Props) {
     mapping?.[field] ?? suggestion?.mapping[field] ?? '';
   const samples = parsed?.samples ?? api.pending?.parsed.samples ?? [];
   const mappedCount = mappedSampleCount(sampleMap);
+  const unmappedSamples = samples.filter((sample) => !Object.hasOwn(sampleMap, sample));
+  const sampleStats = new Map<string, { calls: number; missing: number }>();
+  for (const call of (parsed ?? api.pending?.parsed)?.calls ?? []) {
+    const entry = sampleStats.get(call.sample) ?? { calls: 0, missing: 0 };
+    entry.calls += 1;
+    if (!call.genotype || !['Called', 'LowQuality'].includes(call.status)) entry.missing += 1;
+    sampleStats.set(call.sample, entry);
+  }
 
   const fileRow = (
     <div className="gx-file-row">
@@ -914,7 +933,15 @@ export function ImportWizard({ api, open, onClose }: Props) {
                             <button
                               type="button"
                               className="small-button danger"
-                              onClick={() => removeConfiguration(configuration.id)}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Delete saved configuration “${configuration.name}”?`,
+                                  )
+                                ) {
+                                  removeConfiguration(configuration.id);
+                                }
+                              }}
                               aria-label={`Delete configuration ${configuration.name}`}
                             >
                               Delete
@@ -977,7 +1004,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
                     </div>
                     <div className={`gx-count ${validation.missingValues > 0 ? 'is-warn' : ''}`}>
                       <strong>{validation.missingValues.toLocaleString()}</strong>
-                      <span>missing value{validation.missingValues === 1 ? '' : 's'}</span>
+                      <span>no genotype</span>
                     </div>
                     <div className={`gx-count ${validation.invalidGenotypes > 0 ? 'is-bad' : ''}`}>
                       <strong>{validation.invalidGenotypes.toLocaleString()}</strong>
@@ -1082,10 +1109,31 @@ export function ImportWizard({ api, open, onClose }: Props) {
                 {fileName} · {samples.length} sample{samples.length === 1 ? '' : 's'}. Unmapped
                 samples are skipped, never guessed.
               </p>
-              <ul className="gx-mapping-list">
-                {samples.map((sample, index) => (
+              {guessedCount > 0 && (
+                <p className="gx-small gx-muted">
+                  {plural(guessedCount, 'mapping was', 'mappings were')} suggested from the chart’s
+                  first people. Every row stays editable.
+                </p>
+              )}
+              <ul className="gx-mapping-list gx-mapping-import">
+                <li className="gx-mapping-head" aria-hidden="true">
+                  <span>Sample · records</span>
+                  <span>Person</span>
+                </li>
+                {samples.map((sample, index) => {
+                  const stats = sampleStats.get(sample);
+                  return (
                   <li key={`${sample}-${index}`}>
-                    <span className="gx-sample">{sample}</span>
+                    <span className="gx-sample">
+                      {sample}
+                      {stats && (
+                        <span className="gx-sample-meta">
+                          {' '}
+                          · {plural(stats.calls, 'call')}
+                          {stats.missing > 0 ? `, ${stats.missing} no genotype` : ''}
+                        </span>
+                      )}
+                    </span>
                     <select
                       aria-label={`Person for sample ${sample}`}
                       value={Object.hasOwn(sampleMap, sample) ? sampleMap[sample] : ''}
@@ -1112,7 +1160,8 @@ export function ImportWizard({ api, open, onClose }: Props) {
                       })}
                     </select>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
 
               {report && (
@@ -1147,8 +1196,19 @@ export function ImportWizard({ api, open, onClose }: Props) {
                     Back
                   </button>
                 )}
+                <button
+                  type="button"
+                  className="small-button"
+                  onClick={() => setSampleMap(emptySampleMap())}
+                  disabled={busy || mappedCount === 0}
+                >
+                  Clear all
+                </button>
                 <span className="gx-wizard-summary">
                   {mappedCount} of {samples.length} sample{samples.length === 1 ? '' : 's'} mapped
+                  {unmappedSamples.length > 0
+                    ? ` · ${unmappedSamples.join(', ')} will be skipped`
+                    : ''}
                 </span>
                 {report?.ok ? (
                   <button type="button" className="primary-button" onClick={close}>

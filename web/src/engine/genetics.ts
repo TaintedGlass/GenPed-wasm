@@ -1760,7 +1760,7 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
   });
 
   if (persons.length < 2) {
-    warnings.push('Add at least two individuals to make the inheritance analysis meaningful.');
+    warnings.push('Add at least two people to screen the inheritance models.');
   }
 
   // Posterior over inheritance models with equal priors. The marginal

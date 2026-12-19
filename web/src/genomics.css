@@ -1,7 +1,7 @@
 
 /* The person-scoped marker table, folded away inside the inspector. */
 .inspector-genomic > summary {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
@@ -39,7 +39,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--muted);
   padding: 8px 12px;
@@ -47,7 +47,7 @@
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   white-space: nowrap;
 }
 
@@ -66,7 +66,7 @@
 }
 
 .workspace-tab-note {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 400;
   color: var(--muted);
 }
@@ -117,7 +117,7 @@
 .gx-workspace {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--sp-4);
   min-width: 0;
   padding-bottom: 24px;
 }
@@ -126,13 +126,14 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--sp-4);
   flex-wrap: wrap;
 }
 
 .gx-workspace-head h2 {
   margin: 0 0 4px;
   font-size: var(--fs-lg);
+  font-weight: 500;
   letter-spacing: var(--track);
 }
 
@@ -141,25 +142,25 @@
 .gx-workspace-head .gx-muted {
   margin: 4px 0 0;
   max-width: 74ch;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
 .gx-workspace-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
 .gx-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .gx-source {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   max-width: 190px;
   overflow: hidden;
@@ -175,24 +176,24 @@
 }
 
 .gx-summary dt {
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
 .gx-summary dd {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .gx-breadcrumb {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--muted);
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-1);
   align-items: baseline;
 }
 
@@ -209,7 +210,7 @@
 
 .gx-genome h3 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -226,7 +227,7 @@
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   width: 100%;
   appearance: none;
   background: none;
@@ -234,7 +235,7 @@
   border-radius: var(--r-xs);
   padding: 2px 4px;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
   text-align: left;
 }
@@ -277,7 +278,7 @@
 .gx-chrom-count {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* ---------- Filters ---------- */
@@ -285,9 +286,9 @@
 .gx-filters {
   display: grid;
   grid-template-columns: minmax(150px, 1.6fr) repeat(auto-fit, minmax(108px, 1fr));
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: end;
-  padding: 12px;
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--panel);
@@ -296,12 +297,12 @@
 .gx-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: 0;
 }
 
 .gx-field > span {
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -309,7 +310,7 @@
 .gx-field input,
 .gx-field select {
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   padding: 4px 8px;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
@@ -326,7 +327,7 @@
 
 .gx-range-row {
   display: flex;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .gx-range-row input {
@@ -348,7 +349,7 @@
 .gx-table-wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
 }
 
@@ -363,7 +364,7 @@
 .gx-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .gx-table th,
@@ -380,7 +381,8 @@
   z-index: var(--z-table-head);
   background: var(--panel-deep);
   border-bottom: 1px solid var(--line-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
   letter-spacing: var(--track-label);
   color: var(--muted);
   white-space: nowrap;
@@ -413,13 +415,13 @@
   background: none;
   border: 0;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: inherit;
   padding: 0;
   cursor: pointer;
   display: inline-flex;
-  gap: 4px;
+  gap: var(--sp-1);
   align-items: center;
   min-height: 24px;
   padding-block: 4px;
@@ -437,7 +439,7 @@
 
 .gx-mono {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-nowrap {
@@ -451,7 +453,7 @@
 .gx-marker-alias {
   display: block;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -461,7 +463,7 @@
 
 .gx-row-note {
   display: block;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -469,16 +471,16 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
 .gx-count {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -488,7 +490,7 @@
 
 .gx-pager {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 /* ---------- Status chips and legend ---------- */
@@ -496,12 +498,12 @@
 .gx-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   border-radius: var(--r-xs);
   padding: 2px 4px 2px 2px;
   border: 1px solid var(--line);
   background: var(--panel);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-family: var(--mono);
 }
 
@@ -512,7 +514,7 @@
   min-width: 13px;
   height: 13px;
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   font-family: var(--mono);
   border: 1px solid currentColor;
@@ -560,23 +562,23 @@
 .gx-legend {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   padding: 8px 0;
 }
 
 .gx-legend-title {
   letter-spacing: var(--track-label);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .gx-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   border-radius: var(--r-xs);
   padding: 2px 4px 2px 2px;
   border: 1px solid transparent;
@@ -592,7 +594,7 @@
 .gx-marker-detail {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  padding: 12px;
+  padding: var(--sp-3);
   background: var(--panel);
 }
 
@@ -600,7 +602,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .gx-marker-head h3 {
@@ -616,13 +618,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-marker-people li {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .gx-person {
@@ -631,7 +633,7 @@
 
 .gx-marker-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: center;
   flex-wrap: wrap;
 }
@@ -642,13 +644,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
   padding: 4px 8px;
   border: 1px solid var(--accent-line);
   border-radius: var(--r-sm);
   background: var(--accent-soft);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-overlay-title strong {
@@ -707,7 +709,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--sp-6);
   z-index: var(--z-modal);
 }
 
@@ -719,10 +721,10 @@
   width: min(620px, 100%);
   max-height: 84vh;
   overflow: auto;
-  padding: 16px;
+  padding: var(--sp-4);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .gx-dialog-head {
@@ -734,19 +736,20 @@
 .gx-dialog-head h2 {
   margin: 0;
   font-size: var(--fs-xl);
+  font-weight: 600;
 }
 
 .gx-dropzone {
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-xs);
-  padding: 16px;
+  padding: var(--sp-4);
   text-align: center;
   background: var(--panel);
 }
 
 .gx-file {
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   min-height: 32px;
   color: transparent;
 }
@@ -761,28 +764,43 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   max-height: 34vh;
   overflow: auto;
+}
+
+.gx-mapping-import {
+  max-width: 560px;
+}
+
+.gx-mapping-head {
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.gx-sample-meta {
+  color: var(--muted);
 }
 
 .gx-mapping-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: center;
 }
 
 .gx-sample {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .gx-mapping-list select {
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   min-height: 32px;
   padding: 2px 4px;
   border: 1px solid var(--line-control);
@@ -794,7 +812,7 @@
 .gx-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .gx-report {
@@ -803,7 +821,7 @@
   border-radius: var(--r-xs);
   padding: 8px 12px;
   background: var(--panel);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .gx-report.is-bad {
@@ -825,7 +843,7 @@
 .gx-steps {
   list-style: none;
   display: flex;
-  gap: 4px;
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
 }
@@ -837,7 +855,7 @@
   gap: var(--sp-2);
   padding: var(--sp-2);
   border-top: 2px solid var(--line);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   min-width: 0;
 }
@@ -860,7 +878,7 @@
 
 .gx-step-num {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 
@@ -871,13 +889,14 @@
 .gx-wizard-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
   min-height: 260px;
 }
 
 .gx-wizard-body h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .gx-wizard-body p {
@@ -887,7 +906,7 @@
 .gx-format-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .gx-format-card {
@@ -914,12 +933,12 @@
 }
 
 .gx-format-card strong {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
 .gx-format-card span {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
   line-height: 1.35;
 }
@@ -927,25 +946,25 @@
 .gx-file-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
 .gx-file-name {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 
 .gx-header-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .gx-header-chip {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 0.6875rem;
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   padding: 0 var(--sp-1);
@@ -969,19 +988,19 @@
 .gx-field-row {
   display: grid;
   grid-template-columns: 108px minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: center;
 }
 
 .gx-field-row label {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
 .gx-field-row select,
 .gx-config-name input {
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   padding: 3px 5px;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
@@ -992,7 +1011,7 @@
 
 .gx-layout-toggle {
   display: flex;
-  gap: 12px;
+  gap: var(--sp-3);
   align-items: center;
   flex-wrap: wrap;
 }
@@ -1000,8 +1019,8 @@
 .gx-check {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--sp-1);
+  font-size: 0.75rem;
 }
 
 .gx-sample-fieldset {
@@ -1024,7 +1043,7 @@
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
-  padding: 8px;
+  padding: var(--sp-2);
   background: var(--panel);
 }
 
@@ -1050,7 +1069,7 @@
   padding-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .gx-config-list {
@@ -1059,18 +1078,18 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .gx-config-list li {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: center;
 }
 
 .gx-config-name {
   flex: 1;
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1080,7 +1099,7 @@ input.gx-config-name {
   min-height: 32px;
   padding: 2px 4px;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
@@ -1095,7 +1114,7 @@ input.gx-config-name {
 .gx-counts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 /* Scoped to the validation grid: `.gx-count` is also the table's footer
@@ -1118,7 +1137,7 @@ input.gx-config-name {
 }
 
 .gx-counts .gx-count span {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
   letter-spacing: 0.01em;
 }
@@ -1134,9 +1153,22 @@ input.gx-config-name {
 .gx-wizard-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
+  margin-top: auto;
   border-top: 1px solid var(--line);
   padding-top: 10px;
+}
+
+.gx-wizard-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.gx-wizard-body > section {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
 }
 
 .gx-wizard-actions .gx-wizard-next {
@@ -1144,7 +1176,7 @@ input.gx-config-name {
 }
 
 .gx-wizard-summary {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   margin-right: auto;
 }
@@ -1152,7 +1184,7 @@ input.gx-config-name {
 .gx-empty-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sp-2);
   justify-content: center;
   align-items: center;
 }
@@ -1170,11 +1202,11 @@ dl.gx-evidence {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px 16px;
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-evidence dt {
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -1191,11 +1223,11 @@ dl.gx-evidence {
 }
 
 .gx-small {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .gx-note {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
   background: var(--panel);
   border-left: 2px solid var(--line-strong);
@@ -1205,7 +1237,7 @@ dl.gx-evidence {
 
 .gx-scope-note {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -1215,7 +1247,7 @@ dl.gx-evidence {
 
 .gx-error {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--alert);
   border-left: 2px solid var(--alert);
   padding-left: 8px;
@@ -1224,7 +1256,7 @@ dl.gx-evidence {
 .gx-empty {
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-sm);
-  padding: 16px;
+  padding: var(--sp-4);
   text-align: center;
   background: var(--panel);
 }
@@ -1236,7 +1268,7 @@ dl.gx-evidence {
 
 .gx-empty-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -1251,7 +1283,7 @@ dl.gx-evidence {
 .gx-observed-tag {
   display: inline-block;
   margin-left: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
   border: 1px solid var(--line);
@@ -1261,7 +1293,7 @@ dl.gx-evidence {
 
 .gx-subhead {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   letter-spacing: 0.01em;
 }
@@ -1269,19 +1301,19 @@ dl.gx-evidence {
 .gx-segregation {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  padding: 12px;
+  padding: var(--sp-3);
   background: var(--panel);
 }
 
 .gx-segregation h4 {
   margin: 0 0 4px;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .gx-warnings summary {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--warn-deep);
   cursor: pointer;
 }
@@ -1289,7 +1321,7 @@ dl.gx-evidence {
 .gx-warnings ul {
   margin: 8px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -1327,9 +1359,9 @@ dl.gx-evidence {
 .gx-evidence {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 12px;
-  padding: 12px;
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--panel);
@@ -1337,7 +1369,7 @@ dl.gx-evidence {
 
 .gx-evidence h5 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1348,7 +1380,7 @@ dl.gx-evidence {
 
 .gx-details {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-details summary {
@@ -1365,13 +1397,13 @@ dl.gx-evidence {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--sp-4);
   margin: 0 0 16px;
   padding: 12px 16px;
   border: 1px solid var(--accent-line);
   border-radius: var(--r-sm);
   background: var(--accent-soft);
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
 }
 
@@ -1394,21 +1426,21 @@ dl.gx-evidence {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .gx-declared li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: 0.75rem;
 }
 
 .gx-evidence-toggle {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--sp-1);
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
@@ -1441,7 +1473,7 @@ dl.gx-evidence {
 
 .gx-drilldown {
   margin: 0;
-  padding: 12px;
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--panel);
@@ -1451,12 +1483,12 @@ dl.gx-evidence {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .gx-drilldown h4 {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1470,20 +1502,20 @@ dl.gx-evidence {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--sp-4);
   margin-bottom: 8px;
 }
 
 .gx-bayes-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--ink);
 }
 
 .gx-bayes-axis {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -1500,9 +1532,9 @@ dl.gx-evidence {
   grid-template-columns: minmax(150px, 1.1fr) minmax(90px, 1fr) 72px minmax(0, 1.6fr);
   align-items: center;
   gap: 4px 12px;
-  padding: 8px;
+  padding: var(--sp-2);
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .gx-bayes-row:last-child {
@@ -1516,7 +1548,7 @@ dl.gx-evidence {
 .gx-bayes-name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
   color: var(--ink);
 }
@@ -1564,13 +1596,13 @@ dl.gx-evidence {
   margin: 0;
   padding: 8px 12px;
   border-left: 2px solid var(--line-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
 .gx-bayes-value {
   text-align: right;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
@@ -1598,7 +1630,7 @@ dl.gx-evidence {
 .gx-qc,
 .gx-catalogue-genes {
   margin: 0;
-  padding: 12px;
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--panel);
@@ -1610,8 +1642,8 @@ dl.gx-evidence {
   min-height: 32px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--sp-2);
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1632,7 +1664,7 @@ dl.gx-evidence {
   content: '+';
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
   color: var(--muted);
 }
@@ -1648,18 +1680,19 @@ dl.gx-evidence {
 
 .gx-qc-flag {
   font-weight: 600;
-  font-size: 11px;
+  font-size: 0.6875rem;
   letter-spacing: var(--track-label);
   padding: 2px 4px;
-  border-radius: var(--r-xs);
-  background: var(--warn-soft);
+  border-left: 3px solid var(--warn);
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  background: var(--paper);
   color: var(--warn);
 }
 
 .gx-qc-warnings {
   margin: 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-qc-warnings li {
@@ -1670,7 +1703,7 @@ dl.gx-evidence {
   caption-side: top;
   text-align: left;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -1698,7 +1731,7 @@ dl.gx-evidence {
 
 .gx-catalogue-head {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1707,7 +1740,7 @@ dl.gx-evidence {
   grid-template-columns: max-content 1fr;
   gap: 4px 12px;
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-catalogue-list dt {
@@ -1739,7 +1772,7 @@ dl.gx-evidence {
 .gx-catalogue-gene-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  gap: var(--sp-3);
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
@@ -1755,7 +1788,7 @@ dl.gx-evidence {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .gx-catalogue-modes {
@@ -1787,7 +1820,7 @@ dl.gx-evidence {
 .gx-checks-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--sp-2);
   min-height: 32px;
   cursor: pointer;
 }
@@ -1802,7 +1835,7 @@ dl.gx-evidence {
   margin-right: 8px;
   padding: 4px 8px;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
   background: var(--panel);
   border: 1px solid var(--line-control);
@@ -1845,7 +1878,7 @@ dl.gx-evidence {
    quiet as the other check panels: the library is a reference, not the work. */
 .gx-library {
   margin: 0;
-  padding: 12px;
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--panel);
@@ -1855,12 +1888,12 @@ dl.gx-evidence {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .gx-library-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1868,7 +1901,7 @@ dl.gx-evidence {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 8px;
 }
 
@@ -1877,14 +1910,14 @@ dl.gx-evidence {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .gx-library-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
   padding: var(--sp-2) 0;
   border-top: 1px solid var(--line);
 }
@@ -1894,7 +1927,7 @@ dl.gx-evidence {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .gx-library-meta strong {
@@ -1902,12 +1935,12 @@ dl.gx-evidence {
 }
 
 .gx-library-meta .gx-muted {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .gx-library-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
   flex: 0 0 auto;
 }
@@ -1916,14 +1949,14 @@ dl.gx-evidence {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
 .gx-library-holders {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -1932,7 +1965,7 @@ dl.gx-evidence {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
   margin-top: 10px;
   padding-top: 10px;
@@ -1950,7 +1983,7 @@ dl.gx-evidence {
 .gx-delete-attached {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
@@ -1965,14 +1998,14 @@ dl.gx-evidence {
   margin: 8px 0 0;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
 .gx-attach {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
@@ -1980,7 +2013,7 @@ dl.gx-evidence {
 
 .gx-attach h4 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .gx-attach .gx-mapping-list {
@@ -2069,7 +2102,7 @@ dl.gx-evidence {
   .gx-inheritance td {
     display: grid;
     grid-template-columns: minmax(92px, 38%) minmax(0, 1fr);
-    gap: 8px;
+    gap: var(--sp-2);
     padding: 3px 0;
     border-bottom: 0;
     text-align: left;
@@ -2078,7 +2111,7 @@ dl.gx-evidence {
   .gx-inheritance td::before {
     content: attr(data-label);
     color: var(--muted);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .gx-inheritance td.is-numeric {
@@ -2089,7 +2122,7 @@ dl.gx-evidence {
     padding-bottom: 6px;
     margin-bottom: 4px;
     border-bottom: 1px solid var(--line);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .gx-inheritance td:first-child::before {
@@ -2144,7 +2177,7 @@ dl.gx-evidence {
 .gx-library > summary.gx-library-head::after {
   content: '+';
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
   color: var(--muted);
 }
@@ -2156,7 +2189,7 @@ dl.gx-evidence {
 .gx-library-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 8px;
 }
 

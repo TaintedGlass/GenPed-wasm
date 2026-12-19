@@ -333,6 +333,7 @@ export function PedigreeCanvas({
   const zoomRef = useRef(1);
   const centerRef = useRef<Point | null>(null);
   const defaultFactorRef = useRef<number | null>(null);
+  const defaultCenterRef = useRef<Point | null>(null);
   const applyView = (nextZoom: number, nextCenter: Point | null) => {
     zoomRef.current = nextZoom;
     centerRef.current = nextCenter;
@@ -425,10 +426,12 @@ export function PedigreeCanvas({
    * both are the default view and must compare equal, or the zoom pill reports
    * a phantom deviation and a window resize stops refitting.
    */
-  const atSheetCenter = (point: Point | null) =>
-    point === null ||
-    (Math.abs(point.x - (box.x + box.width / 2)) <= 0.5 &&
-      Math.abs(point.y - (box.y + box.height / 2)) <= 0.5);
+  const atSheetCenter = (point: Point | null) => {
+    const defaultCenter = defaultCenterRef.current;
+    if (point === null) return defaultCenter === null;
+    const target = defaultCenter ?? { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    return Math.abs(point.x - target.x) <= 0.5 && Math.abs(point.y - target.y) <= 0.5;
+  };
 
   const conflictSet = new Set(showConflicts ? conflictIds : []);
   const personById = useMemo(() => new Map(persons.map((p) => [p.id, p])), [persons]);
@@ -576,6 +579,21 @@ export function PedigreeCanvas({
   const [defaultVersion, setDefaultVersion] = useState(0);
   void defaultVersion;
 
+  /**
+   * A tall or wide sheet that cannot fit at 1:1 opens on a person instead of
+   * the sheet's empty middle (a 999-person chain's centre is blank paper).
+   */
+  const openingCenterFor = (factor: number): Point | null => {
+    if (factor <= 1) return null;
+    const target =
+      (selectedId ? persons.find((person) => person.id === selectedId) : undefined) ??
+      persons.find((person) => positions[person.id]);
+    const position = target ? positions[target.id] : undefined;
+    if (!position) return null;
+    const safe = clampZoom(factor);
+    return clampCenter(position, box.width / safe, box.height / safe);
+  };
+
   const applyDefault = (factor: number) => {
     // Sitting at the default view? Follow the (re)captured opening factor.
     // Sitting anywhere else? Leave the user's factor untouched. The initial
@@ -600,9 +618,11 @@ export function PedigreeCanvas({
     // forever — a phantom zoomed pill at opening, and zoom-in / zoom-mode
     // clicks that clamp back to where the view already is.
     const capped = Math.min(factor, MAX_ZOOM);
+    const centerForDefault = openingCenterFor(capped);
     defaultFactorRef.current = capped;
+    defaultCenterRef.current = centerForDefault;
     setDefaultVersion((version) => version + 1);
-    if (wasAtDefault || zoomRef.current === 1) applyView(clampZoom(capped), null);
+    if (wasAtDefault || zoomRef.current === 1) applyView(clampZoom(capped), centerForDefault);
   };
 
   useLayoutEffect(() => {
@@ -829,7 +849,7 @@ export function PedigreeCanvas({
     // state 1 did not: the old model multiplied it by a boost derived from
     // the live frame, and the frame settles after load — banner/solve
     // chrome — so the multiplier at reset differed from the opening one.)
-    applyView(clampZoom(defaultFactorRef.current ?? 1), null);
+    applyView(clampZoom(defaultFactorRef.current ?? 1), defaultCenterRef.current);
     setZoomMode(false);
   };
 

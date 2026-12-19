@@ -87,11 +87,23 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
     });
   };
 
+  const titleCounts = new Map<string, number>();
+  for (const tab of tabs) titleCounts.set(tab.title, (titleCounts.get(tab.title) ?? 0) + 1);
+  const titleOrdinal = new Map<string, number>();
+  const labelFor = (tab: FamilyTab): string => {
+    const total = titleCounts.get(tab.title) ?? 1;
+    if (total <= 1) return tab.title;
+    const ordinal = (titleOrdinal.get(tab.title) ?? 0) + 1;
+    titleOrdinal.set(tab.title, ordinal);
+    return `${tab.title} (${ordinal})`;
+  };
+
   return (
     <div className="tab-strip" role="tablist" aria-label="Open charts" ref={stripRef}>
       {tabs.map((tab) => {
         const active = tab.id === activeTabId;
         const dirty = isTabDirty(tab);
+        const label = labelFor(tab);
         return (
           <div key={tab.id} className={`tab ${active ? 'is-active' : ''}`} role="presentation">
             <button
@@ -103,7 +115,7 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
               aria-controls={active ? `panel-${tab.id}` : undefined}
               aria-describedby={dirty ? `tab-${tab.id}-dirty` : undefined}
               tabIndex={active ? 0 : -1}
-              title={tab.title}
+              title={label}
               onClick={() => onSelect(tab.id)}
               onAuxClick={(event) => {
                 // Middle-click closes, like a browser tab.
@@ -139,7 +151,7 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
                 }
               }}
             >
-              <span className="tab-label">{tab.title}</span>
+              <span className="tab-label">{label}</span>
             </button>
             {dirty && (
               <span
@@ -153,7 +165,8 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew }: Props)
             <button
               type="button"
               className="tab-close"
-              aria-label={`Close ${tab.title}`}
+              tabIndex={active ? 0 : -1}
+              aria-label={`Close ${label}`}
               title="Close chart"
               onClick={() => closeAndRefocus(tab.id)}
             >

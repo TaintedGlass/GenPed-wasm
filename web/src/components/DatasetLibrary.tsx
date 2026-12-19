@@ -249,6 +249,7 @@ export function DatasetLibrary({
   const scopes = scopesNow();
 
   const deleteUnused = async () => {
+    if (!window.confirm('Delete all unused stored datasets? This cannot be undone.')) return;
     setBusy(true);
     const report = await api.gcDetached({ liveScopes: scopesNow() });
     setBusy(false);

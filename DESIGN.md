@@ -160,7 +160,7 @@ A muted green-grey paper system: sage grounds, near-white paper, a deep botanica
 
 ### Hierarchy
 
-One six-step ramp (`--fs-*`); roles map onto it, they do not invent sizes:
+One six-step ramp (`--fs-*`), defined in rem so text-only browser scaling reaches the whole interface; roles map onto it, they do not invent sizes (values shown at a 16px root):
 
 - **2xs (11px)** — micro-labels, keycaps, dense captions.
 - **xs (12px)** — buttons, segmented controls, table cells, status chips.
@@ -169,15 +169,17 @@ One six-step ramp (`--fs-*`); roles map onto it, they do not invent sizes:
 - **lg (17px)** — panel/section headings, chart name, large data values (posteriors keep their size; numbers are not headings).
 - **xl (22px)** — case and dialog titles.
 
+Weights are 400 (body), 500 (headings and quiet labels), and 600 (the emphasis weight: chips, statuses, names, and active controls). No UI text uses 700; the default bold of `strong`/`h*` is overridden where it would exceed 600.
+
 ## Layout
 
-A fixed three-column shell — saved-chart rail (`--rail-w`, 240px) · chart workspace · Inspector (340px) — under a topbar and above a footer, inside a full-height grid. The rail width is one token so hiding the Inspector never makes the rail jump. Breakpoints (documented in the token block because custom properties cannot be used in `@media`): 1320 and 1120 tighten the shell (rail 226px/208px, inspector 320px/288px); 840 collapses to a single column with the chart first, inspector below, library last; 460 is the phone layout; 680, 720 (teaching-case menu docks), 1180, 380, plus `max-height: 800` refinements. The interface is supported 320px to 1440px wide. The genomics workspace reuses the same rail token in its own two-column grid and collapses at the same 840/460 steps.
+A fixed three-column shell — saved-chart rail (`--rail-w`, 240px) · chart workspace · Inspector (340px) — under a topbar and above a footer, inside a full-height grid. The rail width is one token so hiding the Inspector never makes the rail jump. Breakpoints (documented in the token block because custom properties cannot be used in `@media`): 1320 and 1120 tighten the shell (rail 226px/208px, inspector 320px/288px); 840 collapses to a single column with the chart first, inspector below, library last; 460 is the phone layout; 680, 720 (teaching-case menu docks), 380, plus `max-height: 800` refinements. The interface is supported 320px to 1440px wide. The genomics workspace reuses the same rail token in its own two-column grid and collapses at the same 840/460 steps.
 
 Print is a layout, not an afterthought: interactive chrome is hidden, the Inspector prints after the chart (`break-before: page`), rows avoid page breaks, and table heads repeat.
 
 ## Elevation & Depth
 
-Flat by default — surfaces separate by tonal steps (`--ground` → `--paper` → `--panel`) and hairlines, not shadows. Shadows belong only to floating layers: menus and popovers lift with a soft ink-tinted drop (`0 14px 30px -18px color-mix(in srgb, var(--ink) 50%, transparent)`), dialogs lift further (`0 26px 70px -24px … 60%`), the zoom control chip carries a small one (`0 2px 8px -2px … 15%`), and modal backdrops dim with `color-mix(in srgb, var(--ink) 34%, transparent)` (genomics.css). Selection inside segmented controls is an inset rule, not a shadow.
+Flat by default — surfaces separate by tonal steps (`--ground` → `--paper` → `--panel`) and hairlines, not shadows. Shadows belong only to floating layers and shade with `--shadow-ink` (black in dark mode, so a shadow never glows white): menus and popovers lift with a soft drop (`0 14px 30px -18px color-mix(in srgb, var(--shadow-ink) 50%, transparent)`), dialogs lift further (`0 26px 70px -24px … 60%`), the zoom control chip carries a small one (`0 2px 8px -2px … 15%`), and modal backdrops dim with the one `--backdrop` token. Selection inside segmented controls is an inset rule, not a shadow.
 
 ### Named Rules
 

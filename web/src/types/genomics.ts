@@ -35,7 +35,7 @@ export const CALL_STATUS_LABEL: Record<CallStatus, string> = {
 export const CALL_STATUS_CODE: Record<CallStatus, string> = {
   Called: 'C',
   LowQuality: 'Q',
-  NoCall: '0',
+  NoCall: 'Ø',
   NotTested: 'N',
   Missing: '?',
 };

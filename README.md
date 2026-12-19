@@ -41,6 +41,8 @@ bun run preview       # serve the production bundle
 Requirements: Bun 1.x (package scripts) and Node 22.12+ (browser-check scripts). No native toolchain, account, key, or network service is needed at
 runtime.
 
+Once the app has loaded it works entirely offline; there is no service worker, so reloading while fully offline needs the local server running again.
+
 ### The Rust/Wasm solver
 
 The solver core is a Rust crate in `solver-core/`. It is the engine the app actually runs; the

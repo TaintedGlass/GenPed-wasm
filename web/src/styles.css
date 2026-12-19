@@ -80,12 +80,12 @@
      steps below body. A heading never gets a larger step than the heading
      above it. Data values that happen to sit at a step (a 17px posterior)
      keep their size: they are numbers, not headings. */
-  --fs-2xs: 11px;
-  --fs-xs: 12px;
-  --fs-sm: 13px;
-  --fs-md: 14px;
-  --fs-lg: 17px;
-  --fs-xl: 22px;
+  --fs-2xs: 0.6875rem;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.875rem;
+  --fs-lg: 1.0625rem;
+  --fs-xl: 1.375rem;
   /* Spacing, 4px base. Use the step nearest the intent, not the exact old
      value: the point is one rhythm, not pixel archaeology. */
   --sp-1: 4px;
@@ -119,9 +119,10 @@
   --z-toast: 60;
   --z-context: 80;
   --z-modal: 1000;
+  --rail-head-h: 82px;
   /* Breakpoints, documented because a custom property cannot be used in an
      @media condition: 460 (phone), 680, 720 (teaching-case menu docks),
-     780, 840 (single column), 900, 1120, 1180, 1320 (shell tightens), plus
+     780, 840 (single column), 900, 1120, 1320 (shell tightens), plus
      max-height 800 and print. Adding one means adding it to this list. */
   /* The self-hosted faces are Latin subsets: they have no ᵃ ᴬ φ ≥ ≤. The
      fallbacks after them are symbol-capable system families (DejaVu and Noto
@@ -260,7 +261,7 @@ input {
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .brand-mark {
@@ -284,7 +285,7 @@ input {
 }
 
 .brand-text span {
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -295,7 +296,7 @@ input {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .icon-button {
@@ -327,7 +328,7 @@ input {
   background: transparent;
   padding: 4px 8px;
   border-radius: var(--r-xs);
-  font-size: 13px;
+  font-size: 0.8125rem;
   letter-spacing: var(--track-label);
   color: var(--ink-soft);
 }
@@ -341,7 +342,7 @@ input {
 .text-button.with-icon {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 /* The command palette's trigger. It is a way in, not an action, so it sits at
@@ -352,7 +353,7 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: 24px;
   min-height: 28px;
   padding: 4px 8px;
@@ -360,7 +361,7 @@ input {
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: 0.8125rem;
   letter-spacing: var(--track-label);
   line-height: 1.2;
   transition: background 120ms var(--ease), color 120ms var(--ease),
@@ -427,12 +428,12 @@ input {
   background: transparent;
   padding: 8px 12px;
   text-align: left;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .export-menu button span {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   letter-spacing: var(--track-label);
 }
@@ -470,7 +471,7 @@ input {
 .main-column-banners {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
 }
 
@@ -487,7 +488,7 @@ input {
   background: var(--accent);
   color: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 13px;
+  font-size: 0.8125rem;
   transform: translateY(-200%);
 }
 
@@ -524,7 +525,7 @@ input {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--sp-4);
   min-width: 0;
 }
 
@@ -533,7 +534,7 @@ input {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .library-head h2 {
@@ -546,14 +547,14 @@ input {
 
 .library-head span {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 
 .preset-tag {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   text-align: center;
   padding: 4px 0;
@@ -578,7 +579,7 @@ input {
 }
 
 .preset-name {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   letter-spacing: var(--track);
   line-height: 1.25;
@@ -586,7 +587,7 @@ input {
 }
 
 .preset-blurb {
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.35;
   color: var(--muted);
   display: -webkit-box;
@@ -608,7 +609,7 @@ input {
 .gx-workspace-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .info-button {
@@ -642,7 +643,7 @@ input {
   border: 1px solid var(--muted);
   border-radius: 50%;
   font-family: ui-serif, Georgia, 'Times New Roman', serif;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-style: italic;
   line-height: 1;
   transition: border-color 120ms var(--ease), color 120ms var(--ease);
@@ -687,7 +688,7 @@ input {
   border-radius: var(--r-sm);
   background: var(--paper);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   text-align: left;
 }
@@ -699,7 +700,7 @@ input {
 .info-panel h5,
 .info-panel .info-panel-title {
   margin: 12px 0 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--ink);
 }
@@ -727,7 +728,7 @@ input {
   padding: 16px 24px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   overflow: auto;
 }
 
@@ -740,7 +741,7 @@ input {
 
 .case-index {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   letter-spacing: var(--track-label);
   white-space: nowrap;
@@ -749,7 +750,7 @@ input {
 
 .case-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
   justify-content: flex-end;
   flex: 0 0 auto;
@@ -758,14 +759,14 @@ input {
 .small-button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   border: 1px solid var(--line-control);
   background: var(--paper);
   padding: 8px 12px;
   /* WCAG 2.2 target size: this button is used everywhere, so it never dips
      below the 24px minimum, actions in dense panels included. */
   min-height: 24px;
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: 0.01em;
   color: var(--ink-soft);
   border-radius: var(--r-xs);
@@ -847,7 +848,7 @@ input {
 .stale-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 12px 0;
   padding: 10px 12px;
   /* A full border and a tint, not a side tab: the banner is a block, not a
@@ -856,7 +857,7 @@ input {
   border-radius: var(--r-sm);
   background: var(--warn-soft);
   color: var(--warn-deep);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .stale-banner p {
@@ -874,7 +875,7 @@ input {
   border: 1px solid var(--warn-line);
   background: var(--warn-soft);
   color: var(--warn-deep);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -897,14 +898,14 @@ input {
 .summary-chip {
   display: inline-flex;
   align-items: baseline;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--sp-2);
+  font-size: 0.8125rem;
   color: var(--muted);
 }
 
 .chip-count {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -913,7 +914,7 @@ input {
 /* The count that leads the screen is the one number that matters here, so it is
    the one that gets the ink and a size step. */
 .summary-chip.is-lead .chip-count {
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink);
 }
 
@@ -944,7 +945,7 @@ input {
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   padding-right: 2px;
 }
@@ -957,12 +958,12 @@ input {
 .link-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   border: 1px solid var(--accent-line);
   background: var(--accent-soft);
   color: var(--accent);
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.4;
 }
 
@@ -976,11 +977,16 @@ input {
   white-space: nowrap;
 }
 
+.workspace > .banner-slot {
+  margin-top: var(--sp-1);
+  margin-bottom: calc(var(--sp-1) * -1);
+}
+
 /* ---------- Chart head ---------------------------------------------------- */
 .chart-head {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 0 0 4px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 0;
@@ -1020,7 +1026,7 @@ input {
 .chart-owner-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
   min-height: 24px;
 }
@@ -1047,7 +1053,7 @@ input {
 
 .chart-owner {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   padding: 2px 8px;
   border: 1px solid var(--accent-line);
@@ -1062,7 +1068,7 @@ input {
   min-height: 24px;
   padding: 2px 8px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
   background: transparent;
@@ -1147,7 +1153,7 @@ input {
 .chart-name-edit {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
   flex: 0 1 auto;
 }
@@ -1196,7 +1202,7 @@ input {
 .autosave-note {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
   white-space: nowrap;
@@ -1240,7 +1246,7 @@ input {
   padding: 8px 12px;
   border-left: 2px solid var(--line-strong);
   background: var(--panel);
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
 }
 
@@ -1262,14 +1268,14 @@ input {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .ped-key li {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   white-space: nowrap;
 }
 
@@ -1296,7 +1302,7 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
   flex-wrap: nowrap;
   padding: 6px 0 2px;
   border-top: 1px solid var(--line);
@@ -1317,7 +1323,7 @@ input {
 .chart-zoom {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .chart-zoom .small-button {
@@ -1338,7 +1344,7 @@ input {
   height: 28px;
   padding: 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1;
   color: var(--ink-soft);
   background: var(--paper);
@@ -1441,7 +1447,7 @@ input {
 
 .family-modal > p {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--ink-soft);
 }
@@ -1456,13 +1462,13 @@ input {
 
 .family-modal .form-error {
   margin: -8px 0 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--alert);
 }
 
 .family-modal .modal-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   justify-content: flex-end;
   margin-top: 4px;
 }
@@ -1475,7 +1481,7 @@ input {
 .link-choices {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-bottom: 16px;
 }
 
@@ -1483,8 +1489,8 @@ input {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  padding: 12px;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
@@ -1492,12 +1498,12 @@ input {
 }
 
 .link-choice strong {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink);
 }
 
 .link-choice span {
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.35;
   color: var(--muted);
 }
@@ -1515,18 +1521,18 @@ input {
 .link-single {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   background: var(--panel);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .link-single-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -1537,12 +1543,12 @@ input {
 .primary-button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--paper);
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   border-radius: var(--r-xs);
 }
@@ -1558,7 +1564,7 @@ input {
 }
 
 .save-prompt .modal-actions {
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 /* ---------- Zoom controls ---------- */
@@ -1568,7 +1574,7 @@ input {
   bottom: 12px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 4px 8px;
   background: color-mix(in srgb, var(--paper) 96%, transparent);
   border: 1px solid var(--line);
@@ -1604,7 +1610,7 @@ input {
 
 .zoom-level {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--ink-soft);
   min-width: 42px;
@@ -1625,7 +1631,7 @@ input {
 .zoom-mode-prompt {
   display: grid;
   justify-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 12px 16px;
   background: color-mix(in srgb, var(--paper) 94%, transparent);
   border: 1px solid var(--line-strong);
@@ -1640,13 +1646,13 @@ input {
 
 .zoom-mode-prompt p {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ink);
 }
 
 .zoom-mode-prompt span {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -1663,12 +1669,12 @@ input {
 .banner {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--sp-2);
   border: 1px solid var(--warn-line);
   background: var(--warn-soft);
   color: var(--warn-deep);
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -1729,7 +1735,7 @@ input {
 /* A section title inside a panel. It sits one level below the panel's own h2
    (--fs-md), so it takes the next step down: a heading never grows with depth. */
 .analysis-layer-title {
-  margin: var(--sp-6) 0 var(--sp-2);
+  margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -1741,10 +1747,10 @@ input {
 }
 .individual-selector {
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 12px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .individual-options {
   display: flex;
@@ -1757,7 +1763,7 @@ input {
 }
 .evidence-expansion {
   margin: 12px 0;
-  padding: 12px;
+  padding: var(--sp-3);
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
@@ -1803,7 +1809,7 @@ input {
   max-width: 38%;
   line-height: 1.4;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -1830,13 +1836,13 @@ input {
   gap: 4px 12px;
   border-top: 1px solid var(--line-strong);
   padding-top: 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
 }
 
 .note-label {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--accent);
 }
@@ -1872,7 +1878,7 @@ input {
    than landing mid-sentence when the paragraph wraps. */
 .note-meta {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   white-space: nowrap;
   flex: 0 0 auto;
@@ -1901,6 +1907,7 @@ input {
   padding-bottom: var(--sp-6);
   min-height: 0;
   scrollbar-color: var(--line-strong) transparent;
+  scroll-padding-top: var(--rail-head-h);
   /* Absolutely positioned helpers inside (the visually-hidden file input)
      otherwise resolve against the initial containing block, add their
      overflow to the document, and let the whole shell scroll. */
@@ -1922,10 +1929,10 @@ input {
   margin-bottom: var(--sp-3);
   /* Heads ride along inside the scrolling inspector, so a heading never
      scrolls away from the rows it labels. They stick BELOW the sticky
-     rail-head (82px measured), not at top:0 where it would slide under it
-     and be occluded whole while scrolling. */
+     rail-head, not at top:0 where it would slide under it and be occluded
+     whole while scrolling. */
   position: sticky;
-  top: 82px;
+  top: var(--rail-head-h);
   z-index: var(--z-panel-head);
   padding: 2px 0 8px;
   background: var(--paper);
@@ -1942,7 +1949,7 @@ input {
 
 .panel-note {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   letter-spacing: var(--track-label);
   white-space: nowrap;
@@ -1956,7 +1963,7 @@ input {
   margin: 12px 0 0;
   padding: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 /* One column set for all six rows: code, name, verdict column. The bar spans
@@ -1967,10 +1974,10 @@ input {
   grid-template-columns: 24px minmax(120px, 1fr) 112px;
   grid-template-rows: auto auto;
   align-items: center;
-  column-gap: 8px;
+  column-gap: var(--sp-2);
   row-gap: 0;
   width: 100%;
-  padding: 8px;
+  padding: var(--sp-1) var(--sp-2);
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   background: transparent;
@@ -1998,9 +2005,9 @@ input {
   display: inline-flex;
   align-items: baseline;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--sp-1);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -2047,7 +2054,7 @@ input {
 
 .mode-code {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: 0.03em;
   color: var(--muted);
 }
@@ -2076,7 +2083,7 @@ input {
 }
 
 .mode-example {
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.4;
   color: var(--muted);
   letter-spacing: 0.005em;
@@ -2091,11 +2098,11 @@ input {
 .mode-person {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: 0;
   margin-top: 2px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.35;
   color: var(--ink-soft);
 }
@@ -2144,14 +2151,14 @@ input {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
 .person-genotypes {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink);
   text-align: right;
 }
@@ -2163,21 +2170,21 @@ input {
 .person-risk-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--sp-1);
   margin-top: 8px;
 }
 
 .person-risk-grid > span {
   display: grid;
   gap: 2px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   letter-spacing: var(--track-label);
 }
 
 .person-risk-grid strong {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--ink);
   letter-spacing: var(--track);
@@ -2189,9 +2196,9 @@ input {
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   padding: 2px 4px;
   border: 1px solid;
@@ -2231,7 +2238,7 @@ input {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  padding: 16px;
+  padding: var(--sp-4);
 }
 
 .status-border-Compatible {
@@ -2254,7 +2261,7 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-bottom: 4px;
 }
 
@@ -2267,7 +2274,7 @@ input {
 
 .mode-explanation {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--ink-soft);
 }
@@ -2276,11 +2283,11 @@ input {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px dashed var(--line);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -2288,7 +2295,7 @@ input {
   font-family: var(--mono);
   /* A data value, not a heading: it keeps its 17px even though the section
      heading above it is now smaller. */
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
   color: var(--accent);
   letter-spacing: var(--track);
@@ -2297,7 +2304,7 @@ input {
 
 .panel-lede {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -2306,7 +2313,7 @@ input {
   list-style: none;
   margin: 12px 0 0;
   padding: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .individual-list-head,
@@ -2319,14 +2326,14 @@ input {
      bar, and the bar read as a rule struck through it. The bar now spans
      line two under the text, so no track has a floor to defend. */
   grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
-  column-gap: 12px;
+  column-gap: var(--sp-3);
   align-items: start;
 }
 
 .individual-list-head {
   padding-bottom: 8px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: var(--track-label);
   color: var(--muted);
@@ -2357,7 +2364,7 @@ input {
 .individual-row .individual-genotype {
   min-width: 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.6;
   color: var(--ink-soft);
 }
@@ -2402,7 +2409,7 @@ input {
 }
 
 .individual-bar .bar-fill.is-carrier {
-  background: var(--warn);
+  background: var(--accent);
 }
 
 .individual-bar .bar-fill.is-risk {
@@ -2424,7 +2431,7 @@ input {
 .individual-pick {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   width: 100%;
   min-height: 24px;
   padding: 0;
@@ -2432,7 +2439,7 @@ input {
   background: transparent;
   color: var(--ink);
   text-align: left;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .individual-pick:focus-visible {
@@ -2471,7 +2478,7 @@ input {
   background: var(--panel);
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
 }
@@ -2482,9 +2489,9 @@ input {
 }
 
 .evidence-chip.is-carrier {
-  border-color: var(--warn);
-  background: var(--warn-soft);
-  color: var(--warn);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .evidence-chip.is-risk {
@@ -2506,7 +2513,7 @@ input {
   .individual-list-head,
   .individual-row {
     grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
-    column-gap: 8px;
+    column-gap: var(--sp-2);
   }
   .individual-bar {
     height: 3px;
@@ -2518,7 +2525,7 @@ input {
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink);
   cursor: pointer;
 }
@@ -2532,7 +2539,7 @@ input {
 .conflict-label {
   display: block;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--alert);
   margin-bottom: 4px;
@@ -2541,12 +2548,12 @@ input {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .conflict-chip {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   border: 1px solid var(--alert-line);
   background: var(--alert-soft);
   color: var(--alert);
@@ -2562,7 +2569,7 @@ input {
 
 .inline-warn {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.4;
   color: var(--warn);
 }
@@ -2571,7 +2578,7 @@ input {
   margin: 12px 0 0;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -2583,14 +2590,14 @@ input {
 .person-line {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .person-chip {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-xs);
@@ -2603,34 +2610,34 @@ input {
   margin: 12px 0 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .posterior-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--sp-2);
+  font-size: 0.8125rem;
 }
 
 .genotype-name {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: 0;
 }
 
 .posterior-value {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
 
 .tag {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   padding: 2px 4px;
   border: 1px solid;
@@ -2671,7 +2678,7 @@ input {
 }
 
 .bar-fill.is-carrier {
-  background: var(--ok);
+  background: var(--accent);
 }
 
 .risk-readout {
@@ -2681,13 +2688,13 @@ input {
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px dashed var(--line);
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
 }
 
 .risk-readout strong {
   font-family: var(--mono);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
   color: var(--accent);
   letter-spacing: var(--track);
@@ -2704,12 +2711,12 @@ input {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .offspring-head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -2717,7 +2724,7 @@ input {
   width: 100%;
   border-collapse: collapse;
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .risk-table th {
@@ -2725,7 +2732,7 @@ input {
   font-weight: 500;
   color: var(--muted);
   padding: 4px 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
 }
 
@@ -2743,14 +2750,14 @@ input {
 
 .footnote {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.42;
   color: var(--muted);
 }
 
 .slider-row {
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
   margin-top: 12px;
 }
 
@@ -2758,14 +2765,14 @@ input {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--sp-2);
+  font-size: 0.8125rem;
   color: var(--ink);
 }
 
 .slider-head output {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
@@ -2786,7 +2793,7 @@ input {
 }
 
 .slider-hint {
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.35;
   color: var(--muted);
 }
@@ -2794,17 +2801,17 @@ input {
 .editor {
   margin-top: 12px;
   display: grid;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .field {
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .field > span {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -2813,11 +2820,11 @@ input {
 .field select,
 .field textarea {
   width: 100%;
-  padding: 8px;
+  padding: var(--sp-2);
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .field textarea {
@@ -2854,7 +2861,7 @@ input {
   background: transparent;
   padding: 8px 4px;
   min-height: 24px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
@@ -2883,17 +2890,17 @@ input {
 .toggle-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   border: 1px solid var(--line-control);
   background: var(--paper);
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   border-radius: var(--r-xs);
   cursor: pointer;
   user-select: none;
@@ -2915,14 +2922,14 @@ input {
 
 .relationship-block {
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
 .relationship-title {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -2930,42 +2937,42 @@ input {
 .relation-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .partner-field {
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .relation-empty {
   margin: 0;
   padding: 4px 8px;
   border: 1px solid var(--line);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .partner-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .partner-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 4px 4px 4px 8px;
   border: 1px solid var(--line-strong);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink);
 }
 
 .partner-sex {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -2981,7 +2988,7 @@ input {
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
 }
 
@@ -2993,7 +3000,7 @@ input {
 .link-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .link-row select {
@@ -3003,13 +3010,13 @@ input {
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
 .relation-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.4;
   color: var(--muted);
 }
@@ -3017,7 +3024,7 @@ input {
 .editor-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 /* ---------- Footer + toast ---------- */
@@ -3027,11 +3034,11 @@ input {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 24px;
+  gap: var(--sp-6);
   padding: 12px 16px;
   border-top: 1px solid var(--line-strong);
   background: var(--panel-deep);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--ink-soft);
 }
@@ -3048,7 +3055,7 @@ input {
 
 .footer-meta {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
@@ -3129,26 +3136,26 @@ input {
 
 .fatal-error-inner p {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--ink-soft);
 }
 
 .fatal-error-detail {
   margin: 0 0 16px;
-  padding: 12px;
+  padding: var(--sp-3);
   background: var(--alert-soft);
   border: 1px solid var(--alert-line);
   color: var(--alert);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .fatal-error-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -3176,10 +3183,11 @@ input {
   }
 
   .mode-tail {
+    grid-column: 3 / -1;
     display: grid;
     grid-template-columns: 24px 40px;
     align-items: center;
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   .mode-posterior-label {
@@ -3232,7 +3240,7 @@ input {
   }
 
   .brand-text span {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .case-index {
@@ -3307,6 +3315,18 @@ input {
     min-width: 0;
     flex-wrap: wrap;
   }
+
+  .chart-footer .ped-key {
+    flex-wrap: wrap;
+  }
+
+  .chart-footer .ped-key li {
+    white-space: normal;
+  }
+
+  .chart-owner-row .autosave-note {
+    display: none;
+  }
 }
 
 @media (max-width: 840px) {
@@ -3326,7 +3346,7 @@ input {
     position: sticky;
     top: 0;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: var(--sp-3);
     padding: 8px 12px;
   }
 
@@ -3421,7 +3441,7 @@ input {
 
   .app-footer {
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
 
@@ -3436,7 +3456,7 @@ input {
   .chart-footer {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
 
@@ -3450,7 +3470,7 @@ input {
    share one line. Every target keeps its 24px floor. */
 @media (max-width: 460px) {
   .topbar {
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   /* The blurb is a caption; on a 320px line the teaching-case menu already
@@ -3460,7 +3480,7 @@ input {
   }
 
   .brand {
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   /* The mark and the name are the identity; the subtitle is decoration. */
@@ -3469,16 +3489,16 @@ input {
   }
 
   .topbar-actions {
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
   .topbar-actions .text-button {
     padding: 4px 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .topbar-actions .text-button.with-icon {
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
   /* The command palette collapses to its icon on a phone. The label stays in
@@ -3487,7 +3507,7 @@ input {
   .topbar-actions .palette-trigger {
     width: 24px;
     min-width: 24px;
-    padding: 4px;
+    padding: var(--sp-1);
   }
 
   .topbar-actions .palette-trigger span {
@@ -3508,25 +3528,25 @@ input {
 
   .workspace {
     padding: 8px 12px 12px;
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   .chart-head {
-    gap: 4px;
+    gap: var(--sp-1);
     padding-bottom: 0;
     margin-bottom: 4px;
   }
 
   .chart-owner-row {
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
   .chart-owner-row .autosave-note {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .chart-name-row {
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   .chart-name-scroll,
@@ -3539,7 +3559,7 @@ input {
   }
 
   .case-actions {
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
   /* The four chart actions take the full row on a phone and wrap inside it;
@@ -3550,8 +3570,8 @@ input {
   }
 
   .case-actions .small-button {
-    gap: 4px;
-    padding: 4px;
+    gap: var(--sp-1);
+    padding: var(--sp-1);
   }
 
   .verdict-strip {
@@ -3561,19 +3581,19 @@ input {
 
   .summary-chip,
   .chip-count {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .summary-chip {
-    gap: 4px;
+    gap: var(--sp-1);
   }
 
   .summary-chip.is-lead .chip-count {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 
   .verdict-mode {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 }
 
@@ -3826,7 +3846,7 @@ input {
 .banner-slot {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   flex: none;
   min-height: 28px;
 }
@@ -3844,7 +3864,7 @@ input {
 
   .workspace {
     padding: 8px 16px 8px;
-    gap: 8px;
+    gap: var(--sp-2);
   }
 
   .verdict-strip {
@@ -3861,12 +3881,12 @@ input {
 
   .case-note {
     padding-top: 8px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .app-footer {
     padding: 4px 16px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .app-footer .footer-meta {
@@ -3874,7 +3894,7 @@ input {
   }
 
   .panel {
-    padding: 16px;
+    padding: var(--sp-4);
   }
 
   .mode-row {
@@ -3922,7 +3942,7 @@ input {
   align-items: stretch;
   gap: 0;
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 24px;
   background: var(--panel-deep);
   border-bottom: 1px solid var(--line-strong);
   overflow-x: auto;
@@ -3952,13 +3972,13 @@ input {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex: 0 0 auto;
   max-width: 210px;
   padding: 0 8px 0 12px;
   border-right: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
@@ -3977,7 +3997,7 @@ input {
   min-height: 24px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0;
   padding: 0;
   border: 0;
@@ -4040,7 +4060,7 @@ input {
   height: 24px;
   margin-right: -4px;
   padding: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
   color: var(--muted);
   background: transparent;
@@ -4070,7 +4090,7 @@ input {
   height: 24px;
   margin-left: 4px;
   padding: 0 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--muted);
   background: var(--panel-deep);
   border: 1px solid transparent;
@@ -4087,7 +4107,7 @@ input {
 
 .library-empty {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--muted);
 }
 
@@ -4103,7 +4123,7 @@ input {
 details.mode-detail > summary.mode-detail-summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   min-height: 24px;
   cursor: pointer;
   list-style: none;
@@ -4121,28 +4141,28 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 .mode-detail-summary-meta {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-left: auto;
 }
 .mode-detail-summary-hint {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .mode-detail-posterior {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 .partner-summary,
 .remove-summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   min-height: 24px;
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
   list-style: none;
@@ -4157,12 +4177,12 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 
 .library-group {
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .library-group-title {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: var(--track-label);
   color: var(--muted);
@@ -4204,7 +4224,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 .family-open {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--sp-2);
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -4218,7 +4238,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink);
 }
 
@@ -4228,7 +4248,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 
 .family-meta {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 
@@ -4241,7 +4261,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   display: flex;
   flex-direction: column;
   min-width: 168px;
-  padding: 4px;
+  padding: var(--sp-1);
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
@@ -4252,7 +4272,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   padding: 8px 12px;
   text-align: left;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink);
   background: transparent;
   border: 0;
@@ -4273,25 +4293,25 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 .family-confirm {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
-  padding: 8px;
-  font-size: 13px;
+  padding: var(--sp-2);
+  font-size: 0.8125rem;
   color: var(--ink);
 }
 
 .inline-confirm {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink);
 }
 
 .danger-button {
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--paper);
   background: var(--alert);
   border: 0;
@@ -4363,7 +4383,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 .topbar-center {
   flex: 1 1 auto;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   min-width: 0;
 }
 
@@ -4374,9 +4394,9 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 .preset-picker-trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 4px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-soft);
   background: var(--panel);
   border: 1px solid var(--line-control);
@@ -4409,7 +4429,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   width: min(460px, calc(100vw - 32px));
   max-height: min(70vh, 520px);
   overflow-y: auto;
-  padding: 4px;
+  padding: var(--sp-1);
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
@@ -4429,7 +4449,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 .preset-menu-item {
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--sp-3);
   align-items: start;
   width: 100%;
   padding: 8px 12px;
@@ -4456,7 +4476,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: var(--sp-6);
   background: var(--paper);
 }
 
@@ -4475,7 +4495,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 
 .canvas-empty-inner p {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -4484,7 +4504,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -4521,7 +4541,7 @@ p {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--muted);
@@ -4564,7 +4584,7 @@ p {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
   padding: 16px 16px 12px;
   border-bottom: 1px solid var(--line);
 }
@@ -4578,14 +4598,14 @@ p {
 
 .notebook-head p {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .notebook-history {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .notebook-close {
@@ -4610,7 +4630,7 @@ p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 8px 12px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
@@ -4632,10 +4652,10 @@ p {
 .note-tool {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   min-height: 28px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
   background: transparent;
   border: 1px solid transparent;
@@ -4657,10 +4677,10 @@ p {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   min-height: 27px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
   border: 1px solid transparent;
   border-radius: var(--r-xs);
@@ -4684,14 +4704,14 @@ p {
 
 .note-zoom {
   margin-left: auto;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .note-zoom-level {
   min-width: 38px;
   text-align: center;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -4704,7 +4724,7 @@ p {
 .notebook-editor {
   min-height: 100%;
   outline: none;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.65;
   color: var(--ink);
   overflow-wrap: break-word;
@@ -4747,11 +4767,11 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
   padding: 8px 16px;
   border-top: 1px solid var(--line);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -4766,7 +4786,7 @@ p {
 
 .quick-add-modal code {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   padding: 0 4px;
   border-radius: var(--r-xs);
   border: 1px solid var(--line);
@@ -4776,9 +4796,9 @@ p {
 .quick-add-preview {
   margin: 12px 0 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: 0.75rem;
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
   max-height: 140px;
   overflow: auto;
 }
@@ -4790,7 +4810,7 @@ p {
 .quick-add-preview {
   color: var(--ink-soft);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* --- Gene-informed model suggestions ------------------------------------- */
@@ -4798,13 +4818,13 @@ p {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0;
 }
 
 .gx-suggest-label {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track);
   color: var(--muted);
 }
@@ -4829,7 +4849,7 @@ p {
   min-height: 24px;
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -4839,15 +4859,15 @@ p {
   margin: 12px 0 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .advisor-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: 0.75rem;
 }
 
 .advisor-person {
@@ -4877,7 +4897,7 @@ details.panel > summary.panel-head::after {
   content: '+';
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
   color: var(--muted);
 }
@@ -4902,11 +4922,11 @@ details.panel[open] > summary.panel-head::after {
 
 .command-input {
   width: 100%;
-  padding: 12px;
+  padding: var(--sp-3);
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .command-list {
@@ -4923,7 +4943,7 @@ details.panel[open] > summary.panel-head::after {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
   padding: 8px 12px;
   border: 0;
   background: transparent;
@@ -4940,7 +4960,7 @@ details.panel[open] > summary.panel-head::after {
   margin: 12px 0 2px;
   padding: 0 12px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 0.6875rem;
   letter-spacing: var(--track);
   color: var(--muted);
 }
@@ -4955,13 +4975,13 @@ details.panel[open] > summary.panel-head::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .command-list kbd,
 .shortcuts-sheet kbd {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
   border: 1px solid var(--line);
   border-bottom-width: 2px;
@@ -4973,7 +4993,7 @@ details.panel[open] > summary.panel-head::after {
 .command-foot {
   margin: 8px 0 0;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -4988,7 +5008,7 @@ details.panel[open] > summary.panel-head::after {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .shortcuts-sheet .gx-table {
@@ -4999,7 +5019,7 @@ details.panel[open] > summary.panel-head::after {
   padding-bottom: 8px;
   text-align: left;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: var(--track);
   color: var(--muted);
 }
@@ -5023,7 +5043,9 @@ details.panel[open] > summary.panel-head::after {
   top: 0;
   z-index: var(--z-rail-head);
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
+  min-height: var(--rail-head-h);
+  align-content: start;
   padding: 12px 16px 8px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
@@ -5044,7 +5066,7 @@ details.panel[open] > summary.panel-head::after {
   border: 0;
   border-right: 1px solid var(--line);
   background: transparent;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ink-soft);
 }
 
@@ -5066,8 +5088,8 @@ details.panel[open] > summary.panel-head::after {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: 0.75rem;
   min-width: 0;
 }
 
@@ -5081,7 +5103,7 @@ details.panel[open] > summary.panel-head::after {
 .rail-person span {
   flex: 0 0 auto;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -5089,7 +5111,7 @@ details.panel[open] > summary.panel-head::after {
 .form-error {
   margin: 0 0 8px;
   color: var(--alert);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
@@ -5128,14 +5150,14 @@ details.panel[open] > summary.panel-head::after {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .ev-step {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .ev-step-index {
@@ -5146,7 +5168,7 @@ details.panel[open] > summary.panel-head::after {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-circle);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 1;
 }
 
@@ -5169,14 +5191,14 @@ details.panel[open] > summary.panel-head::after {
 .ev-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   min-height: 220px;
 }
 
 .ev-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -5185,12 +5207,12 @@ details.panel[open] > summary.panel-head::after {
 .ev-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 2px 4px;
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   background: var(--panel);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .ev-chip-remove {
@@ -5203,7 +5225,7 @@ details.panel[open] > summary.panel-head::after {
   min-width: 24px;
   min-height: 24px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1;
 }
 
@@ -5213,7 +5235,7 @@ details.panel[open] > summary.panel-head::after {
 
 .ev-marker {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   /* A coordinate or a disambiguated VCF id is one long token; it must wrap
      inside the dialog instead of widening it. */
@@ -5240,7 +5262,7 @@ details.panel[open] > summary.panel-head::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 6px 8px;
   cursor: pointer;
 }
@@ -5258,8 +5280,8 @@ details.panel[open] > summary.panel-head::after {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--paper);
@@ -5268,7 +5290,7 @@ details.panel[open] > summary.panel-head::after {
 .ev-config-name-row {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--sp-2);
   flex: 1 1 100%;
 }
 
@@ -5321,7 +5343,7 @@ details.panel[open] > summary.panel-head::after {
   margin-left: auto;
   flex: 0 0 auto;
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1;
   color: var(--muted);
 }
@@ -5345,7 +5367,7 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-summary {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -5357,7 +5379,7 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-validation {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -5369,7 +5391,7 @@ details[open].gx-catalogue-genes > summary::after {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -5377,21 +5399,21 @@ details[open].gx-catalogue-genes > summary::after {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .ev-mapping-controls label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+  gap: var(--sp-1);
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
 .ev-mapping-controls input,
 .ev-mapping-controls select {
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   padding: 4px 8px;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
@@ -5405,7 +5427,7 @@ details[open].gx-catalogue-genes > summary::after {
 
 .ev-no-usable {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--warn-deep);
   border-left: 2px solid var(--warn-line);
   padding-left: 8px;
@@ -5414,16 +5436,16 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-summary li {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .ev-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
@@ -5431,28 +5453,28 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
 .ev-declared {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 
 .ev-declared-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .ev-review-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -5463,7 +5485,7 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-review-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
@@ -5496,7 +5518,7 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-haplotype-toggle {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -5510,7 +5532,7 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-haplotype {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 8px 12px;
   /* Full border plus tint, matching the other evidence cards. */
   border: 1px solid var(--accent-line);
@@ -5522,7 +5544,7 @@ details[open].gx-catalogue-genes > summary::after {
 .gx-haplotype-vectors {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -5533,14 +5555,14 @@ details[open].gx-catalogue-genes > summary::after {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
 }
 
 .ev-haplotype-vector,
 .gx-haplotype-vector {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
