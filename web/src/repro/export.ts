@@ -16,6 +16,7 @@ import type { DatasetRecord } from '../types/genomics';
 import type { DosageTable, MarkerEvidenceRequest } from '../genomics/markerEvidence';
 import { MAX_EXACT_ASSIGNMENTS } from '../engine/genetics';
 import { formatPercent } from '../utils/percent';
+import { plural } from '../utils/plural';
 
 /** Kept in step with package.json by hand; one string is cheaper than a build step. */
 export const APP_VERSION = '0.1.0';
@@ -162,7 +163,9 @@ export function buildSnapshot(input: SnapshotInput): ReproducibilitySnapshot {
     // count — which droppedCount already carries — survives.
     const dropped = redacted
       ? table && table.unusable > 0
-        ? [`${table.unusable} call(s) were not read as evidence.`]
+        ? [
+            `${plural(table.unusable, 'call')} ${table.unusable === 1 ? 'was' : 'were'} not read as evidence.`,
+          ]
         : []
       : (table?.warnings ?? []);
     return {

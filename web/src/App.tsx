@@ -1,8 +1,7 @@
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, startTransition, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PedigreeCanvas, PedigreeKey } from './components/PedigreeCanvas';
 import { Inspector } from './components/Inspector';
 import { LibraryRail } from './components/LibraryRail';
-import { Notebook } from './components/Notebook';
 import { PresetPicker } from './components/PresetPicker';
 import { QuickAdd } from './components/QuickAdd';
 import { CommandPalette, type PaletteCommand } from './components/CommandPalette';
@@ -12,9 +11,6 @@ import { ThemeMenu } from './components/ThemeMenu';
 import { WorkspaceNav, type Workspace } from './components/WorkspaceNav';
 import { WorkspaceInfo } from './components/WorkspaceInfo';
 import { GenomicPanel } from './components/GenomicPanel';
-import { GenomeWorkspace } from './components/GenomeWorkspace';
-import { InheritanceWorkspace } from './components/InheritanceWorkspace';
-import { GenomicImport } from './components/GenomicImport';
 import { GenomicLegend } from './components/GenomicControls';
 import { useGenomics } from './genomics/useGenomics';
 import { openGenomicStore } from './genomics/store';
@@ -129,6 +125,21 @@ import {
   type TabsReadCache,
 } from './utils/tabs';
 import { evaluatePedigree, evaluatePedigreeAsync, evaluatePedigreeLean, loadSolver, solverBackend, SolverDeadlineError, SolverSupersededError, WORKER_THRESHOLD, type LeanUpdate, type SolverBackend } from './wasm/engine';
+
+const GenomeWorkspace = lazy(() =>
+  import('./components/GenomeWorkspace').then((module) => ({ default: module.GenomeWorkspace })),
+);
+const InheritanceWorkspace = lazy(() =>
+  import('./components/InheritanceWorkspace').then((module) => ({
+    default: module.InheritanceWorkspace,
+  })),
+);
+const GenomicImport = lazy(() =>
+  import('./components/GenomicImport').then((module) => ({ default: module.GenomicImport })),
+);
+const Notebook = lazy(() =>
+  import('./components/Notebook').then((module) => ({ default: module.Notebook })),
+);
 
 /** A complete restorable view of a chart, including what the user was looking at. */
 interface Snapshot extends ChartState {
@@ -1167,6 +1178,18 @@ export default function App() {
   const persons = activeTab?.persons ?? [];
   const couples = activeTab?.couples ?? [];
   const [workspace, setWorkspace] = useState<Workspace>('Pedigree');
+  /** Workspaces visited once stay mounted; their chunks load on first visit. */
+  const [visitedWorkspaces, setVisitedWorkspaces] = useState<Set<Workspace>>(
+    () => new Set<Workspace>(['Pedigree']),
+  );
+  useEffect(() => {
+    setVisitedWorkspaces((current) => {
+      if (current.has(workspace)) return current;
+      const next = new Set(current);
+      next.add(workspace);
+      return next;
+    });
+  }, [workspace]);
   const [importOpen, setImportOpen] = useState(false);
   // Genomics and Inheritance belong to the chart, not to the browser: person ids
   // are local to a chart, so a marker declared for one family must not appear as
@@ -4400,6 +4423,23 @@ export default function App() {
       </header>
 
       <div className={`shell ${workspace === 'Pedigree' ? '' : 'is-wide'}`}>
+        <LibraryRail
+          families={families}
+          activeFamilyId={activeTab?.familyId ?? null}
+          onOpen={openSavedFamily}
+          onRename={(family) => {
+            // Record the row this Rename belongs to before focus moves into
+            // the dialog: the shell restore falls back to this row's open
+            // button when the tracked opener (the context-menu item that
+            // launched it) is already unmounted. See `renameRestoreFamilyId`.
+            renameRestoreFamilyId.current = family.id;
+            setRenameTarget(family);
+            setRenameName(family.name);
+            setRenameError('');
+          }}
+          onDelete={deleteFamily}
+          onTogglePin={togglePin}
+        />
         <div className="main-column">
           <div className="main-column-banners">
           {unreadableStoreText && (
@@ -4914,15 +4954,18 @@ export default function App() {
             role="tabpanel"
             aria-labelledby="ws-tab-Genomics"
           >
-            {activeTab ? (
-              <GenomeWorkspace
-                api={genomics}
-                persons={persons}
-                onOpenImport={() => setImportOpen(true)}
-                chartTitles={chartTitlesByWorkbench(tabs, families)}
-                liveScopes={heldWorkbenches(tabs, families)}
-              />
-            ) : (
+            {activeTab && visitedWorkspaces.has('Genomics') && (
+              <Suspense fallback={null}>
+                <GenomeWorkspace
+                  api={genomics}
+                  persons={persons}
+                  onOpenImport={() => setImportOpen(true)}
+                  chartTitles={chartTitlesByWorkbench(tabs, families)}
+                  liveScopes={heldWorkbenches(tabs, families)}
+                />
+              </Suspense>
+            )}
+            {!activeTab && (
               <p className="panel-note">
                 Open or create a chart to use the genomic workbench. Genomic data belongs to a
                 chart, so there is nothing to import or attach without one.
@@ -4937,7 +4980,9 @@ export default function App() {
             role="tabpanel"
             aria-labelledby="ws-tab-Inheritance"
           >
-            <InheritanceWorkspace
+            {visitedWorkspaces.has('Inheritance') && (
+              <Suspense fallback={null}>
+                <InheritanceWorkspace
               api={genomics}
               persons={persons}
               report={report}
@@ -4950,8 +4995,10 @@ export default function App() {
               weighByQuality={weighByQuality}
               onWeighByQuality={setWeighByQuality}
               onEvidence={setDeclaredMarkers}
-              onFocusMode={(mode) => activeTabId && patchTab(activeTabId, { focusedMode: mode })}
-            />
+                onFocusMode={(mode) => activeTabId && patchTab(activeTabId, { focusedMode: mode })}
+              />
+            </Suspense>
+            )}
           </main>
           </div>
         </div>
@@ -5015,28 +5062,13 @@ export default function App() {
             </span>
           </div>
         </div>
-
-        <LibraryRail
-          families={families}
-          activeFamilyId={activeTab?.familyId ?? null}
-          onOpen={openSavedFamily}
-          onRename={(family) => {
-            // Record the row this Rename belongs to before focus moves into
-            // the dialog: the shell restore falls back to this row's open
-            // button when the tracked opener (the context-menu item that
-            // launched it) is already unmounted. See `renameRestoreFamilyId`.
-            renameRestoreFamilyId.current = family.id;
-            setRenameTarget(family);
-            setRenameName(family.name);
-            setRenameError('');
-          }}
-          onDelete={deleteFamily}
-          onTogglePin={togglePin}
-        />
-        {/* DOM order is chart-first (main, inspector, library) so keyboard and screen-reader users reach the chart before the saved-chart rail; named grid areas keep the desktop layout library | main | inspector. */}
       </div>
 
-      <GenomicImport api={genomics} open={importOpen} onClose={() => setImportOpen(false)} />
+      {importOpen && (
+        <Suspense fallback={null}>
+          <GenomicImport api={genomics} open={importOpen} onClose={() => setImportOpen(false)} />
+        </Suspense>
+      )}
 
       <CommandPalette
         open={paletteOpen}
@@ -5103,29 +5135,33 @@ export default function App() {
         </p>
       </footer>
 
-      <Notebook
-        open={notebookOpen && Boolean(activeTab)}
-        chartId={activeTab?.id ?? ''}
-        chartTitle={activeTab?.title ?? ''}
-        html={activeTab?.notes ?? ''}
-        onChange={(html) => commitChart({ notes: sanitiseNoteHtml(html) }, { key: 'notes' })}
-        onClose={() => {
-          // FINAL-FIX-STORAGE 3: closing the notebook ends the `notes`
-          // session (two separated note edits = two undo steps). The
-          // `.notebook` focusout branch covers blur-out; this covers a
-          // close with focus still in the editor (×/Escape).
-          endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
-          setNotebookOpen(false);
-        }}
-        // The pagehide flush commits the note, then persists the tabs
-        // synchronously: the debounced tab write would lose it to a frozen tab.
-        onFlush={persistTabsNow}
-        storageError={notebookStorageError(persistFailures)}
-        onUndo={undo}
-        onRedo={redo}
-        canUndo={Boolean(history?.past.length)}
-        canRedo={Boolean(history?.future.length)}
-      />
+      {notebookOpen && Boolean(activeTab) && (
+        <Suspense fallback={null}>
+          <Notebook
+            open={notebookOpen && Boolean(activeTab)}
+            chartId={activeTab?.id ?? ''}
+            chartTitle={activeTab?.title ?? ''}
+            html={activeTab?.notes ?? ''}
+            onChange={(html) => commitChart({ notes: sanitiseNoteHtml(html) }, { key: 'notes' })}
+            onClose={() => {
+              // FINAL-FIX-STORAGE 3: closing the notebook ends the `notes`
+              // session (two separated note edits = two undo steps). The
+              // `.notebook` focusout branch covers blur-out; this covers a
+              // close with focus still in the editor (×/Escape).
+              endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
+              setNotebookOpen(false);
+            }}
+            // The pagehide flush commits the note, then persists the tabs
+            // synchronously: the debounced tab write would lose it to a frozen tab.
+            onFlush={persistTabsNow}
+            storageError={notebookStorageError(persistFailures)}
+            onUndo={undo}
+            onRedo={redo}
+            canUndo={Boolean(history?.past.length)}
+            canRedo={Boolean(history?.future.length)}
+          />
+        </Suspense>
+      )}
 
       {linkPeople?.a && linkPeople.b && linkTarget && (
         <div

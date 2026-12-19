@@ -10,7 +10,7 @@
 import { analyzePedigree as analyzeWithTypeScript } from '../engine/genetics';
 import type { LeanReport, SolveRequest, WorkerEngine } from '../engine/solver.worker';
 import { MODES, type AnalysisReport, type PedigreeInput } from '../types/genetics';
-import { normaliseReport, sanitiseInput } from './sanitise';
+import { isUsableReport, normaliseReport, sanitiseInput } from './sanitise';
 
 export type SolverBackend = 'wasm' | 'typescript' | 'loading';
 
@@ -60,88 +60,6 @@ export async function loadSolver(): Promise<SolverBackend> {
     return backend;
   })();
   return loading;
-}
-
-/**
- * A report the UI can render.
- *
- * The report crosses a boundary, so its shape is checked before it reaches
- * the components. A stale module or a renamed field must degrade to the
- * reference engine, never to a blank page: every field the UI reads without a
- * guard is checked here, not just the arrays at the top level.
- */
-function isUsableReport(report: unknown): report is AnalysisReport {
-  if (!report || typeof report !== 'object') return false;
-  const candidate = report as Partial<AnalysisReport>;
-  if (typeof candidate.schemaVersion !== 'number') return false;
-  if (!Array.isArray(candidate.modes) || candidate.modes.length === 0) return false;
-  // The App renders each warning and conflict as a React child; an object
-  // element would throw into the ErrorBoundary instead of showing a notice.
-  if (!Array.isArray(candidate.warnings)) return false;
-  if (!candidate.warnings.every((warning) => typeof warning === 'string')) return false;
-  if (!Array.isArray(candidate.individuals)) return false;
-  if (!Array.isArray(candidate.modelPosterior)) return false;
-  if (!Array.isArray(candidate.targetModelPosterior)) return false;
-  if (
-    !candidate.individuals.every(
-      (person) => person && typeof person.id === 'string' && typeof person.label === 'string',
-    )
-  ) {
-    return false;
-  }
-  // A weight becomes "37%" prose. A NaN or Infinity would print as such, and a
-  // structured-cloned worker reply really can carry either, so both posterior
-  // lists are refused unless every weight is finite.
-  if (
-    !candidate.modelPosterior.every(
-      (entry) =>
-        entry &&
-        typeof entry.mode === 'string' &&
-        typeof entry.weight === 'number' &&
-        Number.isFinite(entry.weight),
-    )
-  ) {
-    return false;
-  }
-  if (
-    !candidate.targetModelPosterior.every(
-      (entry) =>
-        entry &&
-        typeof entry.id === 'string' &&
-        typeof entry.label === 'string' &&
-        Array.isArray(entry.posterior) &&
-        entry.posterior.every(
-          (weight) =>
-            weight &&
-            typeof weight.mode === 'string' &&
-            typeof weight.weight === 'number' &&
-            Number.isFinite(weight.weight),
-        ),
-    )
-  ) {
-    return false;
-  }
-  return candidate.modes.every(
-    (mode) =>
-      mode &&
-      typeof mode.mode === 'string' &&
-      typeof mode.status === 'string' &&
-      Array.isArray(mode.conflicts) &&
-      mode.conflicts.every((conflict) => typeof conflict === 'string') &&
-      Array.isArray(mode.individuals) &&
-      mode.individuals.every(
-        (person) =>
-          person &&
-          typeof person.id === 'string' &&
-          Array.isArray(person.posteriors) &&
-          typeof person.carrierRisk === 'number',
-      ) &&
-      typeof mode.explanation === 'string' &&
-      (mode.target == null ||
-        (typeof mode.target.id === 'string' && Array.isArray(mode.target.posteriors))) &&
-      (mode.couple == null ||
-        (typeof mode.couple.partnerId === 'string' && Boolean(mode.couple.childRisk))),
-  );
 }
 
 const LEAN_MODES: ReadonlySet<unknown> = new Set(MODES.map((mode) => mode.id));

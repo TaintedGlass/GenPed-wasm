@@ -49,7 +49,7 @@ describe('diffImports', () => {
     expect(diff.markersGained).toBe(1);
     expect(diff.markersLost).toBe(1);
     const lines = describeDiff(diff).join(' ');
-    expect(lines).toContain('1 call(s) added, 1 removed, 1 changed');
+    expect(lines).toContain('1 call added, 1 removed, 1 changed');
     expect(lines).toContain('stop being evidence');
   });
 

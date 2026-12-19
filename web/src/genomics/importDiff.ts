@@ -10,6 +10,7 @@
  * genotype or status changed is not gained or lost, it changed.
  */
 import type { GenotypeCall } from '../types/genomics';
+import { plural } from '../utils/plural';
 
 /** The parts of a call that a diff cares about, kept small on purpose. */
 export interface CallSignature {
@@ -90,7 +91,7 @@ export function describeDiff(diff: ImportDiff): string[] {
   const lines: string[] = [];
   if (diff.callsBefore > 0) {
     lines.push(
-      `Compared with the dataset already loaded: ${diff.callsGained} call(s) added, ${diff.callsLost} removed, ${diff.callsChanged} changed.`,
+      `Compared with the dataset already loaded: ${plural(diff.callsGained, 'call')} added, ${diff.callsLost} removed, ${diff.callsChanged} changed.`,
     );
     lines.push(
       `Markers: ${diff.markersGained} added, ${diff.markersLost} removed, ${diff.markersAfter} in the file.`,
@@ -101,7 +102,9 @@ export function describeDiff(diff: ImportDiff): string[] {
       );
     }
   } else {
-    lines.push(`First dataset in this browser: ${diff.callsAfter} call(s), ${diff.markersAfter} marker(s).`);
+    lines.push(
+      `First dataset in this browser: ${plural(diff.callsAfter, 'call')}, ${plural(diff.markersAfter, 'marker')}.`,
+    );
   }
   if (diff.truncated) {
     lines.push(

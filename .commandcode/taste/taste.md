@@ -1,0 +1,1 @@
+- Prefers the work done in a single agent thread without subagents, to conserve tokens. Confidence: 0.6

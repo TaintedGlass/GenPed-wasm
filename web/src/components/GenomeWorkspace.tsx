@@ -11,6 +11,7 @@ import { runQuery } from '../genomics/store';
 import { EXPORT_LIMIT, viewToCsv } from '../genomics/csv';
 import { PAGE_SIZE, type GenomicsApi } from '../genomics/useGenomics';
 import { downloadText, slug } from '../utils/export';
+import { plural } from '../utils/plural';
 import { WorkspaceInfo } from './WorkspaceInfo';
 import { IconX } from './icons';
 import type { Person } from '../types/genetics';
@@ -184,8 +185,8 @@ export function GenomeWorkspace({
         <strong>An earlier import belongs to no chart yet</strong>
         <ul>
           <li>
-            {api.legacy.dataset.name}: {api.legacy.calls.toLocaleString()} call(s) for{' '}
-            {api.legacy.dataset.individuals.length} person(s), imported before each chart kept its
+            {api.legacy.dataset.name}: {plural(api.legacy.calls, 'call')} for{' '}
+            {plural(api.legacy.dataset.individuals.length, 'person', 'people')}, imported before each chart kept its
             own genomic workbench.
           </li>
           <li>

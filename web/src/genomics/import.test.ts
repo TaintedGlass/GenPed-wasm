@@ -621,7 +621,7 @@ describe('parseGenomicFile: VCF lines wider than the header', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.calls.map((call) => call.sample)).toEqual(['S1']);
-    expect(outcome.result.warnings.join(' ')).toContain('extra cell(s) were ignored');
+    expect(outcome.result.warnings.join(' ')).toContain('extra cell was ignored');
   });
 });
 

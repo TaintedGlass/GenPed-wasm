@@ -59,6 +59,52 @@ const INSET_X = 34;
 const INSET_TOP = 34;
 const INSET_BOTTOM = 64;
 
+/**
+ * Split into grapheme clusters and truncate by estimated display width.
+ *
+ * A CJK character or emoji is roughly twice as wide as a Latin one, and
+ * slicing a string by code units can split a multi-codepoint emoji. The budget
+ * is expressed in Latin-character widths.
+ */
+const labelSegmenter =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+function labelGraphemes(text: string): string[] {
+  if (labelSegmenter) return Array.from(labelSegmenter.segment(text), (part) => part.segment);
+  return Array.from(text);
+}
+
+function labelWidth(grapheme: string): number {
+  if (/\p{Extended_Pictographic}/u.test(grapheme)) return 2;
+  if (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/u.test(grapheme)) {
+    return 2;
+  }
+  if (/\p{Mark}/u.test(grapheme)) return 0;
+  return 1;
+}
+
+function truncateLabel(label: string, budget: number): string {
+  const parts = labelGraphemes(label);
+  let used = 0;
+  for (let index = 0; index < parts.length; index += 1) {
+    const width = labelWidth(parts[index]);
+    if (used + width > budget) {
+      if (index === 0) return `${parts[0]}…`;
+      let cut = index;
+      let kept = used;
+      while (cut > 1 && kept + 1 > budget) {
+        cut -= 1;
+        kept -= labelWidth(parts[cut]);
+      }
+      return `${parts.slice(0, cut).join('')}…`;
+    }
+    used += width;
+  }
+  return label;
+}
+
 function shapeFor(person: Person, fill: string, colors: ThemeColors) {
   const strokeProps = {
     stroke: colors.ink,
@@ -1143,10 +1189,7 @@ export function PedigreeCanvas({
               : `, ${twinZygosity} twin of ${twin?.label}`
             : '';
           const labelSlot = labelSlots.get(person.id) ?? 24;
-          const labelText =
-            person.label.length > labelSlot
-              ? `${person.label.slice(0, Math.max(1, labelSlot - 1))}…`
-              : person.label;
+          const labelText = truncateLabel(person.label, labelSlot);
 
           return (
             <g

@@ -8,6 +8,7 @@
  * rather than a guess, and says so in `warnings`.
  */
 import type { CallRow, Marker } from '../types/genomics';
+import { plural } from '../utils/plural';
 
 /** Which allele the user has declared disease-associated. */
 export type DiseaseAllele = 'REF' | 'ALT';
@@ -225,7 +226,7 @@ export function observeDosages(
 
   if (belowFloor > 0) {
     warnings.push(
-      `${belowFloor} call(s) scored below the quality floor of ${floor} and were not read as evidence.`,
+      `${plural(belowFloor, 'call')} scored below the quality floor of ${floor} and ${belowFloor === 1 ? 'was' : 'were'} not read as evidence.`,
     );
   }
 

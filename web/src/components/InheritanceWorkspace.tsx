@@ -15,6 +15,7 @@ import { WorkspaceInfo } from './WorkspaceInfo';
 import { genotypeDistribution } from '../genomics/filters';
 import { loadGeneCatalogue } from '../genomics/catalogue';
 import { formatPercentCell } from '../utils/percent';
+import { plural } from '../utils/plural';
 import { modeStatusSummary } from '../utils/modeStatus';
 import type { DosageTable } from '../genomics/markerEvidence';
 import {
@@ -869,7 +870,7 @@ export function InheritanceWorkspace({
             {declaredHere && declaredTable && (
               <p className="gx-muted gx-small">
                 Evidence in force for {openMarker}:{' '}
-                {Object.keys(declaredTable.observed_dosages).length} usable call(s),{' '}
+                {plural(Object.keys(declaredTable.observed_dosages).length, 'usable call')},{' '}
                 {declaredTable.unusable} not used, error rate {declaredTable.evidence_error_rate}
                 {declaredEntry?.minQuality
                   ? `, quality floor ${declaredEntry.minQuality}`

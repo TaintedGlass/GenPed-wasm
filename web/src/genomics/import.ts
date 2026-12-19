@@ -17,6 +17,7 @@ import {
   type Marker,
 } from '../types/genomics';
 import { normaliseChromosome } from './filters';
+import { countWord, plural } from '../utils/plural';
 
 export interface ParsedImport {
   markers: Marker[];
@@ -106,7 +107,10 @@ function rowWarnings(): RowWarnings {
     },
     flush() {
       if (suppressed === 0) return sample;
-      return [...sample, `${suppressed} more row warning(s) were not listed.`];
+      return [
+        ...sample,
+        `${plural(suppressed, 'more row warning')} ${suppressed === 1 ? 'was' : 'were'} not listed.`,
+      ];
     },
   };
 }
@@ -697,8 +701,9 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
     return { ok: false, error: tooManySamples(limits.samples) };
   }
   if (samples.length !== sampleColumns.length) {
+    const duplicateColumns = sampleColumns.length - samples.length;
     warnings.push(
-      `${sampleColumns.length - samples.length} duplicate or unnamed sample column(s) were read once.`,
+      `${plural(duplicateColumns, 'duplicate or unnamed sample column')} ${duplicateColumns === 1 ? 'was' : 'were'} read once.`,
     );
   }
 
@@ -736,8 +741,9 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
     // extra genotypes silently dropped; say so instead.
     const expectedCells = 9 + sampleColumns.length;
     if (cells.length > expectedCells) {
+      const extraCells = cells.length - expectedCells;
       rowNotes.add(
-        `Line ${i + 1} has ${cells.length} columns but the header names ${expectedCells}; the extra cell(s) were ignored.`,
+        `Line ${i + 1} has ${cells.length} columns but the header names ${expectedCells}; the extra ${countWord(extraCells, 'cell')} ${extraCells === 1 ? 'was' : 'were'} ignored.`,
       );
     }
     const chromosome = normaliseChromosome(unescapeFormulaGuard(cells[0]));
@@ -883,20 +889,24 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
     }
   }
 
-  if (duplicates > 0) warnings.push(`${duplicates} duplicate marker/call record(s) were skipped.`);
+  if (duplicates > 0) {
+    warnings.push(
+      `${plural(duplicates, 'duplicate marker/call record')} ${duplicates === 1 ? 'was' : 'were'} skipped.`,
+    );
+  }
   if (disambiguated > 0) {
     warnings.push(
-      `${disambiguated} VCF record(s) reused a marker ID for a different variant; they were kept under a coordinate-qualified ID.`,
+      `${plural(disambiguated, 'VCF record')} reused a marker ID for a different variant; they were kept under a coordinate-qualified ID.`,
     );
   }
   if (unrepresentedAlleles > 0) {
     warnings.push(
-      `${unrepresentedAlleles} call(s) carried a second ALT allele this import cannot name; they were recorded as missing rather than mapped onto ALT1.`,
+      `${plural(unrepresentedAlleles, 'call')} carried a second ALT allele this import cannot name; they were recorded as missing rather than mapped onto ALT1.`,
     );
   }
   if (unrecognisedVcf > 0) {
     warnings.push(
-      `${unrecognisedVcf} genotype cell(s) could not be read and were recorded as Missing.`,
+      `${plural(unrecognisedVcf, 'genotype cell')} could not be read and ${unrecognisedVcf === 1 ? 'was' : 'were'} recorded as Missing.`,
     );
   }
   if (!statedAssembly && !options.assembly) {
@@ -966,13 +976,15 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
 
   const warnings: string[] = [];
   if (duplicateFields.size > 0) {
+    const fields = [...duplicateFields];
     warnings.push(
-      `The header repeats the ${[...duplicateFields].join(', ')} column(s); only the first was used.`,
+      `The header repeats the ${fields.join(', ')} ${countWord(fields.length, 'column')}; only the first was used.`,
     );
   }
   if (metadataColumns.size > 0) {
+    const fields = [...metadataColumns];
     warnings.push(
-      `The header column(s) ${[...metadataColumns].join(', ')} name file metadata, not a person, and were not imported.`,
+      `The header ${countWord(fields.length, 'column')} ${fields.join(', ')} ${fields.length === 1 ? 'names' : 'name'} file metadata, not a person, and ${fields.length === 1 ? 'was' : 'were'} not imported.`,
     );
   }
   if (!longFormat) {
@@ -984,7 +996,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
     );
     if (ignored.length > 0) {
       warnings.push(
-        `The header column(s) ${ignored.join(', ')} name call fields, but a wide table writes calls in sample columns; they were ignored.`,
+        `The header ${countWord(ignored.length, 'column')} ${ignored.join(', ')} ${ignored.length === 1 ? 'names' : 'name'} call fields, but a wide table writes calls in sample columns; ${ignored.length === 1 ? 'it was' : 'they were'} ignored.`,
       );
     }
   }
@@ -1021,7 +1033,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   const seenSamples = new Set(samples);
   if (!longFormat && samples.length !== sampleColumns.length) {
     warnings.push(
-      `${sampleColumns.length - samples.length} duplicate sample column name(s) were read once.`,
+      `${plural(sampleColumns.length - samples.length, 'duplicate sample column name')} ${sampleColumns.length - samples.length === 1 ? 'was' : 'were'} read once.`,
     );
   }
   let statedAssembly: string | null = null;
@@ -1256,10 +1268,14 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
     }
   }
 
-  if (duplicates > 0) warnings.push(`${duplicates} duplicate marker/call record(s) were skipped.`);
+  if (duplicates > 0) {
+    warnings.push(
+      `${plural(duplicates, 'duplicate marker/call record')} ${duplicates === 1 ? 'was' : 'were'} skipped.`,
+    );
+  }
   if (disambiguated > 0) {
     warnings.push(
-      `${disambiguated} marker row(s) reused a marker ID for a different variant; they were kept under a coordinate-qualified ID.`,
+      `${plural(disambiguated, 'marker row')} reused a marker ID for a different variant; they were kept under a coordinate-qualified ID.`,
     );
   }
   if (unterminatedQuote) {
@@ -1267,7 +1283,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   }
   if (unrecognised > 0) {
     warnings.push(
-      `${unrecognised} genotype cell(s) could not be read and were recorded as Missing.`,
+      `${plural(unrecognised, 'genotype cell')} could not be read and ${unrecognised === 1 ? 'was' : 'were'} recorded as Missing.`,
     );
   }
   if (!statedAssembly && !options.assembly) {
@@ -1276,7 +1292,9 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   warnings.push(...rowNotes.flush());
   const unannotated = markers.filter((marker) => !marker.gene).length;
   if (unannotated > 0) {
-    warnings.push(`${unannotated} marker(s) carry no gene annotation. They stay searchable and filterable.`);
+    warnings.push(
+      `${plural(unannotated, 'marker')} ${unannotated === 1 ? 'carries' : 'carry'} no gene annotation. They stay searchable and filterable.`,
+    );
   }
   const outcome = finish(
     markers,
@@ -1369,14 +1387,14 @@ export function applySampleMap(
 
   if (dropped.size > 0) {
     warnings.push(
-      `${dropped.size} sample column(s) were not mapped to a person and were skipped: ${[...dropped]
+      `${plural(dropped.size, 'sample column')} ${dropped.size === 1 ? 'was' : 'were'} not mapped to a person and ${dropped.size === 1 ? 'was' : 'were'} skipped: ${[...dropped]
         .slice(0, 6)
         .join(', ')}${dropped.size > 6 ? '…' : ''}`,
     );
   }
   if (duplicateCalls > 0) {
     warnings.push(
-      `${duplicateCalls} call(s) were duplicates after sample mapping (two samples mapped to one person); the first was kept.`,
+      `${plural(duplicateCalls, 'call')} ${duplicateCalls === 1 ? 'was a duplicate' : 'were duplicates'} after sample mapping (two samples mapped to one person); the first was kept.`,
     );
   }
 

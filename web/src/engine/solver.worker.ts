@@ -15,7 +15,7 @@
  */
 
 import { analyzePedigree } from './genetics';
-import { sanitiseInput } from '../wasm/sanitise';
+import { isUsableReport, sanitiseInput } from '../wasm/sanitise';
 import type {
   AnalysisReport,
   InheritanceMode,
@@ -99,25 +99,6 @@ function loadWasm(): Promise<WasmGlue | null> {
     }
   })();
   return wasmLoad;
-}
-
-/**
- * The shape check the full reply needs before it leaves the worker.
- *
- * The main thread validates reports again before painting them; this guard is
- * only here so a stale module falls back to the reference engine inside the
- * worker instead of shipping an unusable report.
- */
-function isUsableReport(report: unknown): report is AnalysisReport {
-  if (!report || typeof report !== 'object') return false;
-  const candidate = report as Partial<AnalysisReport>;
-  return (
-    Array.isArray(candidate.modes) &&
-    candidate.modes.length > 0 &&
-    candidate.modes.every(
-      (mode) => mode && typeof mode.status === 'string' && Array.isArray(mode.individuals),
-    )
-  );
 }
 
 export interface SolveOutcome {

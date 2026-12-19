@@ -38,6 +38,7 @@ import {
 } from '../genomics/configurations';
 import { takeImportIntent, type ImportTemplate } from './importIntent';
 import { IconX } from './icons';
+import { lockBodyScroll, useDialogFocus } from '../utils/dialogFocus';
 
 interface Props {
   api: GenomicsApi;
@@ -313,20 +314,6 @@ export function ImportWizard({ api, open, onClose }: Props) {
     return () => window.clearTimeout(timer);
   }, [open, step]);
 
-  useEffect(() => {
-    if (!open) return;
-    const node = dialogRef.current;
-    if (!node) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        close();
-      }
-    };
-    node.addEventListener('keydown', onKey);
-    return () => node.removeEventListener('keydown', onKey);
-  });
-
   // Pre-fill the sample map only when the sample set changes, never on every
   // render: a mapping the user edited must survive a keystroke elsewhere.
   const mappedSamples = useRef('');
@@ -388,6 +375,12 @@ export function ImportWizard({ api, open, onClose }: Props) {
       );
     }
   };
+
+  useEffect(() => {
+    if (!open) return;
+    return lockBodyScroll();
+  }, [open]);
+  useDialogFocus(open, dialogRef, close);
 
   if (!open) return null;
 

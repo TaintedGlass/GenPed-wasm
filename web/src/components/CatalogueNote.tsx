@@ -13,6 +13,7 @@ import {
   significanceLabel,
   type CuratedMarker,
 } from '../genomics/catalogue';
+import { plural } from '../utils/plural';
 
 interface Props {
   /** The rsID being looked at. */
@@ -90,7 +91,7 @@ export function CatalogueNote({ rs }: Props) {
             <span className="gx-muted"> · {marker.reviewStatus}</span>
           ) : null}
           {marker.submitters ? (
-            <span className="gx-muted"> · {marker.submitters} submitter(s)</span>
+            <span className="gx-muted"> · {plural(marker.submitters, 'submitter')}</span>
           ) : null}
         </dd>
         <dt>Mode of inheritance</dt>

@@ -60,7 +60,7 @@ export function WorkspaceInfo({ kind }: Props) {
         className="info-button"
         aria-label={`How to use ${help.label}: what it does, what it will not do, and tips`}
         aria-expanded={open}
-        aria-controls={id}
+        aria-controls={open ? id : undefined}
         onClick={() => {
           if (pinned) {
             dismiss();
@@ -84,13 +84,13 @@ export function WorkspaceInfo({ kind }: Props) {
       {open && (
         <Panel id={id} label={help.label} maxHeight={room} offset={offset}>
           <p>{help.purpose}</p>
-          <h5>What it will not tell you</h5>
+          <p className="info-panel-title">What it will not tell you</p>
           <ul>
             {help.limits.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-          <h5>Getting going</h5>
+          <p className="info-panel-title">Getting going</p>
           <ul>
             {help.tips.map((line) => (
               <li key={line}>{line}</li>

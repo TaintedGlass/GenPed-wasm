@@ -10,6 +10,7 @@ import { rawLine } from './csv';
 import { emptySampleMap } from './sampleMap';
 import { normaliseChromosome } from './filters';
 import { emptyStatusCounts } from '../types/genomics';
+import { countWord, plural } from '../utils/plural';
 import {
   canonicalHeader,
   detectDelimiter,
@@ -351,7 +352,7 @@ function renameSamples(parsed: ParsedImport, samples: Record<string, string>): v
   parsed.calls = calls;
   if (collapsed > 0) {
     parsed.warnings.push(
-      `${collapsed} call(s) collided when sample labels were renamed; the first of each pair was kept.`,
+      `${plural(collapsed, 'call')} collided when sample labels were renamed; the first of each pair was kept.`,
     );
   }
   recountStats(parsed);
@@ -381,7 +382,7 @@ function applyVcfMapping(
     outcome.result.calls = keptCalls;
     if (dropped > 0) {
       outcome.result.warnings.push(
-        `${dropped} sample column(s) were skipped by the sample mapping.`,
+        `${plural(dropped, 'sample column')} ${dropped === 1 ? 'was' : 'were'} skipped by the sample mapping.`,
       );
     }
   }
@@ -622,21 +623,23 @@ function applyPlinkMapping(
   outcome.result.columns = [];
   if (withoutCoordinates > 0) {
     outcome.result.warnings.push(
-      `${withoutCoordinates} PLINK variant(s) carry no coordinates and were imported on chromosome 0 at position 0.`,
+      `${plural(withoutCoordinates, 'PLINK variant')} ${withoutCoordinates === 1 ? 'carries' : 'carry'} no coordinates and ${withoutCoordinates === 1 ? 'was' : 'were'} imported on chromosome 0 at position 0.`,
     );
   }
   if (partial > 0) {
     outcome.result.warnings.push(
-      `${partial} PLINK dosage cell(s) named only one allele and were recorded as missing. Export allele columns (--recode AD) to keep heterozygous calls.`,
+      `${plural(partial, 'PLINK dosage cell')} named only one allele and ${partial === 1 ? 'was' : 'were'} recorded as missing. Export allele columns (--recode AD) to keep heterozygous calls.`,
     );
   }
   if (unreadable > 0) {
     outcome.result.warnings.push(
-      `${unreadable} PLINK dosage cell(s) were out of range and were recorded as missing.`,
+      `${plural(unreadable, 'PLINK dosage cell')} ${unreadable === 1 ? 'was' : 'were'} out of range and ${unreadable === 1 ? 'was' : 'were'} recorded as missing.`,
     );
   }
   if (unlabelled > 0) {
-    outcome.result.warnings.push(`${unlabelled} PLINK row(s) had no sample identifier and were skipped.`);
+    outcome.result.warnings.push(
+      `${plural(unlabelled, 'PLINK row')} had no sample identifier and ${unlabelled === 1 ? 'was' : 'were'} skipped.`,
+    );
   }
   return outcome;
 }
@@ -675,16 +678,18 @@ function applyTableMapping(
     (column) => !mappedValues.includes(column),
   );
   if (unusedCanonical.length > 0) {
+    const fields = [...new Set(unusedCanonical)];
     warnings.push(
-      `The header column(s) ${[...new Set(unusedCanonical)].join(', ')} name fields that were not mapped and were not read.`,
+      `The header ${countWord(fields.length, 'column')} ${fields.join(', ')} ${fields.length === 1 ? 'names' : 'name'} fields that were not mapped and ${fields.length === 1 ? 'was' : 'were'} not read.`,
     );
   }
   const metadataColumns = header.filter((column) =>
     METADATA_HEADERS.has(column.trim().toLowerCase().replace(/^#/, '')),
   );
   if (metadataColumns.length > 0) {
+    const fields = [...new Set(metadataColumns)];
     warnings.push(
-      `The header column(s) ${[...new Set(metadataColumns)].join(', ')} name file metadata, not a person, and were not imported.`,
+      `The header ${countWord(fields.length, 'column')} ${fields.join(', ')} ${fields.length === 1 ? 'names' : 'name'} file metadata, not a person, and ${fields.length === 1 ? 'was' : 'were'} not imported.`,
     );
   }
 
@@ -743,7 +748,7 @@ function applyTableMapping(
   }
   if (options.layout === 'wide' && (hasSample || hasGenotype)) {
     warnings.push(
-      'The table shape was set to wide, so the mapped sample and genotype column(s) were ignored: a wide table reads one column per person.',
+      'The table shape was set to wide, so the mapped sample and genotype columns were ignored: a wide table reads one column per person.',
     );
   } else if (options.layout === undefined && hasSample !== hasGenotype) {
     warnings.push(

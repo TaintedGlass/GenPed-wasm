@@ -35,6 +35,17 @@ interface Props {
 const MIN_NOTE_ZOOM = 0.6;
 const MAX_NOTE_ZOOM = 2.4;
 const MAX_IMAGE_EDGE = 1400;
+
+/** Count user-perceived characters, not UTF-16 code units. */
+function countGraphemes(text: string): number {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    let count = 0;
+    for (const _segment of segmenter.segment(text)) count += 1;
+    return count;
+  }
+  return Array.from(text).length;
+}
 /**
  * How long typing settles before the note is sanitised and committed.
  *
@@ -541,7 +552,7 @@ export function Notebook({
                 : 'Changes save automatically. Ctrl + wheel zooms the note.')}
           </span>
           <span className="notebook-count">
-            {html.replace(/<[^>]*>/g, '').trim().length} characters
+            {countGraphemes(html.replace(/<[^>]*>/g, '').trim())} characters
           </span>
         </footer>
       </section>

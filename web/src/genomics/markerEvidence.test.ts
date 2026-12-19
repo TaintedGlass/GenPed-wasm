@@ -142,7 +142,7 @@ describe('observeDosages: quality floor', () => {
     const table = ask([scored('p1', 'A/A', 12), scored('p2', 'T/A', 55)], 'ALT', 0, 20);
     expect(table.observed_dosages).toEqual({ p2: 1 });
     expect(table.warnings.join(' ')).toContain('below the quality floor of 20');
-    expect(table.warnings.join(' ')).toContain('1 call(s)');
+    expect(table.warnings.join(' ')).toContain('1 call');
     // The count of unusable calls is a number, because one sentence can stand
     // for a whole batch dropped by the floor.
     expect(table.unusable).toBe(1);
@@ -158,7 +158,7 @@ describe('observeDosages: quality floor', () => {
   it('never rejects a call for lacking a score', () => {
     const table = ask([call('p1', 'A/A'), scored('p2', 'T/A', 5)], 'ALT', 0, 20);
     expect(table.observed_dosages).toEqual({ p1: 2 });
-    expect(table.warnings.join(' ')).toContain('1 call(s)');
+    expect(table.warnings.join(' ')).toContain('1 call');
     expect(table.unusable).toBe(1);
   });
 

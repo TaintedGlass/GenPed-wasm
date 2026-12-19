@@ -18,6 +18,7 @@
  * declaration so the chart state keeps it.
  */
 import type { MarkerEvidenceRecord } from '../types/genetics';
+import { plural } from '../utils/plural';
 import type { CallRow } from '../types/genomics';
 import type { EvidenceDraft } from './evidenceWorkflow';
 import { EMPTY_FILTER } from './filters';
@@ -283,7 +284,7 @@ export async function collectDeclaredEvidence(
       const shortfall = result.total - result.rows.length;
       table.unusable += shortfall;
       table.warnings.push(
-        `${shortfall} call(s) for ${request.markerId} were not read: the query stopped at ${result.rows.length} rows.`,
+        `${plural(shortfall, 'call')} for ${request.markerId} ${shortfall === 1 ? 'was' : 'were'} not read: the query stopped at ${result.rows.length} rows.`,
       );
     }
     kept.push(request);

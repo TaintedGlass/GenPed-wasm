@@ -8,6 +8,7 @@
 import { hasObservation } from '../types/genomics';
 import type { ParsedImport } from './import';
 import type { ColumnMapping } from './mapping';
+import { plural } from '../utils/plural';
 
 export interface ImportValidation {
   records: number;
@@ -104,18 +105,22 @@ export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): Im
   if (duplicateMarkers.length > 0) {
     const shown = duplicateMarkers.slice(0, 6).join(', ');
     warnings.push(
-      `${duplicateMarkers.length} marker id(s) appear more than once: ${shown}${duplicateMarkers.length > 6 ? '…' : ''}`,
+      `${plural(duplicateMarkers.length, 'marker id')} ${duplicateMarkers.length === 1 ? 'appears' : 'appear'} more than once: ${shown}${duplicateMarkers.length > 6 ? '…' : ''}`,
     );
   }
   if (invalidGenotypes > 0) {
-    warnings.push(`${invalidGenotypes} genotype value(s) could not be read and are not usable calls.`);
+    warnings.push(
+      `${plural(invalidGenotypes, 'genotype value')} could not be read and ${invalidGenotypes === 1 ? 'is' : 'are'} not usable calls.`,
+    );
   }
   if (missingValues > 0) {
-    warnings.push(`${missingValues} call(s) carry no genotype (no-call, not tested or missing).`);
+    warnings.push(
+      `${plural(missingValues, 'call')} ${missingValues === 1 ? 'carries' : 'carry'} no genotype (no-call, not tested or missing).`,
+    );
   }
   if (unrecognisedColumns.length > 0) {
     warnings.push(
-      `${unrecognisedColumns.length} column(s) were not mapped: ${unrecognisedColumns.slice(0, 6).join(', ')}${unrecognisedColumns.length > 6 ? '…' : ''}`,
+      `${plural(unrecognisedColumns.length, 'column')} ${unrecognisedColumns.length === 1 ? 'was' : 'were'} not mapped: ${unrecognisedColumns.slice(0, 6).join(', ')}${unrecognisedColumns.length > 6 ? '…' : ''}`,
     );
   }
 
