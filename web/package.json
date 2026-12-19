@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "start": "vite --open",
+    "start": "vite preview --open",
     "build": "tsc --noEmit && vite build",
     "build:wasm": "node scripts/build-wasm.mjs",
     "preview": "vite preview",

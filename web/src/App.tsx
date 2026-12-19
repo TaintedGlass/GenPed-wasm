@@ -128,7 +128,7 @@ import {
   type TabsRead,
   type TabsReadCache,
 } from './utils/tabs';
-import { evaluatePedigree, evaluatePedigreeAsync, evaluatePedigreeLean, loadSolver, solverBackend, WORKER_THRESHOLD, type LeanUpdate, type SolverBackend } from './wasm/engine';
+import { evaluatePedigree, evaluatePedigreeAsync, evaluatePedigreeLean, loadSolver, solverBackend, SolverSupersededError, WORKER_THRESHOLD, type LeanUpdate, type SolverBackend } from './wasm/engine';
 
 /** A complete restorable view of a chart, including what the user was looking at. */
 interface Snapshot extends ChartState {
@@ -1121,6 +1121,8 @@ export default function App() {
    * sheet too, so the auto-fit effect must not grow it straight back.
    */
   const suppressSheetFit = useRef(false);
+  /** Tabs whose sheet the user deliberately enlarged, so auto-fit leaves it alone. */
+  const manuallyGrown = useRef(new Set<string>());
 
   /** Forget undo history for tabs a merge closed; keep every open one. */
   const pruneClosedHistories = (openTabs: FamilyTab[]) => {
@@ -1235,11 +1237,29 @@ export default function App() {
   const [backend, setBackend] = useState<SolverBackend>(solverBackend());
   useEffect(() => {
     let cancelled = false;
-    void loadSolver().then((resolved) => {
-      if (!cancelled) setBackend(resolved);
-    });
+    const load = () => {
+      if (cancelled) return;
+      void loadSolver().then((resolved) => {
+        if (!cancelled) setBackend(resolved);
+      });
+    };
+    // Fetch and compile the Wasm solver once the browser is idle, instead of
+    // competing with fonts and the first chart paint on mount.
+    const idle = (window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    }).requestIdleCallback;
+    if (typeof idle === 'function') {
+      const handle = idle(load, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback?.(handle);
+      };
+    }
+    const timer = window.setTimeout(load, 1200);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, []);
 
@@ -1293,6 +1313,8 @@ export default function App() {
    * solve when it settles. Everything else keeps the full path.
    */
   const lastSolveKeyRef = useRef<{ structure: string; config: string } | null>(null);
+  /** Solver-relevant fields of the last render, to spot a label-only keystroke. */
+  const personGeneticsRef = useRef<string | null>(null);
   /** Bumped for every lean request and every committed full report; older lean replies are dropped. */
   const leanSeqRef = useRef(0);
   // The report belongs to the tab that produced it: after a tab switch the old
@@ -1388,8 +1410,30 @@ export default function App() {
       tp: targetPartnerId,
     });
     const configKey = JSON.stringify(config);
+    // Only genetic fields change the answer; a label keystroke should not run a
+    // full solve on every character, so it waits briefly for typing to settle
+    // while the chart still repaints immediately.
+    const geneticsKey = JSON.stringify(
+      persons.map((person) => [
+        person.id,
+        person.sex,
+        person.affected,
+        person.obligate_carrier,
+        person.mother_id,
+        person.father_id,
+        person.twin_id,
+        person.twin_zygosity,
+      ]),
+    );
+    const previousGenetics = personGeneticsRef.current;
+    personGeneticsRef.current = geneticsKey;
     const previous = lastSolveKeyRef.current;
     lastSolveKeyRef.current = { structure: structureKey, config: configKey };
+    const textOnly =
+      previous !== null &&
+      previous.structure !== structureKey &&
+      previous.config === configKey &&
+      previousGenetics === geneticsKey;
     const configOnly =
       previous !== null && previous.structure === structureKey && previous.config !== configKey;
     const leanEligible =
@@ -1572,7 +1616,7 @@ export default function App() {
             store(solved.report, solved.engine);
           })
           .catch((error) => {
-            if (cancelled) return;
+            if (cancelled || error instanceof SolverSupersededError) return;
             console.warn('The background solver failed; keeping the last report.', error);
             markStale();
           });
@@ -1606,9 +1650,9 @@ export default function App() {
       }
       // The pull has settled when no new value has arrived for a moment; then
       // the full report catches up with everything the summary does not carry.
-      settle = window.setTimeout(solveBase, 250);
+      settle = window.setTimeout(solveBase, textOnly ? 300 : 250);
     } else {
-      settle = window.setTimeout(solveBase, 0);
+      settle = window.setTimeout(solveBase, textOnly ? 250 : 0);
     }
 
     return () => {
@@ -2151,13 +2195,17 @@ export default function App() {
       patchTab(activeTabId, { sheet: fit });
       return;
     }
-    if (rectContains(sheet, fit)) return;
-    // More people than the current sheet fits: enlarge it silently, outside
-    // history, so adding a person does not double the number of undo steps.
-    // And outside the merge-suppression vote (S3-1): the sheet never ends a
-    // suppression — this auto-fit must not disarm one either, and a
-    // deliberate grow arrives through `commitChart`.
-    patchTab(activeTabId, { sheet: unionRect(sheet, fit) });
+    // A sheet the user deliberately grew keeps its extra room; an auto-fitted
+    // sheet follows the pedigree both ways, so it can shrink again after a
+    // removed generation or a label that no longer parses as a row.
+    const grown = manuallyGrown.current.has(activeTabId);
+    const next = grown ? unionRect(sheet, fit) : fit;
+    if (rectContains(sheet, next) && rectContains(next, sheet)) return;
+    // Enlarge or shrink silently, outside history, so editing a person does
+    // not double the number of undo steps. And outside the merge-suppression
+    // vote (S3-1): the sheet never ends a suppression — this auto-fit must not
+    // disarm one either, and a deliberate grow arrives through `commitChart`.
+    patchTab(activeTabId, { sheet: next });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [persons]);
 
@@ -2474,6 +2522,7 @@ export default function App() {
    */
   const growChartSheet = (direction: SheetDirection) => {
     const current = sheet ?? fitSheet(Object.values(positions));
+    if (activeTabId) manuallyGrown.current.add(activeTabId);
     commitChart({ sheet: growSheet(current, direction) });
   };
 

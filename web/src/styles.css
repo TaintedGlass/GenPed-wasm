@@ -235,7 +235,7 @@ input {
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* ---------- Top bar ---------- */
@@ -2765,14 +2765,15 @@ input {
 
 .segmented {
   display: flex;
+  flex-wrap: wrap;
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .segmented button {
-  flex: 1;
+  flex: 1 1 auto;
   border: 0;
   border-right: 1px solid var(--line);
   background: transparent;
@@ -4882,13 +4883,14 @@ details.panel[open] > summary.panel-head::after {
 
 .rail-tabs {
   display: flex;
+  flex-wrap: wrap;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .rail-tabs button {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 28px;
   padding: 8px 2px;
   border: 0;
@@ -4896,6 +4898,10 @@ details.panel[open] > summary.panel-head::after {
   background: transparent;
   font-size: 12px;
   color: var(--ink-soft);
+}
+
+.rail-tabs button:focus-visible {
+  outline-offset: -2px;
 }
 
 .rail-tabs button:last-child {

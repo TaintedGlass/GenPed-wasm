@@ -16,8 +16,9 @@ const UNIT_GAP = 96;
 const ROW_HEIGHT = 152;
 
 function romanValue(label: string): number | null {
-  const prefix = label.split('-')[0]?.toUpperCase();
-  if (!prefix || !/^[IVX]+$/.test(prefix)) return null;
+  const match = /^([IVX]+)-\d+$/.exec(label.trim());
+  const prefix = match?.[1];
+  if (!prefix) return null;
   const values: Record<string, number> = { I: 1, V: 5, X: 10 };
   let total = 0;
   for (let i = 0; i < prefix.length; i += 1) {

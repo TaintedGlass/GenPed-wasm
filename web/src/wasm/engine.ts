@@ -252,10 +252,20 @@ export class SolverDeadlineError extends Error {
   }
 }
 
+/** A newer queued solve replaced this one before it ran. */
+export class SolverSupersededError extends Error {
+  constructor(message = 'A newer solve replaced this queued request.') {
+    super(message);
+    this.name = 'SolverSupersededError';
+  }
+}
+
 interface WorkerReply {
   id: number;
   /** The worker picked this request up; the deadline starts here, not at post. */
   started?: boolean;
+  /** A newer full request replaced this one before it started. */
+  superseded?: boolean;
   engine?: WorkerEngine;
   report?: unknown;
   lean?: LeanReport;
@@ -291,11 +301,18 @@ function getSolverWorker(): Worker | null {
       type: 'module',
     });
     solverWorker.onmessage = (event: MessageEvent<WorkerReply>) => {
-      const { id, started, engine, report, lean, error } = event.data;
+      const { id, started, superseded, engine, report, lean, error } = event.data;
       if (started) {
         // The solve left the queue: only now does its deadline begin, so a
         // deep queue cannot expire a request that never ran.
         pendingSolves.get(id)?.arm();
+        return;
+      }
+      if (superseded) {
+        const pending = pendingSolves.get(id);
+        if (!pending) return;
+        pendingSolves.delete(id);
+        pending.reject(new SolverSupersededError());
         return;
       }
       if (lean) {
@@ -472,7 +489,9 @@ export function evaluatePedigreeAsync(input: PedigreeInput): Promise<SolvedPedig
   }).catch((error) => {
     // A deadline is not a reason to re-run the same solve on the main thread:
     // that would freeze the page the worker exists to keep responsive.
-    if (error instanceof SolverDeadlineError) throw error;
+    if (error instanceof SolverDeadlineError || error instanceof SolverSupersededError) {
+      throw error;
+    }
     // The worker is an optimisation, not the only path: if it dies, answer on
     // the main thread rather than leaving the chart with no report at all.
     console.warn('The solver worker failed; solving on the main thread.', error);

@@ -42,6 +42,22 @@ if (!existsSync(resolve(webRoot, 'node_modules'))) {
   console.log('');
 }
 
+if (!existsSync(resolve(webRoot, 'dist', 'index.html'))) {
+  console.log('Building the app for first use. This can take a moment.');
+  console.log('');
+  const build = spawnSync('npm', ['run', 'build'], {
+    cwd: webRoot,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  if (build.status !== 0) {
+    console.error('');
+    console.error('The build failed. Read the messages above, then try again.');
+    process.exit(build.status ?? 1);
+  }
+  console.log('');
+}
+
 console.log('Starting GenPed. Your browser should open in a moment.');
 console.log('Keep this window open while you use the app; close it to stop the server.');
 console.log('');

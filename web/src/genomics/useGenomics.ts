@@ -430,6 +430,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
   }, []);
 
   const setSortKey = useCallback((key: SortKey) => {
+    setOffset(0);
     setSort((current) =>
       current.key === key
         ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' }

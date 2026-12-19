@@ -106,8 +106,33 @@ export function DatasetLibrary({
 
   const beginAttach = (record: DatasetRecord) => {
     setTarget(record);
-    // Same prefill as the import wizard: exact id, then exact label, else blank.
-    setSampleMap(suggestSampleMap(record.individuals, api.persons));
+    // Same prefill as the import wizard: exact id, then exact label, then the
+    // mapping a previous attachment used (when its person still exists here),
+    // then first unmatched people as the demo path guesses. Every select stays
+    // editable and "Skip this sample" remains an explicit choice.
+    let suggested = suggestSampleMap(record.individuals, api.persons);
+    const taken = new Set(Object.values(suggested));
+    const personIds = new Set(api.persons.map((person) => person.id));
+    const previous = api.attachmentsByDataset[record.id] ?? [];
+    for (const sample of record.individuals) {
+      if (Object.hasOwn(suggested, sample)) continue;
+      for (const attachment of previous) {
+        const personId = attachment.sampleMap?.[sample];
+        if (!personId || taken.has(personId) || !personIds.has(personId)) continue;
+        suggested = withSampleMapping(suggested, sample, personId);
+        taken.add(personId);
+        break;
+      }
+    }
+    let next = 0;
+    for (const sample of record.individuals) {
+      if (Object.hasOwn(suggested, sample)) continue;
+      while (next < api.persons.length && taken.has(api.persons[next].id)) next += 1;
+      if (next >= api.persons.length) break;
+      suggested = withSampleMapping(suggested, sample, api.persons[next].id);
+      taken.add(api.persons[next].id);
+    }
+    setSampleMap(Object.assign(Object.create(null), suggested));
     setNotice(null);
     setError(null);
   };

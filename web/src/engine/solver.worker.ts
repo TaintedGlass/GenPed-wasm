@@ -55,6 +55,8 @@ export interface SolveResponse {
   id: number;
   /** The request is being started now; the caller's deadline starts here. */
   started?: boolean;
+  /** A newer full request replaced this one before it started. */
+  superseded?: boolean;
   /** Which engine solved the request. Absent when no solve ran. */
   engine?: WorkerEngine;
   report?: AnalysisReport;
@@ -264,17 +266,47 @@ export function createSolveHandler(
       });
   };
 
+  let pendingFull: SolveRequest | null = null;
+  let fullBusy = false;
+  let fullScheduled = false;
+
+  const pumpFull = () => {
+    if (fullBusy || !pendingFull) return;
+    const request = pendingFull;
+    pendingFull = null;
+    fullBusy = true;
+    // Say it started now: the caller's deadline is armed by this message, so
+    // time spent queued behind a running solve is not counted against it.
+    port.postMessage({ id: request.id, started: true });
+    void solve(request.input)
+      .then((outcome) => reply(request, outcome))
+      .catch((error) => fail(request, error))
+      .finally(() => {
+        fullBusy = false;
+        if (!pendingFull) return;
+        fullScheduled = true;
+        schedule(() => {
+          fullScheduled = false;
+          pumpFull();
+        });
+      });
+  };
+
   return (data) => {
     const request = parseSolveRequest(data);
     if (!request) return;
     if (!request.lean) {
-      // Say it started before the solve: the caller's 20 s deadline is armed
-      // by this message, so time spent waiting in the queue is not counted
-      // against a solve the worker had not begun.
-      port.postMessage({ id: request.id, started: true });
-      void solve(request.input)
-        .then((outcome) => reply(request, outcome))
-        .catch((error) => fail(request, error));
+      // A burst of edits queues only the newest full solve: while one is
+      // running (or already scheduled), an older queued request is replaced
+      // and told it was superseded rather than run pointlessly.
+      if (pendingFull) port.postMessage({ id: pendingFull.id, superseded: true });
+      pendingFull = request;
+      if (fullBusy || fullScheduled) return;
+      fullScheduled = true;
+      schedule(() => {
+        fullScheduled = false;
+        pumpFull();
+      });
       return;
     }
     // A drag emits faster than a solve: keep only the newest position.

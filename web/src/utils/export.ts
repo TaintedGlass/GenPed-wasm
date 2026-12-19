@@ -8,6 +8,7 @@ import {
   personIdProblem,
 } from '../engine/relationships';
 import { personCapRefusal } from './families';
+import { resolveColors } from '../theme';
 
 function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
@@ -173,7 +174,7 @@ export async function exportPng(svg: SVGSVGElement, name = 'genped-pedigree'): P
         reject(new Error('Canvas is unavailable in this browser.'));
         return;
       }
-      context.fillStyle = '#fbfcf8';
+      context.fillStyle = resolveColors().paper;
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       canvas.toBlob((blob) => {

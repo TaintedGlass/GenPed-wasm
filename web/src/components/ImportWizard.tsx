@@ -606,9 +606,19 @@ export function ImportWizard({ api, open, onClose }: Props) {
     // A failed import's message must not reappear as the next attempt's verdict.
     setReport(null);
     setError(null);
-    // A parse only reaches step 4 unvalidated when the pending/demo path
-    // jumped it there. Recompute from the parse so step 3 is never a dead
-    // end; a re-parse from step 2 replaces this the moment it runs.
+    if (!source) {
+      // The pending/demo path jumped straight to step 4 without a loaded
+      // source here. There are no columns to map, so land back on the source
+      // step with the file name cleared rather than a dead end.
+      setFileName('');
+      setParsed(null);
+      setValidation(null);
+      setStep(1);
+      return;
+    }
+    // A parse only reaches step 4 unvalidated when the pending path jumped
+    // it there. Recompute from the parse so step 3 is never a dead end; a
+    // re-parse from step 2 replaces this the moment it runs.
     if (parsed && !validation) {
       setValidation(validateParsed(parsed, inferredMapping(parsed)));
     }
@@ -652,7 +662,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
         disabled={busy}
       />
       {busy && <span className="gx-file-name">Reading…</span>}
-      {!busy && fileName && <span className="gx-file-name">{fileName}</span>}
+      {!busy && source && fileName && <span className="gx-file-name">{fileName}</span>}
     </div>
   );
 
@@ -751,7 +761,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
             <section aria-label="Map columns">
               <h3>Map columns</h3>
               <p className="gx-muted">
-                {fileName
+                {source
                   ? `${fileName} · ${header.length} column${header.length === 1 ? '' : 's'}. Detected fields are editable; nothing is hidden.`
                   : 'Choose a file to fill this template, then correct any column it guessed wrong.'}
               </p>
@@ -1011,7 +1021,20 @@ export function ImportWizard({ api, open, onClose }: Props) {
                 </p>
               )}
               <div className="gx-wizard-actions">
-                <button type="button" className="small-button" onClick={() => setStep(2)}>
+                <button
+                  type="button"
+                  className="small-button"
+                  onClick={() => {
+                    if (source) {
+                      setStep(2);
+                      return;
+                    }
+                    setFileName('');
+                    setParsed(null);
+                    setValidation(null);
+                    setStep(1);
+                  }}
+                >
                   Back
                 </button>
                 {!validation && (

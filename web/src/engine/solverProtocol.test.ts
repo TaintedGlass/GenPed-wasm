@@ -258,28 +258,51 @@ describe('createSolveHandler', () => {
     expect(messages[1].engine).toBe('typescript');
   });
 
-  it('never coalesces full requests', async () => {
+  it('coalesces a burst of full requests to the newest queued one', async () => {
     const messages: SolveResponse[] = [];
-    const solve = vi.fn(async (): Promise<SolveOutcome> => ({
-      report: reportFixture(),
-      engine: 'typescript',
-    }));
+    const frames: (() => void)[] = [];
+    const resolvers: ((outcome: SolveOutcome) => void)[] = [];
+    const solve = vi.fn(
+      () =>
+        new Promise<SolveOutcome>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
     const handle = createSolveHandler(
       { postMessage: (message) => messages.push(message) },
-      { solve, schedule: (callback) => callback() },
+      { solve, schedule: (callback) => frames.push(callback) },
     );
 
     handle({ id: 1, input });
     handle({ id: 2, input });
-    await flush();
+    handle({ id: 3, input });
+    // Before any starts, only the newest survives the burst.
+    expect(messages).toEqual([
+      { id: 1, superseded: true },
+      { id: 2, superseded: true },
+    ]);
+    expect(frames).toHaveLength(1);
+    frames.shift()?.();
+    expect(solve).toHaveBeenCalledTimes(1);
+    expect(messages.at(-1)).toEqual({ id: 3, started: true });
 
+    // While 3 runs, a newer request waits for the next frame.
+    handle({ id: 4, input });
+    expect(frames).toHaveLength(0);
+
+    resolvers.shift()?.({ report: reportFixture(), engine: 'wasm' });
+    await flush();
+    expect(messages.filter((message) => message.report).map((message) => message.id)).toEqual([3]);
+    expect(frames).toHaveLength(1);
+
+    frames.shift()?.();
     expect(solve).toHaveBeenCalledTimes(2);
-    expect(
-      messages.filter((message) => message.report).map((message) => message.id),
-    ).toEqual([1, 2]);
-    expect(messages.every((message) => !message.started || message.report === undefined)).toBe(
-      true,
-    );
+    expect(messages.at(-1)).toEqual({ id: 4, started: true });
+    resolvers.shift()?.({ report: reportFixture(), engine: 'typescript' });
+    await flush();
+    expect(messages.filter((message) => message.report).map((message) => message.id)).toEqual([
+      3, 4,
+    ]);
     expect(messages.filter((message) => message.report).every((message) => !message.lean)).toBe(
       true,
     );

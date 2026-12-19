@@ -368,59 +368,6 @@ export function GenomeWorkspace({
         </div>
       )}
 
-      <DatasetLibrary
-          api={api}
-          onOpenImport={onOpenImport}
-          chartTitles={chartTitles}
-          liveScopes={liveScopes}
-        />
-
-      {qcError && (
-        <p className="gx-error" role="alert">
-          The sample and pair checks could not be read: {qcError}
-        </p>
-      )}
-      <QcPanel report={qc} labelOf={labelOf} sites={qc.sites} />
-      <MendelianPanel report={mendel} labelOf={labelOf} />
-
-      <CatalogueGenes
-        genes={api.dataset.genes}
-        onSelectGene={(gene) => api.setFilter({ gene, chromosome: null })}
-      />
-
-      <section className="gx-genome" aria-label="Chromosome summary">
-        <h3>
-          Whole genome <span className="gx-muted">— markers per chromosome</span>
-        </h3>
-        <ul className="gx-chrom-list">
-          {api.dataset.chromosomeCounts.map((entry) => {
-            const active = filter.chromosome === entry.chromosome;
-            return (
-              <li key={entry.chromosome}>
-                <button
-                  type="button"
-                  className={`gx-chrom-row ${active ? 'is-active' : ''}`}
-                  aria-pressed={active}
-                  onClick={() =>
-                    api.setFilter({ chromosome: active ? null : entry.chromosome, gene: null })
-                  }
-                >
-                  <span className="gx-chrom-name" title={`Chr ${entry.chromosome}`}>
-                    Chr {entry.chromosome}
-                  </span>
-                  <span
-                    className="gx-chrom-bar"
-                    style={{ width: `${Math.max(2, (entry.count / largestChromosome) * 100)}%` }}
-                    aria-hidden
-                  />
-                  <span className="gx-chrom-count">{entry.count.toLocaleString()}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
       <GenomicFilterBar
         filter={filter}
         chromosomes={api.dataset.chromosomeCounts}
@@ -518,6 +465,65 @@ export function GenomeWorkspace({
           {markerTotal.toLocaleString()} records for this marker.
         </p>
       )}
+
+      <DatasetLibrary
+        api={api}
+        onOpenImport={onOpenImport}
+        chartTitles={chartTitles}
+        liveScopes={liveScopes}
+      />
+
+      <details className="gx-checks gx-fold" open>
+        <summary className="gx-checks-head">
+          <h3>Sample checks</h3>
+          <span className="gx-small gx-muted">sample and pair checks, Mendelian consistency, genes</span>
+        </summary>
+        {qcError && (
+          <p className="gx-error" role="alert">
+            The sample and pair checks could not be read: {qcError}
+          </p>
+        )}
+        <QcPanel report={qc} labelOf={labelOf} sites={qc.sites} />
+        <MendelianPanel report={mendel} labelOf={labelOf} />
+
+        <CatalogueGenes
+          genes={api.dataset.genes}
+          onSelectGene={(gene) => api.setFilter({ gene, chromosome: null })}
+        />
+
+        <section className="gx-genome" aria-label="Chromosome summary">
+          <h3>
+            Whole genome <span className="gx-muted">— markers per chromosome</span>
+          </h3>
+          <ul className="gx-chrom-list">
+            {api.dataset.chromosomeCounts.map((entry) => {
+              const active = filter.chromosome === entry.chromosome;
+              return (
+                <li key={entry.chromosome}>
+                  <button
+                    type="button"
+                    className={`gx-chrom-row ${active ? 'is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() =>
+                      api.setFilter({ chromosome: active ? null : entry.chromosome, gene: null })
+                    }
+                  >
+                    <span className="gx-chrom-name" title={`Chr ${entry.chromosome}`}>
+                      Chr {entry.chromosome}
+                    </span>
+                    <span
+                      className="gx-chrom-bar"
+                      style={{ width: `${Math.max(2, (entry.count / largestChromosome) * 100)}%` }}
+                      aria-hidden
+                    />
+                    <span className="gx-chrom-count">{entry.count.toLocaleString()}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </details>
 
       {api.dataset.warnings.length > 0 && (
         <details className="gx-warnings">
