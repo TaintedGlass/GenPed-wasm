@@ -167,6 +167,18 @@ function storageKeys(storage: Storage): string[] {
   return keys;
 }
 
+/** When one stored lease key was last written, or null when missing or unreadable. */
+function storedLeaseAt(raw: string | null): number | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredLease>;
+    return typeof parsed.at === 'number' && Number.isFinite(parsed.at) ? parsed.at : null;
+  } catch {
+    // An unreadable lease protects nothing.
+    return null;
+  }
+}
+
 /** The leases on record, merged from every window's own key. */
 export function readWorkbenchLeases(storage: Storage | null = defaultStorage()): WorkbenchLeases {
   if (!storage) return idRecord();
@@ -352,17 +364,13 @@ export function pruneWorkbenchLeases(
     for (const key of storageKeys(storage)) {
       if (!key.startsWith(WORKBENCH_LEASE_PREFIX)) continue;
       if (owner && key === ownerKey(owner)) continue;
-      const raw = storage.getItem(key);
-      let at: number | null = null;
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as Partial<StoredLease>;
-          if (typeof parsed.at === 'number' && Number.isFinite(parsed.at)) at = parsed.at;
-        } catch {
-          // An unreadable lease protects nothing: remove it.
-        }
-      }
-      if (at === null || now - at >= WORKBENCH_LEASE_TTL_MS) storage.removeItem(key);
+      const at = storedLeaseAt(storage.getItem(key));
+      if (at !== null && now - at < WORKBENCH_LEASE_TTL_MS) continue;
+      // Re-read right before removing: another window may have renewed this
+      // key since the read above, and deleting it would drop that window's
+      // cross-window protection until its next renewal.
+      const latest = storedLeaseAt(storage.getItem(key));
+      if (latest === null || now - latest >= WORKBENCH_LEASE_TTL_MS) storage.removeItem(key);
     }
   } catch {
     // Storage may be blocked or full; pruning is housekeeping, not safety.

@@ -1,0 +1,4 @@
+# cmd.exe parses batch files reliably only with CRLF line endings (label and
+# goto lookup is the classic breakage), and a ZIP download or a clone with
+# core.autocrlf=false would otherwise check the .bat out with LF.
+*.bat text eol=crlf

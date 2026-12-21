@@ -12,13 +12,20 @@
  * threshold it crossed, and the reviewer decides.
  */
 import type { Person } from '../types/genetics';
-import type { CallRow, Marker } from '../types/genomics';
+import { callGenotype, isObservedCall, type CallRow, type Marker } from '../types/genomics';
 import { allelesOf } from './markerEvidence';
 import { kinshipLookup } from '../engine/consanguinity';
+import { at } from '../utils/at';
 
 /** Genotype calls this thin say nothing trustworthy about a sample. */
 const MIN_SITES = 20;
 const MIN_SEX_SITES = 5;
+/**
+ * Heterozygosity a sample must exceed to be an outlier when the cohort median
+ * is zero. Below it, a handful of het calls in an otherwise homozygous cohort
+ * is noise rather than the mixed-sample signature.
+ */
+const HET_OUTLIER_FLOOR = 0.1;
 
 /** Pseudoautosomal bounds by assembly, excluded so a male's X is not scored as het. */
 const PAR_BY_ASSEMBLY: Record<'GRCh37' | 'GRCh38', Array<[number, number]>> = {
@@ -112,7 +119,7 @@ export interface QcReport {
   relatedness: RelatednessCheck[];
   /** One sentence per check that crossed a threshold, or an empty list. */
   warnings: string[];
-  /** Autosomal sites the report is based on, so its weight is visible. */
+  /** Autosomal site reads across all samples, so the report's weight is visible. */
   sites: number;
   truncated: boolean;
 }
@@ -154,8 +161,8 @@ function alleles(genotype: string | null, marker: Marker | null): [string, strin
   const parts = allelesOf(genotype, marker?.ref, marker?.alt);
   if (!parts) return null;
   let pair: [string, string] | null = null;
-  if (parts.length === 2) pair = [parts[0], parts[1]];
-  else if (parts.length === 1) pair = [parts[0], parts[0]];
+  if (parts.length === 2) pair = [at(parts, 0), at(parts, 1)];
+  else if (parts.length === 1) pair = [at(parts, 0), at(parts, 0)];
   if (!pair) return null;
   if (pair[0] === 'N' || pair[1] === 'N') return null;
   return pair;
@@ -182,7 +189,9 @@ function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((left, right) => left - right);
   const middle = sorted.length >> 1;
-  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+  return sorted.length % 2 === 0
+    ? (at(sorted, middle - 1) + at(sorted, middle)) / 2
+    : at(sorted, middle);
 }
 
 /**
@@ -194,7 +203,12 @@ function median(values: number[]): number {
 export function checkQuality(
   rows: CallRow[],
   persons: Array<Pick<Person, 'id' | 'sex' | 'mother_id' | 'father_id'>>,
-  options: { truncated?: boolean; assembly?: string | null } = {},
+  options: {
+    truncated?: boolean;
+    assembly?: string | null;
+    /** Chart label for a person id, so warnings read like the tables beside them. */
+    labelOf?: (id: string) => string;
+  } = {},
 ): QcReport {
   const byPerson = new Map<string, CallRow[]>();
   for (const row of rows) {
@@ -204,14 +218,19 @@ export function checkQuality(
   }
 
   // --- per sample ---------------------------------------------------------
+  // Total autosomal calls read across samples. A per-sample maximum stated as
+  // the total claimed the deepest sample's depth was the whole report's; each
+  // sample's reads are its own contribution to the weight.
   let sites = 0;
   const samples: SampleQc[] = [];
   for (const [individualId, list] of [...byPerson.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const autosomes = list.filter((row) => isAutosome(row.call.chromosome));
-    sites = Math.max(sites, autosomes.filter((row) => alleles(row.call.genotype, row.marker)).length);
-    const called = autosomes.filter((row) => row.call.status === 'Called' && alleles(row.call.genotype, row.marker));
+    sites += autosomes.filter((row) => alleles(callGenotype(row.call), row.marker)).length;
+    const called = autosomes.filter(
+      (row) => row.call.status === 'Called' && alleles(callGenotype(row.call), row.marker),
+    );
     const hetCount = called.filter((row) => {
-      const pair = alleles(row.call.genotype, row.marker);
+      const pair = alleles(callGenotype(row.call), row.marker);
       return pair !== null && het(pair);
     }).length;
     const qualities = list
@@ -239,7 +258,11 @@ export function checkQuality(
     for (const sample of samples) {
       if (sample.heterozygosity === null) continue;
       const deviation = Math.abs(sample.heterozygosity - centre);
-      if (centre > 0 && deviation > centre * 0.5) {
+      // A zero median means most samples are fully homozygous: the relative
+      // threshold would then be zero too and never flag the mixed sample this
+      // check exists for. An absolute floor keeps that case alive.
+      const threshold = centre > 0 ? centre * 0.5 : HET_OUTLIER_FLOOR;
+      if (deviation > threshold) {
         sample.outlier = sample.heterozygosity > centre ? 'high' : 'low';
       }
     }
@@ -250,8 +273,8 @@ export function checkQuality(
   const pairs: PairQc[] = [];
   for (let i = 0; i < ids.length; i += 1) {
     for (let j = i + 1; j < ids.length; j += 1) {
-      const a = byPerson.get(ids[i]) ?? [];
-      const b = byPerson.get(ids[j]) ?? [];
+      const a = byPerson.get(at(ids, i)) ?? [];
+      const b = byPerson.get(at(ids, j)) ?? [];
       const other = new Map<string, CallRow>();
       for (const row of b) other.set(row.call.markerId, row);
 
@@ -265,11 +288,11 @@ export function checkQuality(
 
       for (const row of a) {
         if (!isAutosome(row.call.chromosome)) continue;
-        if (row.call.status !== 'Called') continue;
+        if (!isObservedCall(row.call) || row.call.status !== 'Called') continue;
         const left = alleles(row.call.genotype, row.marker);
         if (!left) continue;
         const match = other.get(row.call.markerId);
-        if (!match || match.call.status !== 'Called') continue;
+        if (!match || !isObservedCall(match.call) || match.call.status !== 'Called') continue;
         const right = alleles(match.call.genotype, match.marker);
         if (!right) continue;
 
@@ -294,8 +317,8 @@ export function checkQuality(
         : null;
 
       pairs.push({
-        a: ids[i],
-        b: ids[j],
+        a: at(ids, i),
+        b: at(ids, j),
         kinship,
         ibs0,
         ibs1,
@@ -315,7 +338,8 @@ export function checkQuality(
     : null;
   if (lookup) {
     for (const pair of pairs) {
-      if (pair.kinship === null) continue;
+      // An estimate that could not be computed is not a number to compare.
+      if (pair.kinship === null || !Number.isFinite(pair.kinship)) continue;
       const expected = lookup.of(pair.a, pair.b);
       if (expected === null) continue;
       const delta = pair.kinship - expected;
@@ -340,7 +364,7 @@ export function checkQuality(
       (row) => isX(row.call.chromosome) && !inPar(row.call.position, par) && row.call.status === 'Called',
     );
     const xPairs = xCalls
-      .map((row) => alleles(row.call.genotype, row.marker))
+      .map((row) => alleles(callGenotype(row.call), row.marker))
       .filter((pair): pair is [string, string] => pair !== null);
     const yRows = list.filter((row) => isY(row.call.chromosome));
 
@@ -378,6 +402,9 @@ export function checkQuality(
   }
 
   // --- warnings ----------------------------------------------------------
+  // Warnings name people the way the tables do: a raw id means nothing to a
+  // reader who only knows the chart's labels.
+  const labelOf = options.labelOf ?? ((id: string) => id);
   const warnings: string[] = [];
   for (const sample of samples) {
     if (sample.called < MIN_SITES) {
@@ -385,26 +412,26 @@ export function checkQuality(
     }
     if (sample.outlier === 'high') {
       warnings.push(
-        `${sample.individualId}: heterozygosity is far above the cohort median — check sample identity or a mixed sample.`,
+        `${labelOf(sample.individualId)}: heterozygosity is far above the cohort median — check sample identity or a mixed sample.`,
       );
     }
     if (sample.outlier === 'low') {
       warnings.push(
-        `${sample.individualId}: heterozygosity is far below the cohort median — check sample identity or assay quality.`,
+        `${labelOf(sample.individualId)}: heterozygosity is far below the cohort median — check sample identity or assay quality.`,
       );
     }
   }
   for (const pair of pairs) {
     if (pair.band === 'identical or duplicate') {
       warnings.push(
-        `${pair.a} and ${pair.b} share almost all genotypes — one sample may appear twice, or they are monozygotic twins.`,
+        `${labelOf(pair.a)} and ${labelOf(pair.b)} share almost all genotypes — one sample may appear twice, or they are monozygotic twins.`,
       );
     }
   }
   for (const entry of relatedness) {
     if (entry.verdict === 'consistent') continue;
     warnings.push(
-      `${entry.a} and ${entry.b}: the genotypes are ${
+      `${labelOf(entry.a)} and ${labelOf(entry.b)}: the genotypes are ${
         entry.verdict === 'more-related' ? 'more' : 'less'
       } related (kinship ${entry.observed.toFixed(3)}) than the pedigree says (${entry.expected.toFixed(3)}) — check the parent links or the sample map.`,
     );
@@ -412,12 +439,12 @@ export function checkQuality(
   for (const check of sexChecks) {
     if (check.verdict === 'discordant') {
       warnings.push(
-        `${check.individualId}: the X/Y calls do not match the recorded sex — check the sample map.`,
+        `${labelOf(check.individualId)}: the X/Y calls do not match the recorded sex — check the sample map.`,
       );
     }
     if (check.verdict === 'not recorded') {
       warnings.push(
-        `${check.individualId}: no sex is recorded on the chart, but the X/Y calls read as ${check.inferred?.toLowerCase()} — the Y-linked and X-linked models screen as if either were possible until it is set.`,
+        `${labelOf(check.individualId)}: no sex is recorded on the chart, but the X/Y calls read as ${check.inferred?.toLowerCase()} — the Y-linked and X-linked models screen as if either were possible until it is set.`,
       );
     }
   }
@@ -428,9 +455,16 @@ export function checkQuality(
   return { samples, pairs, sexChecks, relatedness, warnings, sites, truncated: Boolean(options.truncated) };
 }
 
-/** Relationship band for a kinship estimate. Bands, not names: the number is the evidence. */
+/**
+ * Relationship band for a kinship estimate. Bands, not names: the number is
+ * the evidence.
+ *
+ * A null or non-finite estimate is `unresolved`, never `unrelated`: NaN means
+ * the estimate could not be computed, and "unrelated" is a positive claim the
+ * number would have to support.
+ */
 export function bandOf(kinship: number | null): PairQc['band'] {
-  if (kinship === null) return 'unresolved';
+  if (kinship === null || !Number.isFinite(kinship)) return 'unresolved';
   if (kinship >= 0.354) return 'identical or duplicate';
   if (kinship >= 0.177) return 'first-degree';
   if (kinship >= 0.0884) return 'second-degree';

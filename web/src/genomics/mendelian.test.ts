@@ -30,21 +30,23 @@ function row(
     marker?: Marker | null;
   } = {},
 ): CallRow {
+  const identity = {
+    id: `${markerId}::${individualId}`,
+    scope: '',
+    markerId,
+    individualId,
+    quality: null,
+    chromosome: extra.chromosome ?? '1',
+    position: 100,
+    gene: null,
+  };
+  const status = extra.status ?? 'Called';
   return {
     marker: extra.marker ?? null,
-    call: {
-      id: `${markerId}::${individualId}`,
-      scope: '',
-      markerId,
-      individualId,
-      genotype,
-      status: extra.status ?? 'Called',
-      phased: false,
-      quality: null,
-      chromosome: extra.chromosome ?? '1',
-      position: 100,
-      gene: null,
-    },
+    call:
+      status === 'Called' || status === 'LowQuality'
+        ? { ...identity, status, genotype: genotype ?? '', phased: false }
+        : { ...identity, status },
   };
 }
 
@@ -132,6 +134,23 @@ describe('checkMendel', () => {
     );
     expect(report.checked).toBe(0);
     expect(report.violations).toEqual([]);
+    // A zero comparison count is unknown, not clean: the report says so.
+    expect(report.warnings).toContain(
+      'No child had a call at the same autosomal marker as a called parent, so there was nothing to compare.',
+    );
+  });
+
+  it('says when the rows are only part of the dataset', () => {
+    // The store can hand over a capped sample; the report must never imply a
+    // sweep it did not do.
+    const report = checkMendel([row('M', 'rs1', 'AA'), row('C', 'rs1', 'GG')], trio, {
+      partial: true,
+    });
+    expect(report.warnings).toContain(
+      'These checks cover only part of the dataset; the store holds more calls than were read.',
+    );
+    // The check itself still runs on what was read.
+    expect(report.violations).toHaveLength(1);
   });
 
   it('caps the list and says so', () => {

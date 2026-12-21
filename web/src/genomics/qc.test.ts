@@ -5,9 +5,10 @@
  * reproducible; the statistical bands are wide enough that only a real change
  * in the estimator moves them.
  */
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import { bandOf, checkQuality } from './qc';
-import type { CallRow, CallStatus, GenotypeCall, Marker } from '../types/genomics';
+import { callGenotype, type CallRow, type CallStatus, type GenotypeCall, type Marker } from '../types/genomics';
 
 function rng(seed: number) {
   let state = seed >>> 0;
@@ -35,7 +36,7 @@ function row(
   options: { chromosome?: string; status?: CallStatus; quality?: number | null } = {},
 ): CallRow {
   const chromosome = options.chromosome ?? '1';
-  const entry: GenotypeCall = {
+  const identity = {
     id: `${individualId}-m${index}`,
     scope: 'chart-a',
     individualId,
@@ -43,11 +44,13 @@ function row(
     chromosome,
     position: 1000 * index,
     gene: null,
-    status: options.status ?? 'Called',
-    genotype,
-    phased: false,
     quality: options.quality ?? null,
   };
+  const status = options.status ?? 'Called';
+  const entry: GenotypeCall =
+    status === 'Called' || status === 'LowQuality'
+      ? { ...identity, status, genotype: genotype ?? '', phased: false }
+      : { ...identity, status };
   return { call: entry, marker: marker(index, chromosome) };
 }
 
@@ -75,7 +78,9 @@ describe('kinship from calls', () => {
     child.push(row('child', index, `${inherited}/${maternal}`));
     other.push(row('other', index, genotype(next)));
   }
-  const duplicate = child.map((entry) => row('twin', Number(entry.call.markerId.slice(1)), entry.call.genotype));
+  const duplicate = child.map((entry) =>
+    row('twin', Number(entry.call.markerId.slice(1)), callGenotype(entry.call)),
+  );
 
   const report = checkQuality([...parent, ...child, ...other, ...duplicate], [
     { id: 'parent', sex: 'Male' },
@@ -99,7 +104,10 @@ describe('kinship from calls', () => {
 
   it('puts two unrelated samples near zero', () => {
     const found = pair('other', 'parent');
+    // Two-sided: a badly negative estimate is as wrong as a too-positive one.
+    expect(found!.kinship!).toBeGreaterThan(-0.15);
     expect(found!.kinship!).toBeLessThan(0.15);
+    expect(found!.band).toBe('unrelated');
   });
 
   it('compares the genotype kinship with the pedigree', () => {
@@ -137,10 +145,10 @@ describe('kinship from calls', () => {
     ]);
     // N is "unknown base": A/N is not a het, and N/N shared by both samples is
     // not identity. Counting it made an all-N pair look like duplicates.
-    expect(report.pairs[0].sites).toBe(0);
-    expect(report.pairs[0].kinship).toBeNull();
-    expect(report.pairs[0].band).toBe('unresolved');
-    expect(report.samples[0].heterozygosity).toBeNull();
+    expect(at(report.pairs, 0).sites).toBe(0);
+    expect(at(report.pairs, 0).kinship).toBeNull();
+    expect(at(report.pairs, 0).band).toBe('unresolved');
+    expect(at(report.samples, 0).heterozygosity).toBeNull();
   });
 
   it('ignores X for kinship', () => {
@@ -149,9 +157,9 @@ describe('kinship from calls', () => {
       row('b', 1, 'A/B', { chromosome: 'X' }),
     ];
     const solo = checkQuality(xRows, [{ id: 'a', sex: 'Female' }, { id: 'b', sex: 'Female' }]);
-    expect(solo.pairs[0].sites).toBe(0);
-    expect(solo.pairs[0].kinship).toBeNull();
-    expect(solo.pairs[0].band).toBe('unresolved');
+    expect(at(solo.pairs, 0).sites).toBe(0);
+    expect(at(solo.pairs, 0).kinship).toBeNull();
+    expect(at(solo.pairs, 0).band).toBe('unresolved');
   });
 });
 
@@ -175,8 +183,8 @@ describe('heterozygosity', () => {
 
   it('refuses a rate from too few sites', () => {
     const report = checkQuality([row('p1', 1, 'A/B'), row('p1', 2, 'A/A')], []);
-    expect(report.samples[0].heterozygosity).toBeNull();
-    expect(report.samples[0].called).toBe(2);
+    expect(at(report.samples, 0).heterozygosity).toBeNull();
+    expect(at(report.samples, 0).called).toBe(2);
   });
 
   it('splits a compact symbolic call with the marker alleles', () => {
@@ -189,14 +197,14 @@ describe('heterozygosity', () => {
     const report = checkQuality(rows, [{ id: 'p1', sex: 'Female' }]);
     // Without the marker context `*A` reads as one allele, so every call is a
     // homozygote and the heterozygosity is zero.
-    expect(report.samples[0].heterozygosity).toBeCloseTo(0.5, 9);
+    expect(at(report.samples, 0).heterozygosity).toBeCloseTo(0.5, 9);
   });
 
   it('reads a separated indel call as heterozygous, not as one haploid token', () => {
     const rows = Array.from({ length: 20 }, (_, index) => row('p1', index + 1, 'A/AT'));
     const report = checkQuality(rows, [{ id: 'p1', sex: 'Female' }]);
-    expect(report.samples[0].heterozygosity).toBe(1);
-    expect(report.samples[0].called).toBe(20);
+    expect(at(report.samples, 0).heterozygosity).toBe(1);
+    expect(at(report.samples, 0).called).toBe(20);
   });
 });
 
@@ -206,14 +214,14 @@ describe('sex check', () => {
 
   it('calls a male with heterozygous X discordant', () => {
     const report = checkQuality(xCalls('son', 'A/B'), [{ id: 'son', sex: 'Male' }]);
-    expect(report.sexChecks[0].xHet).toBeCloseTo(1, 6);
-    expect(report.sexChecks[0].verdict).toBe('discordant');
+    expect(at(report.sexChecks, 0).xHet).toBeCloseTo(1, 6);
+    expect(at(report.sexChecks, 0).verdict).toBe('discordant');
     expect(report.warnings.join(' ')).toContain('do not match the recorded sex');
   });
 
   it('says what the calls suggest when the chart records no sex', () => {
     const report = checkQuality(xCalls('p1', 'A/A'), [{ id: 'p1', sex: 'Unknown' }]);
-    const check = report.sexChecks[0];
+    const check = at(report.sexChecks, 0);
     expect(check.verdict).toBe('not recorded');
     expect(check.inferred).toBe('Male');
     expect(report.warnings.join(' ')).toContain('the X/Y calls read as male');
@@ -223,22 +231,22 @@ describe('sex check', () => {
 
   it('infers a female from a high X heterozygosity', () => {
     const report = checkQuality(xCalls('p2', 'A/B'), [{ id: 'p2', sex: 'Unknown' }]);
-    expect(report.sexChecks[0].inferred).toBe('Female');
-    expect(report.sexChecks[0].verdict).toBe('not recorded');
+    expect(at(report.sexChecks, 0).inferred).toBe('Female');
+    expect(at(report.sexChecks, 0).verdict).toBe('not recorded');
   });
 
   it('stays quiet when there is too little to read', () => {
     const thin = checkQuality([row('p3', 1, 'A/B', { chromosome: 'X', status: 'Called' })], [
       { id: 'p3', sex: 'Unknown' },
     ]);
-    expect(thin.sexChecks[0].inferred).toBeNull();
-    expect(thin.sexChecks[0].verdict).toBe('insufficient data');
+    expect(at(thin.sexChecks, 0).inferred).toBeNull();
+    expect(at(thin.sexChecks, 0).verdict).toBe('insufficient data');
     expect(thin.warnings.join(' ')).not.toContain('no sex is recorded');
   });
 
   it('accepts a male whose non-PAR X calls are hemizygous', () => {
     const report = checkQuality(xCalls('son', 'A/A'), [{ id: 'son', sex: 'Male' }]);
-    expect(report.sexChecks[0].verdict).toBe('concordant');
+    expect(at(report.sexChecks, 0).verdict).toBe('concordant');
   });
 
   it('does not score pseudoautosomal hets against a male', () => {
@@ -248,8 +256,8 @@ describe('sex check', () => {
       return entry;
     });
     const report = checkQuality(parRows, [{ id: 'son', sex: 'Male' }]);
-    expect(report.sexChecks[0].xHet).toBeNull();
-    expect(report.sexChecks[0].verdict).toBe('insufficient data');
+    expect(at(report.sexChecks, 0).xHet).toBeNull();
+    expect(at(report.sexChecks, 0).verdict).toBe('insufficient data');
   });
 
   it('uses Y presence as a fallback signal', () => {
@@ -257,8 +265,8 @@ describe('sex check', () => {
       row('kid', index + 1, 'A/A', { chromosome: 'Y', status: index === 0 ? 'NotTested' : 'Called' }),
     );
     const report = checkQuality(rows, [{ id: 'kid', sex: 'Female' }]);
-    expect(report.sexChecks[0].yCallRate).toBeCloseTo(0.9, 6);
-    expect(report.sexChecks[0].verdict).toBe('discordant');
+    expect(at(report.sexChecks, 0).yCallRate).toBeCloseTo(0.9, 6);
+    expect(at(report.sexChecks, 0).verdict).toBe('discordant');
   });
 });
 
@@ -291,7 +299,7 @@ describe('report shape', () => {
     ]);
     const sample = report.samples.find((entry) => entry.individualId === 'p1');
     expect(sample?.heterozygosity).toBeCloseTo(0.5, 9);
-    const pair = report.pairs[0];
+    const pair = at(report.pairs, 0);
     expect(pair.ibs2).toBe(30);
     expect(pair.kinship).toBeCloseTo(0.5, 9);
   });

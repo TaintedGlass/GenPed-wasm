@@ -17,12 +17,12 @@
  * `haplotypeEvidence.ts`), not a linkage model, and grouping travels with the
  * declaration so the chart state keeps it.
  */
-import type { MarkerEvidenceRecord } from '../types/genetics';
+import type { DiseaseDosage, MarkerEvidenceRecord } from '../types/genetics';
 import { plural } from '../utils/plural';
 import type { CallRow } from '../types/genomics';
 import type { EvidenceDraft } from './evidenceWorkflow';
 import { EMPTY_FILTER } from './filters';
-import { buildHaplotypeGroup } from './haplotypeEvidence';
+import { buildHaplotypeGroup, type HaplotypeGroupInput } from './haplotypeEvidence';
 import {
   normaliseErrorRate,
   observeDosages,
@@ -31,6 +31,7 @@ import {
   type MarkerEvidenceRequest,
 } from './markerEvidence';
 import { runQuery, MAX_COLLECT, type GenomicStore } from './store';
+import { at } from '../utils/at';
 
 /** One marker inside a haplotype group, with the declaration it was read at. */
 export interface HaplotypeMember {
@@ -141,6 +142,10 @@ interface PreparedGroup {
  * two calls reported at Q20 and Q60 stop weighing the same. Without it every
  * call for a marker is read at the batch rate, which is one rate for the lot.
  *
+ * `sexOf` lets a haplotype group resolve X-linked ploidy (a male has one X
+ * copy); without it the group infers from the calls, which is safe but loses a
+ * homozygous female's two-copy entry.
+ *
  * A haplotype group is read once, from its members' calls, and its members'
  * individual records are dropped: the group's likelihood already contains
  * them, and multiplying both would count the same observation twice.
@@ -148,7 +153,9 @@ interface PreparedGroup {
 export async function collectDeclaredEvidence(
   store: GenomicStore,
   requests: DeclaredMarker[],
-  options: { weighByQuality: boolean } = { weighByQuality: false },
+  options: { weighByQuality: boolean; sexOf?: HaplotypeGroupInput['sexOf'] } = {
+    weighByQuality: false,
+  },
 ): Promise<DeclaredEvidence> {
   if (requests.length === 0) return EMPTY_EVIDENCE;
 
@@ -160,7 +167,7 @@ export async function collectDeclaredEvidence(
   const readable = requests.map((request): DeclaredMarker => {
     const members = request.haplotype?.members ?? [];
     if (members.length !== 1) return request;
-    const [member] = members;
+    const member = at(members, 0);
     return {
       markerId: member.markerId,
       diseaseAllele: member.diseaseAllele,
@@ -177,12 +184,12 @@ export async function collectDeclaredEvidence(
   const unique: DeclaredMarker[] = [];
   const positionOf = new Map<string, number>();
   for (const request of readable) {
-    const at = positionOf.get(request.markerId);
-    if (at === undefined) {
+    const position = positionOf.get(request.markerId);
+    if (position === undefined) {
       positionOf.set(request.markerId, unique.length);
       unique.push(request);
     } else {
-      unique[at] = request;
+      unique[position] = request;
     }
   }
 
@@ -191,19 +198,61 @@ export async function collectDeclaredEvidence(
   const groups = new Map<number, PreparedGroup>();
   const covered = new Set<string>();
   for (let index = 0; index < unique.length; index += 1) {
-    const request = unique[index];
+    const request = at(unique, index);
     const members = request.haplotype?.members ?? [];
     if (members.length < 2) continue;
     const memberIds = members.map((member) => member.markerId);
-    const markerMap = await store.markersByIds(memberIds);
+
+    // Two groups over the same marker would each read the same calls and their
+    // likelihoods would multiply, squaring one observation. The first viable
+    // group wins; an overlapping one keeps a table that says so and contributes
+    // no record.
+    const overlap = memberIds.filter((memberId) => covered.has(memberId));
+    if (overlap.length > 0) {
+      groups.set(index, {
+        table: {
+          observed_dosages: Object.create(null) as Record<string, DiseaseDosage>,
+          evidence_error_rate: normaliseErrorRate(request.errorRate),
+          unusable: 0,
+          warnings: [
+            `${request.markerId} shares ${plural(overlap.length, 'marker')} (${overlap.join(', ')}) with an earlier haplotype group and was not read: the same calls would count twice.`,
+          ],
+          haplotype: {
+            markers: [],
+            persons: [],
+            likelihoods: Object.create(null) as Record<string, number[]>,
+          },
+        },
+        record: null,
+      });
+      continue;
+    }
+
+    // The marker records and each member's calls are independent reads: run
+    // them together instead of one IndexedDB round trip after another. The
+    // order is restored by index, since only the grouping is parallel.
+    const [markerMap, pages] = await Promise.all([
+      store.markersByIds(memberIds),
+      Promise.all(
+        memberIds.map((markerId) =>
+          runQuery(store, { ...EMPTY_FILTER, markerId }, { limit: MAX_COLLECT }),
+        ),
+      ),
+    ]);
     const rowsByMarker = new Map<string, CallRow[]>();
-    for (const markerId of memberIds) {
-      const result = await runQuery(
-        store,
-        { ...EMPTY_FILTER, markerId },
-        { limit: MAX_COLLECT },
-      );
-      rowsByMarker.set(markerId, result.rows);
+    let capped = 0;
+    const capWarnings: string[] = [];
+    for (let member = 0; member < memberIds.length; member += 1) {
+      const page = at(pages, member);
+      const memberId = at(memberIds, member);
+      rowsByMarker.set(memberId, page.rows);
+      const shortfall = page.total - page.rows.length;
+      if (shortfall > 0) {
+        capped += shortfall;
+        capWarnings.push(
+          `${plural(shortfall, 'call')} for ${memberId} ${shortfall === 1 ? 'was' : 'were'} not read: the query stopped at ${page.rows.length} rows.`,
+        );
+      }
     }
     const drafts: EvidenceDraft[] = members.map((member) => ({
       markerId: member.markerId,
@@ -215,12 +264,16 @@ export async function collectDeclaredEvidence(
       markers: [...markerMap.values()],
       rowsByMarker,
       drafts,
+      sexOf: options.sexOf,
     });
     const table: HaplotypeDosageTable = {
-      observed_dosages: Object.create(null) as Record<string, number>,
+      observed_dosages: Object.create(null) as Record<string, DiseaseDosage>,
       evidence_error_rate: normaliseErrorRate(request.errorRate),
-      unusable: 0,
-      warnings: result.warnings,
+      // Every call the group could not read (a NoCall, a floor, a mismatched
+      // allele, an unphased het) plus the calls the query cap never returned:
+      // this is what the workspace and the export count as dropped.
+      unusable: result.unusable + capped,
+      warnings: [...result.warnings, ...capWarnings],
       haplotype: {
         markers: result.markers,
         persons: result.persons,
@@ -239,16 +292,38 @@ export async function collectDeclaredEvidence(
     groups.set(index, { table, record });
   }
 
-  const markers = await store.markersByIds(
-    unique.filter((request) => !request.haplotype).map((request) => request.markerId),
-  );
+  // The independent reads the final pass needs, started together and then
+  // consumed in request order. A marker already inside a group is not read
+  // again.
+  const individualIndexes: number[] = [];
+  for (let index = 0; index < unique.length; index += 1) {
+    const request = at(unique, index);
+    if (groups.has(index)) continue;
+    if (!request.haplotype && covered.has(request.markerId)) continue;
+    individualIndexes.push(index);
+  }
+  const [markers, pages] = await Promise.all([
+    store.markersByIds(
+      individualIndexes
+        .filter((index) => !at(unique, index).haplotype)
+        .map((index) => at(unique, index).markerId),
+    ),
+    Promise.all(
+      individualIndexes.map((index) =>
+        runQuery(store, { ...EMPTY_FILTER, markerId: at(unique, index).markerId }, { limit: MAX_COLLECT }),
+      ),
+    ),
+  ]);
+  const pageByIndex = new Map<number, (typeof pages)[number]>();
+  individualIndexes.forEach((index, order) => pageByIndex.set(index, at(pages, order)));
+
   const kept: DeclaredMarker[] = [];
   const tables: DosageTable[] = [];
   const records: MarkerEvidenceRecord[] = [];
   const recordsByRequest: (MarkerEvidenceRecord | null)[] = [];
 
   for (let index = 0; index < unique.length; index += 1) {
-    const request = unique[index];
+    const request = at(unique, index);
     const group = groups.get(index);
     if (group) {
       // A non-viable group is kept with its warnings but contributes no
@@ -265,13 +340,8 @@ export async function collectDeclaredEvidence(
       continue;
     }
 
-    // Read as many calls as the query layer allows (it caps the collected set
-    // itself); a shortfall is reported on the table instead of vanishing.
-    const result = await runQuery(
-      store,
-      { ...EMPTY_FILTER, markerId: request.markerId },
-      { limit: MAX_COLLECT },
-    );
+    const result = pageByIndex.get(index);
+    if (!result) continue;
     const marker = markers.get(request.markerId) ?? null;
     // The kept call per person, so a per-call error rate describes the call
     // whose dosage the solver actually reads.

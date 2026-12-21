@@ -19,6 +19,7 @@
  * 5^6 = 15,625, and the whole matrix runs well under ten seconds.
  */
 import { describe, expect, it } from 'vitest';
+import { at } from '../utils/at';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
@@ -184,8 +185,8 @@ function enumerateOracle(
   const skippedBase = new Set<number>();
   for (const [a, b] of mzPairs) {
     if (a === b) continue;
-    if (persons[a].sex === 'Unknown' && persons[b].sex !== 'Unknown') skippedBase.add(a);
-    else if (persons[b].sex === 'Unknown' && persons[a].sex !== 'Unknown') skippedBase.add(b);
+    if (at(persons, a).sex === 'Unknown' && at(persons, b).sex !== 'Unknown') skippedBase.add(a);
+    else if (at(persons, b).sex === 'Unknown' && at(persons, a).sex !== 'Unknown') skippedBase.add(b);
     else skippedBase.add(Math.max(a, b));
   }
   let z = 0;
@@ -195,17 +196,17 @@ function enumerateOracle(
     let rest = code;
     const combo: string[] = [];
     for (const space of spaces) {
-      combo.push(space[rest % space.length]);
+      combo.push(at(space, rest % space.length));
       rest = Math.floor(rest / space.length);
     }
 
     let weight = 1;
     for (let i = 0; i < persons.length; i += 1) {
-      const p = persons[i];
+      const p = at(persons, i);
       const motherIndex = p.mother_id != null ? index.get(p.mother_id) : undefined;
       const fatherIndex = p.father_id != null ? index.get(p.father_id) : undefined;
-      const mother = motherIndex === undefined ? null : combo[motherIndex];
-      const father = fatherIndex === undefined ? null : combo[fatherIndex];
+      const mother = motherIndex === undefined ? null : at(combo, motherIndex);
+      const father = fatherIndex === undefined ? null : at(combo, fatherIndex);
       let local = 1;
       if (!skippedBase.has(i)) {
         local =
@@ -213,29 +214,31 @@ function enumerateOracle(
             ? oracleFounderPrior(
                 mode,
                 p.sex,
-                combo[i],
+                at(combo, i),
                 config.allele_freq_q,
                 config.founder_inbreeding ?? 0,
               )
-            : transmission(mode, combo[i], mother, father, config);
+            : transmission(mode, at(combo, i), mother, father, config);
         if (p.sex === 'Unknown' && SEX_LINKED_MODES.has(mode)) local *= 0.5;
       }
-      if (p.obligate_carrier && !hasDiseaseAllele(mode, combo[i])) local = 0;
+      if (p.obligate_carrier && !hasDiseaseAllele(mode, at(combo, i))) local = 0;
       if (local <= 0) {
         weight = 0;
         break;
       }
       weight *= local;
-      const probAffected = isAtRisk(mode, combo[i]) ? config.penetrance : config.phenocopy_rate;
+      const probAffected = isAtRisk(mode, at(combo, i))
+        ? config.penetrance
+        : config.phenocopy_rate;
       if (p.affected !== null) weight *= p.affected ? probAffected : 1 - probAffected;
       if (weight <= 0) break;
       for (const record of evidence) {
-        weight *= evidenceLikelihood(mode, p.sex, combo[i], [record], p.id);
+        weight *= evidenceLikelihood(mode, p.sex, at(combo, i), [record], p.id);
       }
       if (weight <= 0) break;
     }
     for (const [a, b] of mzPairs) {
-      if (combo[a] !== combo[b]) {
+      if (at(combo, a) !== at(combo, b)) {
         weight = 0;
         break;
       }
@@ -245,14 +248,14 @@ function enumerateOracle(
     z += weight;
     validAssignments += 1;
     for (let i = 0; i < persons.length; i += 1) {
-      const bucket = marginalSums[i];
-      bucket.set(combo[i], (bucket.get(combo[i]) ?? 0) + weight);
+      const bucket = at(marginalSums, i);
+      bucket.set(at(combo, i), (bucket.get(at(combo, i)) ?? 0) + weight);
     }
     if (targetId != null && partnerId != null) {
       const target = index.get(targetId);
       const partner = index.get(partnerId);
       if (target !== undefined && partner !== undefined) {
-        const key = `${combo[target]}|${combo[partner]}`;
+        const key = `${at(combo, target)}|${at(combo, partner)}`;
         jointSums.set(key, (jointSums.get(key) ?? 0) + weight);
       }
     }
@@ -261,10 +264,10 @@ function enumerateOracle(
   const marginals = new Map<string, Map<string, number>>();
   for (let i = 0; i < persons.length; i += 1) {
     const normalised = new Map<string, number>();
-    for (const [genotype, sum] of marginalSums[i]) {
+    for (const [genotype, sum] of at(marginalSums, i)) {
       normalised.set(genotype, z > 0 ? sum / z : 0);
     }
-    marginals.set(persons[i].id, normalised);
+    marginals.set(at(persons, i).id, normalised);
   }
 
   // The joint itself is not part of the public report, so it is checked the
@@ -272,14 +275,18 @@ function enumerateOracle(
   // integrates every joint entry with the same transmission the solver uses.
   let childRisk: OracleOutput['childRisk'] = null;
   if (targetId != null && partnerId != null && jointSums.size > 0) {
-    const target = persons[index.get(targetId)!];
+    const targetIndex = index.get(targetId);
+    if (targetIndex === undefined) throw new Error(`Target ${targetId} is not in the pedigree`);
+    const target = at(persons, targetIndex);
     let targetIsFather = target.sex === 'Male';
     for (const child of persons) {
       if (child.mother_id === targetId && child.father_id === partnerId) targetIsFather = false;
       if (child.mother_id === partnerId && child.father_id === targetId) targetIsFather = true;
     }
     const entries = [...jointSums].map(([key, weight]) => {
-      const [targetGenotype, partnerGenotype] = key.split('|');
+      const pair = key.split('|');
+      const targetGenotype = at(pair, 0);
+      const partnerGenotype = at(pair, 1);
       return {
         mother: targetIsFather ? partnerGenotype : targetGenotype,
         father: targetIsFather ? targetGenotype : partnerGenotype,
@@ -394,13 +401,11 @@ const CASES: OracleCase[] = [
       person('M', 'Female', false),
       {
         ...person('T1', 'Male', true, 'M', 'F'),
-        twin_id: 'T2',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T2', zygosity: 'MZ' },
       },
       {
         ...person('T2', 'Male', false, 'M', 'F'),
-        twin_id: 'T1',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T1', zygosity: 'MZ' },
       },
     ],
     target: 'T1',
@@ -416,13 +421,11 @@ const CASES: OracleCase[] = [
       person('M', 'Female', false),
       {
         ...person('T1', 'Unknown', true, 'M', 'F'),
-        twin_id: 'T2',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T2', zygosity: 'MZ' },
       },
       {
         ...person('T2', 'Male', false, 'M', 'F'),
-        twin_id: 'T1',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T1', zygosity: 'MZ' },
       },
     ],
     target: 'T1',
@@ -437,13 +440,11 @@ const CASES: OracleCase[] = [
       person('M', 'Female', false),
       {
         ...person('T2', 'Male', false, 'M', 'F'),
-        twin_id: 'T1',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T1', zygosity: 'MZ' },
       },
       {
         ...person('T1', 'Unknown', true, 'M', 'F'),
-        twin_id: 'T2',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T2', zygosity: 'MZ' },
       },
     ],
     target: 'T1',
@@ -458,13 +459,11 @@ const CASES: OracleCase[] = [
       person('M', 'Female', false),
       {
         ...person('T1', 'Male', true, 'M', 'F'),
-        twin_id: 'T2',
-        twin_zygosity: 'DZ',
+        twin: { id: 'T2', zygosity: 'DZ' },
       },
       {
         ...person('T2', 'Female', false, 'M', 'F'),
-        twin_id: 'T1',
-        twin_zygosity: 'DZ',
+        twin: { id: 'T1', zygosity: 'DZ' },
       },
     ],
     target: 'T1',

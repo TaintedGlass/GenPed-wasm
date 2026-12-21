@@ -50,14 +50,14 @@ export const COLORS: ThemeColors = {
   line: '#3a4c43',
   grid: '#c9d2ca',
   accent: '#0d5f4c',
-  accentSoft: '#d8e8e0',
+  accentSoft: '#d3e6e2',
   alert: '#a51b33',
   alertSoft: '#f4dfe2',
   onAlert: '#fbfcf8',
   warn: '#8a5a00',
   warnSoft: '#f3e8cf',
   ok: '#146b4f',
-  okSoft: '#d7e9df',
+  okSoft: '#dcecd7',
   muted: '#526358',
 };
 
@@ -130,6 +130,11 @@ export function useThemeColors(): ThemeColors {
     const update = () => setColors(resolveColors());
     update();
     query.addEventListener('change', update);
+    // Print forces `color-scheme: light` (styles.css) without touching the
+    // media query or any root attribute, so every light-dark() pair flips and
+    // the drawing must re-resolve around the print; afterprint restores it.
+    window.addEventListener('beforeprint', update);
+    window.addEventListener('afterprint', update);
     // An explicit Light/Dark choice flips `data-theme` instead of the media
     // query, so the drawing has to watch the document as well as the OS.
     const observer = new MutationObserver(update);
@@ -139,6 +144,8 @@ export function useThemeColors(): ThemeColors {
     });
     return () => {
       query.removeEventListener('change', update);
+      window.removeEventListener('beforeprint', update);
+      window.removeEventListener('afterprint', update);
       observer.disconnect();
     };
   }, []);

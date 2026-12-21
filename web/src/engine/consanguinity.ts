@@ -15,6 +15,7 @@
  */
 import { pairMemoKey } from './relationships';
 import type { Person } from '../types/genetics';
+import { at } from '../utils/at';
 
 /** Everyone is worked from ids, because parents are recorded as ids. */
 type PersonLike = Pick<Person, 'id' | 'mother_id' | 'father_id'>;
@@ -58,6 +59,53 @@ class Kinship {
       );
       this.parents.set(person.id, list);
     }
+    // A loop in the parent graph makes the coefficients ill-defined even when
+    // the recursive walk never re-enters a running pair: an even cycle (a's
+    // parent b, b's parent a) is absorbed by the depth steering, which settles
+    // a plausible-looking number instead of flagging the loop. Detect the
+    // loop structurally, once, independent of the walk's path.
+    if (this.hasParentCycle()) this.cycle = true;
+  }
+
+  /**
+   * True when following parent edges from someone returns to them through at
+   * least one other person.
+   *
+   * A one-slot self-parent (`s` is its own only recorded parent) is not a
+   * loop the coefficients cannot cross: the missing other parent is treated
+   * as an unrelated founder, so F_s = 0 and φ(s, s) = 1/2 is computed without
+   * recursion. It is excluded here, matching that documented assumption; a
+   * self-parent in both slots is still flagged by the walk itself.
+   */
+  private hasParentCycle(): boolean {
+    const ON_STACK = 1;
+    const DONE = 2;
+    const state = new Map<string, number>();
+    for (const root of this.parents.keys()) {
+      if (state.has(root)) continue;
+      state.set(root, ON_STACK);
+      const stack: Array<{ id: string; next: number }> = [{ id: root, next: 0 }];
+      while (stack.length) {
+        const frame = at(stack, stack.length - 1);
+        const parents = this.parents.get(frame.id) ?? [];
+        if (frame.next >= parents.length) {
+          state.set(frame.id, DONE);
+          stack.pop();
+          continue;
+        }
+        const parentId = at(parents, frame.next);
+        frame.next += 1;
+        const seen = state.get(parentId);
+        if (seen === ON_STACK) {
+          if (parentId !== frame.id) return true;
+          continue;
+        }
+        if (seen === DONE) continue;
+        state.set(parentId, ON_STACK);
+        stack.push({ id: parentId, next: 0 });
+      }
+    }
+    return false;
   }
 
   get hasCycle(): boolean {
@@ -177,7 +225,7 @@ class Kinship {
     };
     push(a, b);
     while (stack.length) {
-      const top = stack[stack.length - 1];
+      const top = at(stack, stack.length - 1);
       if (top.kind === 'pair') {
         // First sight of this pair: settle its value directly, or choose
         // the side to expand. A founder has no parents, so kinship to
@@ -237,7 +285,7 @@ class Kinship {
         stack.pop();
         continue;
       }
-      const parentId = top.expanded[top.next];
+      const parentId = at(top.expanded, top.next);
       const childKey = pairMemoKey(parentId, top.other);
       const childCached = this.memo.get(childKey);
       if (childCached !== undefined) {
@@ -259,7 +307,11 @@ class Kinship {
     }
     // The root was pushed first and settles last, so its value is the
     // memoised coefficient the recursion would have returned to the caller.
-    return this.memo.get(key)!;
+    const settled = this.memo.get(key);
+    if (settled === undefined) {
+      throw new Error(`Kinship ${key} was never settled`);
+    }
+    return settled;
   }
 
   /**
@@ -299,7 +351,7 @@ class Kinship {
     };
     push(id);
     while (stack.length) {
-      const frame = stack[stack.length - 1];
+      const frame = at(stack, stack.length - 1);
       if (frame.next >= frame.parents.length) {
         // Post-order settle, as the recursive return did: no recorded
         // parents (a founder, or an id never in the pedigree) settles at 0,
@@ -312,7 +364,7 @@ class Kinship {
         stack.pop();
         continue;
       }
-      const parentId = frame.parents[frame.next];
+      const parentId = at(frame.parents, frame.next);
       const parentCached = this.depths.get(parentId);
       if (parentCached !== undefined) {
         frame.parentDepths.push(parentCached);
@@ -330,7 +382,11 @@ class Kinship {
     }
     // The root was pushed first and settles last, so its depth is the memoised
     // value the recursion would have returned to its caller.
-    return this.depths.get(id)!;
+    const settled = this.depths.get(id);
+    if (settled === undefined) {
+      throw new Error(`Depth of ${id} was never settled`);
+    }
+    return settled;
   }
 
   parentsOf(id: string): string[] | undefined {
@@ -380,20 +436,60 @@ export function consanguinityReport(
   const kinship = new Kinship(persons);
   const q = Number.isFinite(options.alleleFreqQ) && options.alleleFreqQ > 0 ? options.alleleFreqQ : 0;
 
+  // Reachability over the recorded parent graph: who a person descends from,
+  // themselves included. Used to answer "do these parents share ancestry?"
+  // without trusting a floating-point coefficient: φ is a sum of powers of
+  // two, and on a deep enough pedigree (the repo's 5000-deep tests reach it)
+  // it underflows to exactly 0 even though the ancestry is unmistakably shared.
+  const byId = new Map(persons.map((person) => [person.id, person]));
+  const ancestry = (id: string): Set<string> => {
+    const seen = new Set<string>([id]);
+    const stack = [id];
+    while (stack.length) {
+      const current = stack.pop();
+      if (current === undefined) break;
+      const person = byId.get(current);
+      if (!person) continue;
+      for (const parentId of [person.mother_id, person.father_id]) {
+        if (typeof parentId !== 'string' || parentId.length === 0 || seen.has(parentId)) continue;
+        seen.add(parentId);
+        stack.push(parentId);
+      }
+    }
+    return seen;
+  };
+  const shareAncestry = (a: string, b: string): boolean => {
+    if (a === b) return true;
+    const fromA = ancestry(a);
+    for (const id of ancestry(b)) if (fromA.has(id)) return true;
+    return false;
+  };
+
   // Every coefficient is computed before any of them is reported. A cycle is
   // discovered partway through the recursion, so reporting as we go would give
   // the people walked before the loop a number and the people walked after it a
   // refusal — the same pedigree answered two ways, depending on array order.
-  const computed = persons.map((person) => ({
-    individualId: person.id,
-    inbreeding: kinship.inbreedingOf(person.id),
-    parents: (kinship.parentsOf(person.id) ?? []).length,
-  }));
+  const computed = persons.map((person) => {
+    const parents = kinship.parentsOf(person.id) ?? [];
+    return {
+      individualId: person.id,
+      inbreeding: kinship.inbreedingOf(person.id),
+      parents: parents.length,
+      mother: parents[0],
+      father: parents[1],
+    };
+  });
 
   return computed.map((row) => ({
     individualId: row.individualId,
     inbreeding: kinship.hasCycle ? null : row.inbreeding,
-    parentsRelated: !kinship.hasCycle && row.inbreeding > 0,
+    parentsRelated:
+      !kinship.hasCycle &&
+      row.parents >= 2 &&
+      (row.inbreeding > 0 ||
+        (row.mother !== undefined && row.father !== undefined
+          ? shareAncestry(row.mother, row.father)
+          : false)),
     extraRecessiveRisk: kinship.hasCycle ? null : row.inbreeding * q,
     parents: row.parents,
     cycle: kinship.hasCycle,

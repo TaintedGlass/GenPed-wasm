@@ -6,6 +6,8 @@ interface Props {
 
 interface State {
   error: Error | null;
+  /** Feedback for the copy button: the API can be absent or reject. */
+  copy: 'idle' | 'copied' | 'failed';
 }
 
 /**
@@ -17,9 +19,9 @@ interface State {
  * rectangle.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, copy: 'idle' };
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { error };
   }
 
@@ -28,9 +30,30 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error('GenPed render fault', error, info.componentStack);
   }
 
+  /** Copy the stack, saying what happened: no API and a rejected write are
+      both failures the user should see, not silent nothing. */
+  copyDetails = (error: Error): void => {
+    const text = String(error.stack ?? error.message);
+    const clipboard = navigator.clipboard;
+    if (!clipboard?.writeText) {
+      this.setState({ copy: 'failed' });
+      return;
+    }
+    clipboard.writeText(text).then(
+      () => this.setState({ copy: 'copied' }),
+      () => this.setState({ copy: 'failed' }),
+    );
+  };
+
   render(): ReactNode {
     const { error } = this.state;
     if (!error) return this.props.children;
+    const copyLabel =
+      this.state.copy === 'copied'
+        ? 'Copied'
+        : this.state.copy === 'failed'
+          ? 'Could not copy'
+          : 'Copy error details';
     return (
       <div className="fatal-error" role="alert">
         <div className="fatal-error-inner">
@@ -53,11 +76,9 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               className="small-button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(String(error.stack ?? error.message));
-              }}
+              onClick={() => this.copyDetails(error)}
             >
-              Copy error details
+              {copyLabel}
             </button>
           </div>
         </div>

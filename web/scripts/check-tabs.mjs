@@ -640,16 +640,15 @@ await evaluate(
 await sleep(350);
 const genomics = await evaluate(`({
   workspace: Boolean(document.querySelector('.gx-workspace')),
-  library: Boolean(document.querySelector('.gx-library')),
   template: [...document.querySelectorAll('button')].some((b) =>
     b.textContent.includes('Use a template'),
   ),
-  heading: document.querySelector('.gx-library-head')?.textContent?.includes('Dataset library') ?? false,
 })`);
 check(genomics.workspace, 'the Genomics workspace did not open');
-check(genomics.library, 'the dataset library is missing from the Genomics workspace');
-check(genomics.heading, 'the dataset library shows no heading');
 check(genomics.template, 'an empty Genomics workspace offers no import path');
+// The dataset library only renders once it has a stored dataset (or one is
+// attached), so its presence and heading are checked after the sample import
+// below, not on the empty workspace.
 
 // The import wizard opens and closes.
 await evaluate(
@@ -729,11 +728,13 @@ check(
 const library = await evaluate(`({
   rows: document.querySelectorAll('.gx-library-item').length,
   storage: document.querySelector('.gx-library-head')?.textContent ?? '',
+  heading: document.querySelector('.gx-library-head')?.textContent?.includes('Dataset library') ?? false,
   action: [...document.querySelectorAll('.gx-library-item button')].some((b) =>
     b.textContent.includes('Detach') || b.textContent.includes('Attach to this chart'),
   ),
 })`);
 check(library.rows >= 1, `the library lists ${library.rows} datasets after the sample import`);
+check(library.heading, 'the dataset library shows no heading');
 check(
   /Browser storage: .*(used|available)/.test(library.storage),
   `the library header does not report browser storage: "${library.storage}"`,

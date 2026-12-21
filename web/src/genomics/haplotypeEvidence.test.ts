@@ -7,6 +7,7 @@
  * carry the declared disease allele, and the vector is the two-haplotype
  * k-subset sum.
  */
+import { at, entry } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import type { CallRow, CallStatus, GenotypeCall, Marker } from '../types/genomics';
 import type { EvidenceDraft } from './evidenceWorkflow';
@@ -85,11 +86,11 @@ describe('buildHaplotypeGroup', () => {
     expect(result.viable).toBe(true);
     expect(result.persons).toEqual(['P']);
     // w = [0/3, 2/3]: l = [(1)(1/3), (2/3)(1), 0] = [1/3, 2/3, 0].
-    expect(result.likelihoods.P[0]).toBeCloseTo(1 / 3, 12);
-    expect(result.likelihoods.P[1]).toBeCloseTo(2 / 3, 12);
-    expect(result.likelihoods.P[2]).toBeCloseTo(0, 12);
-    expect(vectorSum(result.likelihoods.P)).toBeCloseTo(1, 12);
-    expect(expectedDiseaseCopies(result.likelihoods.P)).toBeCloseTo(2 / 3, 12);
+    expect(at(entry(result.likelihoods, 'P'), 0)).toBeCloseTo(1 / 3, 12);
+    expect(at(entry(result.likelihoods, 'P'), 1)).toBeCloseTo(2 / 3, 12);
+    expect(at(entry(result.likelihoods, 'P'), 2)).toBeCloseTo(0, 12);
+    expect(vectorSum(entry(result.likelihoods, 'P'))).toBeCloseTo(1, 12);
+    expect(expectedDiseaseCopies(entry(result.likelihoods, 'P'))).toBeCloseTo(2 / 3, 12);
     expect(result.markers).toEqual(['rs1', 'rs2', 'rs3']);
   });
 
@@ -100,9 +101,9 @@ describe('buildHaplotypeGroup', () => {
       drafts: [draft('rs1'), draft('rs2')],
     });
     // w = [1/2, 1]: [0, 1/2, 1/2].
-    expect(result.likelihoods.P[0]).toBeCloseTo(0, 12);
-    expect(result.likelihoods.P[1]).toBeCloseTo(0.5, 12);
-    expect(result.likelihoods.P[2]).toBeCloseTo(0.5, 12);
+    expect(at(entry(result.likelihoods, 'P'), 0)).toBeCloseTo(0, 12);
+    expect(at(entry(result.likelihoods, 'P'), 1)).toBeCloseTo(0.5, 12);
+    expect(at(entry(result.likelihoods, 'P'), 2)).toBeCloseTo(0.5, 12);
   });
 
   it('sorts the group by position, not by declaration order', () => {
@@ -142,8 +143,8 @@ describe('buildHaplotypeGroup', () => {
     });
     // w = [1/2, 1]: the homozygous call reads the same either way.
     expect(result.persons).toEqual(['P']);
-    expect(result.likelihoods.P[1]).toBeCloseTo(0.5, 12);
-    expect(result.likelihoods.P[2]).toBeCloseTo(0.5, 12);
+    expect(at(entry(result.likelihoods, 'P'), 1)).toBeCloseTo(0.5, 12);
+    expect(at(entry(result.likelihoods, 'P'), 2)).toBeCloseTo(0.5, 12);
     expect(result.warnings.join(' ')).not.toContain('unphased');
   });
 
@@ -196,7 +197,7 @@ describe('buildHaplotypeGroup', () => {
     });
     // Only rs2 is readable: w = [0, 1] → [0, 1, 0].
     expect(result.persons).toEqual(['P']);
-    expect(result.likelihoods.P).toEqual([0, 1, 0]);
+    expect(entry(result.likelihoods, 'P')).toEqual([0, 1, 0]);
     expect(result.warnings.join(' ')).toContain('does not match A/G');
   });
 
@@ -212,7 +213,7 @@ describe('buildHaplotypeGroup', () => {
     expect(result.persons).toEqual(['P']);
     expect(result.warnings.join(' ')).toContain('below the quality floor');
     // One readable marker (rs2): w = [0, 1].
-    expect(result.likelihoods.P).toEqual([0, 1, 0]);
+    expect(entry(result.likelihoods, 'P')).toEqual([0, 1, 0]);
   });
 
   it('does not invent a vector for someone with no readable call', () => {
@@ -256,7 +257,7 @@ describe('buildHaplotypeGroup', () => {
       ...base,
       call(M1, 'p1', 'G/G'),
       ...Array.from({ length: 300 }, (_, index) =>
-        call(THREE[index % 3], index % 2 ? 'p1' : 'p2', 'G/G'),
+        call(at(THREE, index % 3), index % 2 ? 'p1' : 'p2', 'G/G'),
       ),
     ];
     const plain = buildHaplotypeGroup({ markers: THREE, rowsByMarker: rows(base), drafts });
@@ -267,13 +268,13 @@ describe('buildHaplotypeGroup', () => {
     });
     expect(noisy).toEqual(plain);
     // p1's rs1 call is A/G, not the later G/G: w = [1/3, 1].
-    expect(plain.likelihoods.p1[0]).toBeCloseTo(0);
-    expect(plain.likelihoods.p1[1]).toBeCloseTo(2 / 3);
-    expect(plain.likelihoods.p1[2]).toBeCloseTo(1 / 3);
+    expect(at(entry(plain.likelihoods, 'p1'), 0)).toBeCloseTo(0);
+    expect(at(entry(plain.likelihoods, 'p1'), 1)).toBeCloseTo(2 / 3);
+    expect(at(entry(plain.likelihoods, 'p1'), 2)).toBeCloseTo(1 / 3);
     // p2: the same w, from the same three calls.
-    expect(plain.likelihoods.p2[0]).toBeCloseTo(0);
-    expect(plain.likelihoods.p2[1]).toBeCloseTo(2 / 3);
-    expect(plain.likelihoods.p2[2]).toBeCloseTo(1 / 3);
+    expect(at(entry(plain.likelihoods, 'p2'), 0)).toBeCloseTo(0);
+    expect(at(entry(plain.likelihoods, 'p2'), 1)).toBeCloseTo(2 / 3);
+    expect(at(entry(plain.likelihoods, 'p2'), 2)).toBeCloseTo(1 / 3);
   });
 
   it('keeps a person id that collides with Object.prototype', () => {

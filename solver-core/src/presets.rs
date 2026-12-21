@@ -1,9 +1,11 @@
 //! The nine authored teaching cases.
 //!
-//! The pedigree, config and proband mirror `web/src/engine/presets.ts`;
-//! `cross_check.rs` compares them against the TypeScript-generated fixtures,
-//! so the two engines are checked against the same cases and cannot drift
-//! apart unnoticed. Name and tag are display metadata only.
+//! The pedigree, config and proband mirror `web/src/engine/presets.ts`. The
+//! TypeScript-generated fixtures in `tests/fixtures.json` are checked against
+//! this table from both sides: `cross_check.rs` compares each preset's fields
+//! with its fixture, and the unit test below asserts the id sequence here is
+//! exactly the fixture id sequence, so a preset added, dropped or reordered on
+//! either side fails a test. Name and tag are display metadata only.
 
 use crate::model::{InheritanceMode, Person, Sex, SolverConfig};
 
@@ -226,4 +228,51 @@ pub fn presets() -> Vec<Preset> {
             ],
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture_names() -> Vec<String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures.json");
+        let text = std::fs::read_to_string(path).expect("fixtures.json is readable");
+        let fixtures: Vec<serde_json::Value> =
+            serde_json::from_str(&text).expect("fixtures.json is valid JSON");
+        fixtures
+            .iter()
+            .filter_map(|fixture| fixture["name"].as_str())
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn the_preset_table_matches_the_typescript_fixture_set() {
+        // `cross_check.rs` looks fixtures up starting from this table, so on
+        // its own it cannot see a TS-only preset or a dropped Rust preset.
+        // Exact sequence equality closes both directions; the order is the
+        // order the web app lists them.
+        let fixture_ids: Vec<String> = fixture_names()
+            .iter()
+            .filter_map(|name| name.strip_prefix("preset:"))
+            .map(str::to_string)
+            .collect();
+        let preset_ids: Vec<String> = presets()
+            .iter()
+            .map(|preset| preset.id.to_string())
+            .collect();
+        assert_eq!(preset_ids, fixture_ids);
+    }
+
+    #[test]
+    fn the_starter_preset_focuses_on_autosomal_dominant() {
+        // The starter trio carries no phenotype, so `cross_check.rs` skips it
+        // in the posterior-order check: pin the Rust side of its focus mode
+        // here. The TypeScript side still needs the same assertion.
+        let starter = presets()
+            .into_iter()
+            .find(|preset| preset.id == "starter")
+            .expect("the starter preset exists");
+        assert_eq!(starter.focus_mode, InheritanceMode::AutosomalDominant);
+    }
 }

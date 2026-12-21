@@ -13,7 +13,7 @@ colors:
   line-strong: "light-dark(#a9b8ae, #566159)"
   line-control: "light-dark(#71857a, #6b786f)"
   accent: "light-dark(#0d5f4c, #74d7b8)"
-  accent-soft: "light-dark(#d8e8e0, #1f3a32)"
+  accent-soft: "light-dark(#d3e6e2, #1c3833)"
   accent-line: "light-dark(#a8c6ba, #35604f)"
   accent-deep: "light-dark(#0b5243, #95e4c9)"
   alert: "light-dark(#a51b33, #ff9daa)"
@@ -25,12 +25,12 @@ colors:
   warn-line: "light-dark(#dcc79c, #5e4b23)"
   warn-deep: "light-dark(#5c3e00, #f2d297)"
   ok: "light-dark(#146b4f, #86dab0)"
-  ok-soft: "light-dark(#d7e9df, #1d3529)"
+  ok-soft: "light-dark(#dcecd7, #24351f)"
 typography:
   sans:
-    fontFamily: "\"Public Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, Helvetica, Arial, \"DejaVu Sans\", \"Noto Sans\", sans-serif"
+    fontFamily: "\"Public Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Segoe UI Symbol\", \"Apple Symbols\", Roboto, Helvetica, Arial, \"DejaVu Sans\", \"Noto Sans\", \"Noto Sans Symbols2\", sans-serif"
   mono:
-    fontFamily: "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"Liberation Mono\", \"DejaVu Sans Mono\", \"Noto Sans Mono\", monospace"
+    fontFamily: "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, \"Liberation Mono\", \"DejaVu Sans Mono\", \"Noto Sans Mono\", \"Noto Sans Symbols2\", monospace"
   2xs:
     fontFamily: "{typography.sans.fontFamily}"
     fontSize: "11px"
@@ -54,7 +54,6 @@ rounded:
   xs: "4px"
   sm: "8px"
   lg: "12px"
-  pill: "8px"
 spacing:
   sp-1: "4px"
   sp-2: "8px"
@@ -153,7 +152,7 @@ A muted green-grey paper system: sage grounds, near-white paper, a deep botanica
 
 ## Typography
 
-**Display/Body Font:** Public Sans (self-hosted Latin subset, weights 400–700) with system fallbacks ending in DejaVu Sans / Noto Sans, which supply the scientific glyphs (ᵃ ᴬ φ ≥ ≤) the subset lacks.
+**Display/Body Font:** Public Sans (self-hosted Latin subset, weights 400–700) with system fallbacks ending in DejaVu Sans / Noto Sans / Noto Sans Symbols2 plus Segoe UI Symbol / Apple Symbols, which supply the scientific glyphs (ᵃ ᴬ φ ≥ ≤) the subset lacks. The source font files are not in this repository, so the subsets are shipped as-is; on a machine with none of those capable fallback families a missing glyph may fall back to tofu. The same stack is written into the SVG exports so an exported chart keeps the fallback chain.
 **Mono Font:** JetBrains Mono (self-hosted subset) — one mono face everywhere so numeric columns do not change shape per OS.
 
 **Character:** A neutral grotesque at small sizes with tabular-feeling mono for data; headings never outrank the heading above them.
@@ -198,7 +197,7 @@ The pedigree notation is the form language: square (36×40, rx 0.5) male, circle
 ### Buttons
 
 - **Shape:** 4px radius; every press answers back (`translateY(1px) scale(0.96)`, 120ms on `--ease`), removed under reduced-motion.
-- **Primary:** solid `--accent` fill, `--paper` text, 8px 16px padding, 13px weight 500; hover deepens to `--accent-deep`; disabled drops to 0.38 opacity with `not-allowed`.
+- **Primary:** solid `--accent` fill, `--paper` text, 8px 16px padding, 13px weight 500; hover deepens to `--accent-deep`; disabled is a neutral readable state — `--panel` fill, `--line-control` edge, `--muted` label, `not-allowed` cursor, no opacity fade.
 - **Small/default:** `--paper` fill, 1px `--line-control` border, `--ink-soft` text, 8px 12px padding, 12px; hover fills `--accent-soft` with `--accent` text and `--accent-line` border; `.is-active` is solid accent.
 - **Icon/text buttons:** borderless chrome (topbar, table sort, close affordances) sharing the same press/focus behaviour.
 

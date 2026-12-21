@@ -2,9 +2,11 @@
  * Keyboard behaviour shared by every menu in the app.
  *
  * The rule is one rule: focus moves into the menu when it opens, the arrow
- * keys walk the items and wrap, Home and End jump to the edges, Escape closes
- * and returns to the trigger, and Tab closes but is allowed to move on. The
- * pure part is separated from the hook so it can be tested without a DOM.
+ * keys walk the items and wrap, Home and End jump to the edges, and Escape
+ * closes and returns to the trigger. Tab also closes, but focus is parked on
+ * the trigger first so the next Tab moves on from there instead of restarting
+ * at the top of the page. The pure part is separated from the hook so it can
+ * be tested without a DOM.
  */
 import { useEffect, useRef, type RefObject } from 'react';
 
@@ -70,19 +72,32 @@ export function useMenuKeyboard({
     items[0]?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // A handler that already acted on this key (an outer trap or a nested
+      // menu) has prevented the default; acting again would double-step.
+      if (event.defaultPrevented) return;
       const index = items.indexOf(document.activeElement as HTMLElement);
       const action = menuKeyAction(event.key, index, items.length);
       if (action.type === 'focus') {
         event.preventDefault();
         items[action.index]?.focus();
       } else if (action.type === 'close') {
-        if (action.restoreFocus) event.preventDefault();
+        const trigger = triggerRef?.current ?? null;
+        // The menu unmounts as it closes, so a Tab let through would continue
+        // from <body> and restart at the top of the page. Park focus on the
+        // trigger first: Escape stays there, Tab moves on from it next press.
+        if (action.restoreFocus || trigger) event.preventDefault();
         closeRef.current();
-        if (action.restoreFocus) triggerRef?.current?.focus();
+        trigger?.focus();
       }
     };
 
     menu?.addEventListener('keydown', onKeyDown);
-    return () => menu?.removeEventListener('keydown', onKeyDown);
+    return () => {
+      menu?.removeEventListener('keydown', onKeyDown);
+      // A close that did not come from a key (scroll, resize, an outside
+      // click) unmounts the menu with focus still inside it: hand focus back
+      // to the trigger instead of letting it drop to <body>.
+      if (menu?.contains(document.activeElement)) triggerRef?.current?.focus();
+    };
   }, [open, menuRef, triggerRef]);
 }

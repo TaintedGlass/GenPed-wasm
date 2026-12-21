@@ -42,7 +42,39 @@ export const CALL_STATUS_CODE: Record<CallStatus, string> = {
 
 /** True when the source data recorded an actual genotype call. */
 export function hasObservation(status: CallStatus): boolean {
+  return isObservedStatus(status);
+}
+
+/** The status half of the call union: only these carry a genotype. */
+export function isObservedStatus(status: CallStatus): status is 'Called' | 'LowQuality' {
   return status === 'Called' || status === 'LowQuality';
+}
+
+/**
+ * True when this call carries a genotype.
+ *
+ * The discriminated union already guarantees that an observed status holds a
+ * genotype; this guard is what lets a reader of a `GenotypeCall` reach it. It
+ * is generic so it also narrows the parser's call shape, which has the same
+ * discriminant but not yet a store identity.
+ */
+export function isObservedCall<T extends { status: CallStatus }>(
+  call: T,
+): call is T & { status: 'Called' | 'LowQuality'; genotype: string; phased: boolean } {
+  return hasObservation(call.status);
+}
+
+/**
+ * The genotype a call carries, or null when the cell was not observed.
+ *
+ * The display and filter paths want the old nullable column shape; this keeps
+ * them from reaching into a member the union does not share.
+ */
+export function callGenotype(call: {
+  status: CallStatus;
+  genotype?: string | undefined;
+}): string | null {
+  return isObservedCall(call) ? call.genotype : null;
 }
 
 /** A marker, variant or SNP record. One row of the genomic table. */
@@ -62,12 +94,21 @@ export interface Marker {
 }
 
 /**
+ * `Omit` that keeps each member of a union apart instead of merging their
+ * keys: omitting from `GenotypeCall` must not lose the genotype of the
+ * observed branch.
+ */
+export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/**
  * One observed cell: this individual, this marker.
  *
  * A marker with no row for an individual means "no record in this dataset",
  * which is a different state from `NoCall`, `NotTested` and `Missing`.
+ *
+ * The fields every call carries, whatever its status.
  */
-export interface GenotypeCall {
+interface GenotypeCallBase {
   /** Length-prefixed scope/marker/individual store key; see `callKey`. */
   id: string;
   /**
@@ -79,11 +120,6 @@ export interface GenotypeCall {
   markerId: string;
   /** `Person.id` from the pedigree. Never a label. */
   individualId: string;
-  /** Normalised allele pair in sorted order, e.g. `AG`. `null` when not called. */
-  genotype: string | null;
-  status: CallStatus;
-  /** True when the source used `|`, i.e. phase is known. */
-  phased: boolean;
   quality: number | null;
   /**
    * Denormalised so one index cursor can answer a filtered query without a
@@ -94,6 +130,27 @@ export interface GenotypeCall {
   position: number;
   gene: string | null;
 }
+
+/**
+ * A call the source actually made.
+ *
+ * Only an observed call carries a genotype and a phase flag: a `NoCall` can
+ * never hold one, so status and genotype cannot contradict each other.
+ */
+export interface ObservedGenotypeCall extends GenotypeCallBase {
+  status: 'Called' | 'LowQuality';
+  /** Normalised allele pair in sorted order, e.g. `AG`. */
+  genotype: string;
+  /** True when the source used `|`, i.e. phase is known. */
+  phased: boolean;
+}
+
+/** A cell that was read but holds no genotype: no call, not tested, missing. */
+export interface UnobservedGenotypeCall extends GenotypeCallBase {
+  status: 'NoCall' | 'NotTested' | 'Missing';
+}
+
+export type GenotypeCall = ObservedGenotypeCall | UnobservedGenotypeCall;
 
 /**
  * One marker drawn on the pedigree chart.

@@ -9,7 +9,7 @@
  * The comparison is by call identity: a person and a marker. A call whose
  * genotype or status changed is not gained or lost, it changed.
  */
-import type { GenotypeCall } from '../types/genomics';
+import { isObservedCall, type GenotypeCall } from '../types/genomics';
 import { plural } from '../utils/plural';
 
 /** The parts of a call that a diff cares about, kept small on purpose. */
@@ -40,7 +40,7 @@ export function signatureOf(call: GenotypeCall): CallSignature {
   return {
     markerId: call.markerId,
     individualId: call.individualId,
-    value: `${call.genotype ?? ''}|${call.status}`,
+    value: `${isObservedCall(call) ? call.genotype : ''}|${call.status}`,
   };
 }
 

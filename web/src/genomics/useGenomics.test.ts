@@ -16,21 +16,22 @@ import type { LoadedGenomics } from './store';
 import type { CallRow } from '../types/genomics';
 
 function row(individualId: string, genotype: string | null = 'AG'): CallRow {
+  const identity = {
+    id: `rs1::${individualId}`,
+    scope: 'chart-a',
+    markerId: 'rs1',
+    individualId,
+    quality: 40,
+    chromosome: '1',
+    position: 100,
+    gene: 'G1',
+  };
   return {
     marker: null,
-    call: {
-      id: `rs1::${individualId}`,
-      scope: 'chart-a',
-      markerId: 'rs1',
-      individualId,
-      genotype,
-      status: genotype ? 'Called' : 'NoCall',
-      phased: false,
-      quality: 40,
-      chromosome: '1',
-      position: 100,
-      gene: 'G1',
-    },
+    call:
+      genotype === null
+        ? { ...identity, status: 'NoCall' }
+        : { ...identity, status: 'Called', genotype, phased: false },
   };
 }
 
@@ -121,6 +122,34 @@ describe('runRefreshMeta', () => {
     expect(applyDataset).not.toHaveBeenCalled();
     expect(applyGenotypes).not.toHaveBeenCalled();
     // The library and storage figures are shared, so they still refresh.
+    expect(refreshShared).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a read superseded by a newer one for the same chart', async () => {
+    // The scope alone cannot order two reads of one chart: a slower earlier
+    // read (Refresh, then a Remove that completes, then the first read)
+    // would land last and resurrect the dataset the user just cleared.
+    let latest = true;
+    const applyDataset = vi.fn();
+    const applyGenotypes = vi.fn();
+    const refreshShared = vi.fn(async () => {});
+    await runRefreshMeta({
+      scope: 'wb-1',
+      currentScope: () => 'wb-1',
+      latest: () => latest,
+      load: async () => {
+        // A newer read (or a clear) starts while this one is loading.
+        latest = false;
+        return loaded;
+      },
+      genotypes: async () => ['AG'],
+      applyDataset,
+      applyGenotypes,
+      refreshShared,
+    });
+    expect(applyDataset).not.toHaveBeenCalled();
+    expect(applyGenotypes).not.toHaveBeenCalled();
+    // The shared figures belong to no chart, so they still refresh.
     expect(refreshShared).toHaveBeenCalledTimes(1);
   });
 

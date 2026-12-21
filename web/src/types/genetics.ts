@@ -6,6 +6,20 @@ export type Sex = 'Male' | 'Female' | 'Unknown';
  */
 export type TwinZygosity = 'MZ' | 'DZ';
 
+/**
+ * A co-twin link, recorded on both twins.
+ *
+ * One field instead of two independent optionals: a half-link (an id with no
+ * zygosity, or a zygosity with no id) cannot be represented, so no consumer
+ * has to repair one.
+ */
+export interface TwinLink {
+  /** The co-twin's id. */
+  id: string;
+  /** How the pair shares a genotype. */
+  zygosity: TwinZygosity;
+}
+
 export type InheritanceMode =
   | 'AutosomalDominant'
   | 'AutosomalRecessive'
@@ -36,12 +50,10 @@ export interface Person {
   father_id?: string | null;
   generation?: number | null;
   /**
-   * The co-twin's id, recorded on both twins. `null` or absent means no twin.
+   * The co-twin link, recorded on both twins. Absent means no twin.
    * A one-sided or dangling link is ignored by the solver and warned about.
    */
-  twin_id?: string | null;
-  /** How the twin pair shares a genotype; `null` when not a twin. */
-  twin_zygosity?: TwinZygosity | null;
+  twin?: TwinLink;
 }
 
 export const isAffected = (p: Person): boolean => p.affected === true;
@@ -75,13 +87,25 @@ export interface SolverConfig {
 export type CouplePair = [string, string];
 
 /**
+ * Copies of the declared disease allele a call can report: one per allele a
+ * diploid genotype carries. The schema and the Rust solver agree on these three
+ * values, so the type is the contract and the import boundaries validate once.
+ */
+export type DiseaseDosage = 0 | 1 | 2;
+
+/** True when a stored value is a disease-allele copy count. */
+export function isDiseaseDosage(value: unknown): value is DiseaseDosage {
+  return value === 0 || value === 1 || value === 2;
+}
+
+/**
  * One declared marker as the solver reads it. This is the wire shape: snake
  * case, because the Wasm engine deserialises it directly.
  */
 export interface MarkerEvidenceRecord {
   marker_id?: string | null;
   /** Person id -> copies of the declared disease allele (0, 1 or 2). */
-  observed_dosages: Record<string, number>;
+  observed_dosages: Record<string, DiseaseDosage>;
   /** Error rate for the batch, clamped to [0, 0.5]. */
   error_rate?: number | null;
   /** Optional per-person override, for weighing each call by its quality. */
@@ -92,12 +116,20 @@ export interface MarkerEvidenceRecord {
    * instead of `observed_dosages` for this record; everyone else keeps the
    * dosage path. Values are read at the genotype's copy count, so positions
    * matter: a missing index, or a value that is not finite and non-negative,
-   * is no observation rather than a different genotype's likelihood.
+   * is no observation rather than a different genotype's likelihood. Only
+   * indices 0-2 are ever read; both engines ignore entries past the third, and
+   * `schema/solver-input.json` caps the array at three.
    */
   likelihoods?: Record<string, number[]> | null;
 }
 
 export interface PedigreeInput {
+  /**
+   * Schema version of the wire payload. Only 1 is legal (both schemas pin it)
+   * and readers reject any other, but the value stays `number` because the
+   * boundary is also handed stale-store payloads and `sanitiseInput` pins them
+   * to 1 rather than trusting the caller.
+   */
   schema_version: number;
   persons: Person[];
   config: SolverConfig;
@@ -163,7 +195,13 @@ export interface IndividualPosterior {
 
 export interface ModeReport {
   mode: InheritanceMode;
-  status: ModeStatus;
+  /**
+   * The answer is partial because a cap or budget was hit. The verdict
+   * (`status`) is derived from this and the feasibility flags by
+   * `modeStatusOf`, so a report cannot say "Compatible" while it is
+   * infeasible: there is one stored source of truth.
+   */
+  tooComplex: boolean;
   strictFeasible: boolean;
   currentFeasible: boolean;
   conflicts: string[];
@@ -219,8 +257,28 @@ export interface TargetModelPosterior {
   posterior: { mode: InheritanceMode; weight: number }[];
 }
 
+/**
+ * One model's report as it crosses the Wasm boundary, before normalisation.
+ *
+ * JSON cannot carry `-Infinity`, so an impossible model's log-likelihood
+ * arrives as `null`. The Rust report also still carries the flat `status`
+ * instead of `tooComplex`; `normaliseReport` narrows the likelihood, derives
+ * `tooComplex`, refuses a status the feasibility flags contradict, and drops
+ * the wire status before any consumer sees it.
+ */
+export interface WireModeReport extends Omit<ModeReport, 'logLikelihood' | 'tooComplex'> {
+  status: ModeStatus;
+  logLikelihood: number | null;
+}
+
+/** The report as the Wasm module serialises it: every mode is still wire-shaped. */
+export interface WireAnalysisReport extends Omit<AnalysisReport, 'modes'> {
+  modes: WireModeReport[];
+}
+
 export interface AnalysisReport {
-  schemaVersion: number;
+  /** Schema version of the report; only 1 is read (isUsableReport refuses others). */
+  schemaVersion: 1;
   modes: ModeReport[];
   warnings: string[];
   individuals: { id: string; label: string }[];

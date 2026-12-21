@@ -5,6 +5,7 @@
  * `null` rather than `-Infinity`, and the wording never states more than the
  * magnitude supports.
  */
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import {
   bayesSpread,
@@ -20,15 +21,15 @@ const entries = (...values: [string, number][]) =>
 describe('log10BayesFactors', () => {
   it('puts the best model at zero and expresses the rest in decades', () => {
     const result = log10BayesFactors(entries(['A', -2], ['B', -5], ['C', -2 - Math.LN10 * 2]));
-    expect(result[0].log10BF).toBeCloseTo(0, 12);
-    expect(result[1].log10BF).toBeCloseTo(-3 / Math.LN10, 12);
-    expect(result[2].log10BF).toBeCloseTo(-2, 12);
+    expect(at(result, 0).log10BF).toBeCloseTo(0, 12);
+    expect(at(result, 1).log10BF).toBeCloseTo(-3 / Math.LN10, 12);
+    expect(at(result, 2).log10BF).toBeCloseTo(-2, 12);
   });
 
   it('reports null for a model the data rule out', () => {
     const result = log10BayesFactors(entries(['A', 0], ['B', Number.NEGATIVE_INFINITY]));
-    expect(result[0].log10BF).toBe(0);
-    expect(result[1].log10BF).toBeNull();
+    expect(at(result, 0).log10BF).toBe(0);
+    expect(at(result, 1).log10BF).toBeNull();
   });
 
   it('reports null for every model when none is possible', () => {
@@ -44,8 +45,8 @@ describe('log10BayesFactors', () => {
 
   it('keeps the raw likelihood alongside the factor, so nothing is lost', () => {
     const result = log10BayesFactors(entries(['A', -7]));
-    expect(result[0].logLikelihood).toBe(-7);
-    expect(result[0].mode).toBe('A');
+    expect(at(result, 0).logLikelihood).toBe(-7);
+    expect(at(result, 0).mode).toBe('A');
   });
 });
 

@@ -19,6 +19,7 @@ import type {
   Person,
   SolverConfig,
 } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 export interface PhenotypeSuggestion {
   id: string;
@@ -90,7 +91,7 @@ export function phenotypeAdvisor(
     });
     const entry = report.modes[0];
     return {
-      status: entry?.status ?? 'RuledOut',
+      status: entry ? modeStatusOf(entry) : 'RuledOut',
       logLikelihood: entry?.logLikelihood ?? Number.NEGATIVE_INFINITY,
     };
   };

@@ -21,6 +21,7 @@
  */
 import type { InheritanceMode } from '../types/genetics';
 import { MARKER_SHARD_RANGES, markerShardLoaders } from './curated-marker-shards';
+import { at } from '../utils/at';
 
 export interface CuratedCoordinates {
   assembly: 'GRCh37' | 'GRCh38';
@@ -208,7 +209,13 @@ export interface CuratedMarkerLookup {
 function markerKey(rs: string): string | null {
   const text = rs.trim();
   for (const candidate of [text, text.replace(/^rs/i, '')]) {
-    if (/^\d+$/.test(candidate)) return candidate;
+    if (/^\d+$/.test(candidate)) {
+      // Shards are keyed by the bare canonical number: `rs0661` and `661` are
+      // the same variant, and a verbatim `0661` lookup would miss it. Strip
+      // the zeros as text rather than via Number, which would round an
+      // over-long id.
+      return candidate.replace(/^0+(?=\d)/, '');
+    }
   }
   return null;
 }
@@ -218,7 +225,7 @@ function shardFor(key: number): number | null {
   let high = MARKER_SHARD_RANGES.length - 1;
   while (low <= high) {
     const mid = (low + high) >> 1;
-    const [first, last] = MARKER_SHARD_RANGES[mid];
+    const [first, last] = at(MARKER_SHARD_RANGES, mid);
     if (key < first) high = mid - 1;
     else if (key > last) low = mid + 1;
     else return mid;
@@ -263,6 +270,6 @@ export async function lookupCuratedMarker(rs: string): Promise<CuratedMarkerLook
   if (!shard) return { ok: false, marker: null };
   return {
     ok: true,
-    marker: Object.hasOwn(shard.markers, key) ? shard.markers[key] : null,
+    marker: Object.hasOwn(shard.markers, key) ? (shard.markers[key] ?? null) : null,
   };
 }

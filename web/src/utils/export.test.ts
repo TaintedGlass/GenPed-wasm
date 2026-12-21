@@ -1,3 +1,4 @@
+import { at } from './at';
 import { describe, expect, it, vi } from 'vitest';
 import type { Person, SolverConfig } from '../types/genetics';
 import {
@@ -31,8 +32,6 @@ const persons: Person[] = [
     mother_id: null,
     father_id: null,
     generation: 0,
-    twin_id: null,
-    twin_zygosity: null,
   },
   {
     id: 'b',
@@ -44,8 +43,6 @@ const persons: Person[] = [
     mother_id: null,
     father_id: 'a',
     generation: 1,
-    twin_id: null,
-    twin_zygosity: null,
   },
 ];
 
@@ -140,7 +137,7 @@ describe('pedigree file round-trip', () => {
           parsePedigreeFile(
             JSON.stringify({
               schema_version: 1,
-              persons: [{ ...persons[0], [field]: value }],
+              persons: [{ ...at(persons, 0), [field]: value }],
               config,
             }),
           ),
@@ -165,11 +162,11 @@ describe('pedigree file round-trip', () => {
   });
 
   it('rejects person ids that cannot form an unambiguous partner key', () => {
-    const bar = { ...persons[0], id: 'x|y' };
+    const bar = { ...at(persons, 0), id: 'x|y' };
     expect(() =>
       parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: [bar], config })),
     ).toThrow(/contains “\|”/);
-    const spaced = { ...persons[0], id: 'two words' };
+    const spaced = { ...at(persons, 0), id: 'two words' };
     expect(() =>
       parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: [spaced], config })),
     ).toThrow(/whitespace/);
@@ -177,17 +174,17 @@ describe('pedigree file round-trip', () => {
 
   it('round-trips twin links through JSON, and PED cannot carry them', () => {
     const twins: Person[] = [
-      { ...persons[0], id: 't1', mother_id: null, father_id: null, twin_id: 't2', twin_zygosity: 'MZ' },
-      { ...persons[1], id: 't2', mother_id: null, father_id: null, twin_id: 't1', twin_zygosity: 'MZ' },
+      { ...at(persons, 0), id: 't1', mother_id: null, father_id: null, twin: { id: 't2', zygosity: 'MZ' } },
+      { ...at(persons, 1), id: 't2', mother_id: null, father_id: null, twin: { id: 't1', zygosity: 'MZ' } },
     ];
     const parsed = parsePedigreeFile(JSON.stringify(toPedigreeFile(twins, config)));
-    expect(parsed.persons.map((p) => [p.id, p.twin_id, p.twin_zygosity])).toEqual([
+    expect(parsed.persons.map((p) => [p.id, p.twin?.id, p.twin?.zygosity])).toEqual([
       ['t1', 't2', 'MZ'],
       ['t2', 't1', 'MZ'],
     ]);
     // The six PED columns have no twin field: the relationship is lost there.
     const rows = pedText(twins, 'FAM').trim().split('\n');
-    expect(rows[0].split('\t')).toHaveLength(6);
+    expect(at(rows, 0).split('\t')).toHaveLength(6);
     expect(rows.join('\n')).not.toContain('MZ');
   });
 
@@ -197,8 +194,8 @@ describe('pedigree file round-trip', () => {
         JSON.stringify({
           schema_version: 1,
           persons: [
-            { ...persons[0], id: 'a', father_id: 'b' },
-            { ...persons[0], id: 'b', father_id: 'a' },
+            { ...at(persons, 0), id: 'a', father_id: 'b' },
+            { ...at(persons, 0), id: 'b', father_id: 'a' },
           ],
           config,
         }),
@@ -215,7 +212,7 @@ describe('pedigree file round-trip', () => {
     const chain: Person[] = Array.from({ length: count }, (_, depth) => {
       const i = count - 1 - depth;
       return {
-        ...persons[0],
+        ...at(persons, 0),
         id: `c${i}`,
         label: `c${i}`,
         sex: 'Unknown' as const,
@@ -226,8 +223,8 @@ describe('pedigree file round-trip', () => {
     });
     const parsed = parsePedigreeFile(JSON.stringify({ schema_version: 1, persons: chain, config }));
     expect(parsed.persons).toHaveLength(count);
-    expect(parsed.persons[0].father_id).toBe(`c${count - 2}`);
-    expect(parsed.persons[count - 1].father_id).toBeNull();
+    expect(at(parsed.persons, 0).father_id).toBe(`c${count - 2}`);
+    expect(at(parsed.persons, count - 1).father_id).toBeNull();
   });
 
   it('reports the deepest chain under the cap closed into a cycle instead of crashing (FINAL-FIX-IMPORT 2)', () => {
@@ -235,7 +232,7 @@ describe('pedigree file round-trip', () => {
     const chain: Person[] = Array.from({ length: count }, (_, depth) => {
       const i = count - 1 - depth;
       return {
-        ...persons[0],
+        ...at(persons, 0),
         id: `c${i}`,
         label: `c${i}`,
         sex: 'Unknown' as const,
@@ -273,7 +270,7 @@ describe('pedigree file round-trip', () => {
       parsePedigreeFile(
         JSON.stringify({
           schema_version: 1,
-          persons: [persons[0], { ...persons[0] }],
+          persons: [persons[0], { ...at(persons, 0) }],
           config,
         }),
       ),
@@ -285,7 +282,7 @@ describe('pedigree file round-trip', () => {
       parsePedigreeFile(
         JSON.stringify({
           schema_version: 1,
-          persons: [{ ...persons[0], father_id: 'ghost' }],
+          persons: [{ ...at(persons, 0), father_id: 'ghost' }],
           config,
         }),
       ),
@@ -298,9 +295,9 @@ describe('pedigree file round-trip', () => {
         JSON.stringify({
           schema_version: 1,
           persons: [
-            { ...persons[0], id: 'a', sex: 'Male', mother_id: null, father_id: null },
-            { ...persons[0], id: 'b', sex: 'Male', mother_id: null, father_id: null },
-            { ...persons[0], id: 'c', sex: 'Male', mother_id: 'a', father_id: 'b' },
+            { ...at(persons, 0), id: 'a', sex: 'Male', mother_id: null, father_id: null },
+            { ...at(persons, 0), id: 'b', sex: 'Male', mother_id: null, father_id: null },
+            { ...at(persons, 0), id: 'c', sex: 'Male', mother_id: 'a', father_id: 'b' },
           ],
           config,
         }),
@@ -314,8 +311,8 @@ describe('pedigree file round-trip', () => {
         JSON.stringify({
           schema_version: 1,
           persons: [
-            { ...persons[0], id: 'a', sex: 'Male' },
-            { ...persons[0], id: 'b', sex: 'Male' },
+            { ...at(persons, 0), id: 'a', sex: 'Male' },
+            { ...at(persons, 0), id: 'b', sex: 'Male' },
           ],
           config,
           couples: [['a', 'b']],
@@ -329,9 +326,9 @@ describe('pedigree file round-trip', () => {
       JSON.stringify({
         schema_version: 1,
         persons: [
-          { ...persons[0], id: 'a', sex: 'Male', mother_id: null, father_id: null },
-          { ...persons[0], id: 'b', sex: 'Female', mother_id: null, father_id: null },
-          { ...persons[0], id: 'c', sex: 'Male', mother_id: 'b', father_id: 'a' },
+          { ...at(persons, 0), id: 'a', sex: 'Male', mother_id: null, father_id: null },
+          { ...at(persons, 0), id: 'b', sex: 'Female', mother_id: null, father_id: null },
+          { ...at(persons, 0), id: 'c', sex: 'Male', mother_id: 'b', father_id: 'a' },
         ],
         config,
       }),
@@ -345,7 +342,7 @@ describe('pedigree file round-trip', () => {
         parsePedigreeFile(
           JSON.stringify({
             schema_version: 1,
-            persons: [{ ...persons[0], affected }],
+            persons: [{ ...at(persons, 0), affected }],
             config,
           }),
         ),
@@ -355,11 +352,11 @@ describe('pedigree file round-trip', () => {
     const parsed = parsePedigreeFile(
       JSON.stringify({
         schema_version: 1,
-        persons: [{ ...persons[0], affected: null }],
+        persons: [{ ...at(persons, 0), affected: null }],
         config,
       }),
     );
-    expect(parsed.persons[0].affected).toBeNull();
+    expect(at(parsed.persons, 0).affected).toBeNull();
   });
 
   it('refuses to export a chart with no people', () => {
@@ -375,7 +372,7 @@ describe('pedigree file round-trip', () => {
       parsePedigreeFile(
         JSON.stringify({
           schema_version: 1,
-          persons: [{ ...persons[0], sex: 'other' }],
+          persons: [{ ...at(persons, 0), sex: 'other' }],
           config,
         }),
       ),
@@ -385,7 +382,7 @@ describe('pedigree file round-trip', () => {
   it('rejects the id "0", which PED reads as no person', () => {
     expect(() =>
       parsePedigreeFile(
-        JSON.stringify({ schema_version: 1, persons: [{ ...persons[0], id: '0' }], config }),
+        JSON.stringify({ schema_version: 1, persons: [{ ...at(persons, 0), id: '0' }], config }),
       ),
     ).toThrow(/"0"/);
   });
@@ -398,7 +395,7 @@ describe('pedigree file round-trip', () => {
         parsePedigreeFile(
           JSON.stringify({
             schema_version: 1,
-            persons: [{ ...persons[0], generation }],
+            persons: [{ ...at(persons, 0), generation }],
             config,
           }),
         ),
@@ -409,7 +406,7 @@ describe('pedigree file round-trip', () => {
       parsePedigreeFile(
         JSON.stringify({
           schema_version: 1,
-          persons: [{ ...persons[0], generation: persons.length + 1 }],
+          persons: [{ ...at(persons, 0), generation: persons.length + 1 }],
           config,
         }),
       ),
@@ -419,11 +416,11 @@ describe('pedigree file round-trip', () => {
       const parsed = parsePedigreeFile(
         JSON.stringify({
           schema_version: 1,
-          persons: [{ ...persons[0], generation }],
+          persons: [{ ...at(persons, 0), generation }],
           config,
         }),
       );
-      expect(parsed.persons[0].generation).toBe(generation);
+      expect(at(parsed.persons, 0).generation).toBe(generation);
     }
   });
 
@@ -476,7 +473,7 @@ describe('pedigree file round-trip', () => {
     // loop — a hostile pick is refused without the cycle walk.
     const count = MAX_STORED_PERSONS + 1;
     const crowd: Person[] = Array.from({ length: count }, (_, i) => ({
-      ...persons[0],
+      ...at(persons, 0),
       id: `p${i}`,
       label: `p${i}`,
       generation: null,
@@ -491,7 +488,7 @@ describe('pedigree file round-trip', () => {
   it('accepts a file exactly at the cap', () => {
     const count = MAX_STORED_PERSONS;
     const crowd: Person[] = Array.from({ length: count }, (_, i) => ({
-      ...persons[0],
+      ...at(persons, 0),
       id: `p${i}`,
       label: `p${i}`,
       generation: null,
@@ -561,7 +558,7 @@ describe('the PED table', () => {
     // A space used to shift the row, so the id reimported as a missing parent.
     // The blocker below refuses such an id; this replacement is defence in
     // depth and never presented as the fix.
-    const spaced: Person = { ...persons[0], id: 'two words', father_id: null, mother_id: null };
+    const spaced: Person = { ...at(persons, 0), id: 'two words', father_id: null, mother_id: null };
     expect(pedText([spaced], 'FAM')).toBe('FAM\ttwo_words\t0\t0\t1\t2\n');
   });
 });
@@ -569,10 +566,10 @@ describe('the PED table', () => {
 describe('export refusals', () => {
   it('names every id that would not import again', () => {
     const blockers = pedigreeExportBlockers([
-      { ...persons[0], id: 'x|y' },
-      { ...persons[0], id: 'two words' },
-      persons[0],
-      { ...persons[0], id: '0' },
+      { ...at(persons, 0), id: 'x|y' },
+      { ...at(persons, 0), id: 'two words' },
+      at(persons, 0),
+      { ...at(persons, 0), id: '0' },
     ]);
     expect(blockers).toHaveLength(3);
     expect(blockers[0]).toMatch(/“x\|y” contains “\|”/);
@@ -581,8 +578,8 @@ describe('export refusals', () => {
   });
 
   it('refuses to write a JSON file whose ids its own importer rejects', () => {
-    expect(() => toPedigreeFile([{ ...persons[0], id: '0' }], config)).toThrow(/“0”/);
-    expect(() => toPedigreeFile([{ ...persons[0], id: 'a|b' }], config)).toThrow(/contains “\|”/);
+    expect(() => toPedigreeFile([{ ...at(persons, 0), id: '0' }], config)).toThrow(/“0”/);
+    expect(() => toPedigreeFile([{ ...at(persons, 0), id: 'a|b' }], config)).toThrow(/contains “\|”/);
   });
 
   it('refuses to export parent links its own importer rejects', () => {
@@ -590,32 +587,32 @@ describe('export refusals', () => {
     // string), and the JSON writer used to write them verbatim: the export
     // reimported as "references missing parent". The PED writer degrades a
     // dangling parent to 0, so the shared gate must refuse before either.
-    const dangling = { ...persons[0], father_id: 'ghost' };
-    expect(pedigreeExportBlockers([dangling])[0]).toMatch(/missing parent "ghost"/);
+    const dangling = { ...at(persons, 0), father_id: 'ghost' };
+    expect(at(pedigreeExportBlockers([dangling]), 0)).toMatch(/missing parent "ghost"/);
     expect(() => toPedigreeFile([dangling], config)).toThrow(/missing parent "ghost"/);
 
-    const selfParent = { ...persons[0], mother_id: persons[0].id };
-    expect(pedigreeExportBlockers([selfParent])[0]).toMatch(/own parent/);
+    const selfParent = { ...at(persons, 0), mother_id: at(persons, 0).id };
+    expect(at(pedigreeExportBlockers([selfParent]), 0)).toMatch(/own parent/);
     expect(() => toPedigreeFile([selfParent], config)).toThrow(/own parent/);
 
     const bothParents = [
-      { ...persons[0], id: 'a', mother_id: 'b', father_id: 'b' },
-      { ...persons[0], id: 'b' },
+      { ...at(persons, 0), id: 'a', mother_id: 'b', father_id: 'b' },
+      { ...at(persons, 0), id: 'b' },
     ];
-    expect(pedigreeExportBlockers(bothParents)[0]).toMatch(/both parents/);
+    expect(at(pedigreeExportBlockers(bothParents), 0)).toMatch(/both parents/);
 
     const sameSex = [
-      { ...persons[0], id: 'a', sex: 'Male' as const },
-      { ...persons[0], id: 'b', sex: 'Male' as const },
-      { ...persons[0], id: 'c', sex: 'Male' as const, mother_id: 'a', father_id: 'b' },
+      { ...at(persons, 0), id: 'a', sex: 'Male' as const },
+      { ...at(persons, 0), id: 'b', sex: 'Male' as const },
+      { ...at(persons, 0), id: 'c', sex: 'Male' as const, mother_id: 'a', father_id: 'b' },
     ];
-    expect(pedigreeExportBlockers(sameSex)[0]).toMatch(/cannot reproduce/);
+    expect(at(pedigreeExportBlockers(sameSex), 0)).toMatch(/cannot reproduce/);
 
     const cycle = [
-      { ...persons[0], id: 'a', father_id: 'b' },
-      { ...persons[0], id: 'b', father_id: 'a' },
+      { ...at(persons, 0), id: 'a', father_id: 'b' },
+      { ...at(persons, 0), id: 'b', father_id: 'a' },
     ];
-    expect(pedigreeExportBlockers(cycle)[0]).toMatch(/cycle/);
+    expect(at(pedigreeExportBlockers(cycle), 0)).toMatch(/cycle/);
     expect(() => toPedigreeFile(cycle, config)).toThrow(/cycle/);
   });
 });
@@ -666,7 +663,7 @@ describe('downloading', () => {
       expect(anchor.download).toBe('chart.txt');
       expect(anchor.href).toBe('blob:test');
       expect(created[0]).toBeInstanceOf(Blob);
-      expect(created[0].type).toBe('text/plain');
+      expect(at(created, 0).type).toBe('text/plain');
       expect(revoked).toEqual([]);
       // The URL must outlive the click: it is revoked on a later turn.
       vi.advanceTimersByTime(2000);
@@ -717,8 +714,8 @@ describe('export paint', () => {
       (element, property) =>
         computed[source.indexOf(element as unknown as (typeof source)[number])]?.[property] ?? '',
     );
-    expect(clone[0].props).toEqual({});
-    expect(clone[1].props).toEqual({
+    expect(at(clone, 0).props).toEqual({});
+    expect(at(clone, 1).props).toEqual({
       fill: 'rgb(255, 0, 0)',
       stroke: 'rgb(0, 0, 255)',
       display: 'inline',

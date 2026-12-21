@@ -52,8 +52,8 @@ export function QuickAdd({ open, persons, onClose, onAdd }: Props) {
       >
         <h2 id="quick-add-title">Quick add people</h2>
         <p>
-          One person per line: name, sex (M/F/U), phenotype (A/U/?), optional
-          <code>carrier</code>, then <code>: parent names</code>. Names match the chart and
+          One person per line: name, sex (M/F/U), phenotype (A/U/?), optional{' '}
+          <code>carrier</code>, then: <code>parent names</code>. Names match the chart and
           earlier lines, case-insensitively.
         </p>
         <label className="field">
@@ -117,7 +117,9 @@ export function QuickAdd({ open, persons, onClose, onAdd }: Props) {
             onClick={submit}
             disabled={parsed.persons.length === 0}
           >
-            Add {parsed.persons.length || ''} {parsed.persons.length === 1 ? 'person' : 'people'}
+            {parsed.persons.length === 0
+              ? 'Add people'
+              : `Add ${parsed.persons.length} ${parsed.persons.length === 1 ? 'person' : 'people'}`}
           </button>
         </div>
       </div>

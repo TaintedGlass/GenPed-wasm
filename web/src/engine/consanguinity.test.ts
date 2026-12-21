@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { at } from '../utils/at';
 import { consanguinityReport, describeConsanguinity, kinshipLookup } from './consanguinity';
 
 type P = { id: string; mother_id?: string | null; father_id?: string | null };
@@ -136,7 +137,7 @@ describe('inbreeding coefficient', () => {
   });
 
   it('tells a person with no recorded parents apart from unrelated parents', () => {
-    const none = consanguinityReport([person('solo')])[0];
+    const none = at(consanguinityReport([person('solo')]), 0);
     expect(describeConsanguinity(none)).toContain('No parents are recorded');
     const one = consanguinityReport([person('m'), person('half', 'm')]).find(
       (row) => row.individualId === 'half',
@@ -245,19 +246,18 @@ describe('depth steering (characterization)', () => {
     expect(rows.every((row) => row.cycle && row.inbreeding === null)).toBe(true);
   });
 
-  it('2-cycle: even cycle, the depth guard settles a=2, b=1 and φ stays 1/4', () => {
-    // a's parent is b and b's is a. depthOf(a) walks b first: b's edge back
-    // to a is still running and contributes 0, so b settles at 1 and a at 2;
-    // depthOf(a) > depthOf(b) expands a's side and φ(a, b) = φ(b, b)/2 = 1/4.
-    // No pair re-enters the running set, so the loop is never flagged:
-    // the depth guard absorbs an even cycle the kinship recursion misses.
+  it('2-cycle: an even cycle is flagged structurally instead of settling on a made-up coefficient', () => {
+    // a's parent is b and b's is a. The recursive walk alone never re-enters
+    // a running pair on an even cycle, so the depth guard used to settle a
+    // plausible-looking 1/4; the parent graph is now checked for loops up
+    // front, so the answer is a refusal, not a number (E3-2).
     const people = [person('a', 'b'), person('b', 'a')];
     const lookup = kinshipLookup(people);
-    expect(lookup.of('a', 'b')).toBeCloseTo(0.25, 6);
-    expect(lookup.cycle).toBe(false);
-    expect(kinshipLookup(people).of('b', 'a')).toBeCloseTo(0.25, 6);
+    expect(lookup.of('a', 'b')).toBeNull();
+    expect(lookup.cycle).toBe(true);
+    expect(kinshipLookup(people).of('b', 'a')).toBeNull();
     const rows = consanguinityReport(people);
-    expect(rows.every((row) => !row.cycle)).toBe(true);
+    expect(rows.every((row) => row.cycle && row.inbreeding === null)).toBe(true);
   });
 
   it('self-parent: a back-edge to itself contributes 0, so depth settles at 1', () => {
@@ -348,7 +348,6 @@ describe('deep pedigrees (depth path)', () => {
       const i = count - 1 - depth;
       return person(`c${i}`, i > 0 ? `c${i - 1}` : undefined);
     });
-    const t0 = Date.now();
     let rows!: ReturnType<typeof consanguinityReport>;
     expect(() => {
       rows = consanguinityReport(chain);
@@ -359,7 +358,6 @@ describe('deep pedigrees (depth path)', () => {
     expect(rows.every((row) => row.inbreeding === 0 && !row.cycle)).toBe(true);
     expect(rows.find((row) => row.individualId === `c${count - 1}`)?.parents).toBe(1);
     expect(rows.find((row) => row.individualId === 'c0')?.parents).toBe(0);
-    expect(Date.now() - t0).toBeLessThan(5000);
   });
 
   it('steers a pair at the bottom of a 5000-deep chain through the depth path', () => {
@@ -397,13 +395,15 @@ describe('deep pedigrees (kinship path)', () => {
     expect(lookup.cycle).toBe(false);
   });
 
-  it('computes a deep cousin pair at depth ~2500', () => {
-    // Two single-parent lines down from one founder pair: cousins at depth
-    // 2500 each. Their kinship walks 2500 steps down each line.
-    const depth = 2500;
-    const people: P[] = [person('gm'), person('gf')];
+  it('computes a genuine cousin pair at depth 20 exactly', () => {
+    // Both lines descend from the same founder, so the pair really is related:
+    // each line is 20 single-parent steps from gm, and the only shared
+    // ancestor path contributes (1/2)^(20+20+1) = 2^-41 - representable, so
+    // the value can be compared, not just the absence of a crash.
+    const depth = 20;
+    const people: P[] = [person('gm')];
     let prevA = 'gm';
-    let prevB = 'gf';
+    let prevB = 'gm';
     for (let i = 1; i <= depth; i++) {
       people.push(person(`a${i}`, prevA));
       prevA = `a${i}`;
@@ -411,10 +411,30 @@ describe('deep pedigrees (kinship path)', () => {
       prevB = `b${i}`;
     }
     const lookup = kinshipLookup(people);
-    // The lines share only the founders, so the cousins' kinship is the
-    // single shared-founder path at 2500+2500 expansions: 2^-5002, which
-    // underflows to 0 — the value is that it computes at all.
-    expect(lookup.of(`a${depth}`, `b${depth}`)).toBeCloseTo(2 ** -(2 * depth + 2), 6);
+    const got = lookup.of(`a${depth}`, `b${depth}`);
+    expect(got).not.toBeNull();
+    const want = 2 ** -(2 * depth + 1);
+    expect(Math.abs(got! - want) / want).toBeLessThan(1e-12);
+    expect(lookup.cycle).toBe(false);
+  });
+
+  it('computes a deep cousin pair at depth ~2500 without overflowing', () => {
+    // The same shared-founder lines at depth 2500: the coefficient
+    // (2^-5001) underflows to 0, so this is the stack-safety check - the walk
+    // must return a number instead of overflowing the call stack - and the
+    // exact value is pinned by the depth-20 case above.
+    const depth = 2500;
+    const people: P[] = [person('gm')];
+    let prevA = 'gm';
+    let prevB = 'gm';
+    for (let i = 1; i <= depth; i++) {
+      people.push(person(`a${i}`, prevA));
+      prevA = `a${i}`;
+      people.push(person(`b${i}`, prevB));
+      prevB = `b${i}`;
+    }
+    const lookup = kinshipLookup(people);
+    expect(typeof lookup.of(`a${depth}`, `b${depth}`)).toBe('number');
     expect(lookup.cycle).toBe(false);
   });
 

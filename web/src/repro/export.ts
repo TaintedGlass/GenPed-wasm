@@ -17,6 +17,7 @@ import type { DosageTable, MarkerEvidenceRequest } from '../genomics/markerEvide
 import { MAX_EXACT_ASSIGNMENTS } from '../engine/genetics';
 import { formatPercent } from '../utils/percent';
 import { plural } from '../utils/plural';
+import { modeStatusOf } from '../utils/modeStatus';
 
 /** Kept in step with package.json by hand; one string is cheaper than a build step. */
 export const APP_VERSION = '0.1.0';
@@ -130,7 +131,9 @@ export function buildSnapshot(input: SnapshotInput): ReproducibilitySnapshot {
     rates: Record<string, number> | null | undefined,
   ): Record<string, number> | null => {
     if (!rates) return null;
-    if (!redaction.pseudonymiseLabels && !redaction.withholdGenotypes) return rates;
+    // Copied even unredacted: the snapshot must not alias the caller's live
+    // marker record, which a consumer could then mutate through the bundle.
+    if (!redaction.pseudonymiseLabels && !redaction.withholdGenotypes) return { ...rates };
     return Object.fromEntries(
       Object.entries(rates).map(([id, rate], ratePosition) => {
         const key = snapshotId(id);
@@ -167,7 +170,7 @@ export function buildSnapshot(input: SnapshotInput): ReproducibilitySnapshot {
             `${plural(table.unusable, 'call')} ${table.unusable === 1 ? 'was' : 'were'} not read as evidence.`,
           ]
         : []
-      : (table?.warnings ?? []);
+      : [...(table?.warnings ?? [])];
     return {
       markerId: request.markerId,
       diseaseAllele: request.diseaseAllele,
@@ -188,10 +191,12 @@ export function buildSnapshot(input: SnapshotInput): ReproducibilitySnapshot {
       title: redaction.pseudonymiseLabels ? 'redacted' : input.title,
       individuals: input.persons.length,
     },
-    config: input.config,
+    // Copies, not aliases: the shared limitation list and the app's live
+    // config object must survive a consumer mutating the snapshot.
+    config: { ...input.config },
     models: input.report.modes.map((mode) => ({
       mode: mode.mode,
-      status: mode.status,
+      status: modeStatusOf(mode),
       strictFeasible: mode.strictFeasible,
       currentFeasible: mode.currentFeasible,
       logLikelihood: Number.isFinite(mode.logLikelihood) ? Number(mode.logLikelihood.toFixed(6)) : null,
@@ -209,8 +214,8 @@ export function buildSnapshot(input: SnapshotInput): ReproducibilitySnapshot {
         }
       : null,
     individuals,
-    redaction,
-    limitations: LIMITATIONS,
+    redaction: { ...redaction },
+    limitations: [...LIMITATIONS],
   };
 }
 

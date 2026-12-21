@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { at } from '../utils/at';
 import type { ColumnMapping } from './mapping';
 import type { ImportFormat } from './formats';
 import {
@@ -133,7 +134,7 @@ describe('import configurations', () => {
         { id: 'old', name: 'Old', format: 'csv', savedAt: 1, mapping: { chromosome: 'chr' } },
       ]),
     );
-    const [configuration] = loadImportConfigurations(storage);
+    const configuration = at(loadImportConfigurations(storage), 0);
     expect(configuration.mapping).toMatchObject({
       chromosome: 'chr',
       position: null,
@@ -159,7 +160,7 @@ describe('import configurations', () => {
     expect(Object.getPrototypeOf(saved.mapping.samples)).toBeNull();
 
     // And it survives the write/read round trip through localStorage.
-    const [loaded] = loadImportConfigurations(storage);
+    const loaded = at(loadImportConfigurations(storage), 0);
     expect(loaded.mapping.samples['__proto__']).toBe('p1');
     expect(Object.getPrototypeOf(loaded.mapping.samples)).toBeNull();
   });

@@ -9,10 +9,11 @@
  * all of them without needing a compiled `.wasm`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnalysisReport, PedigreeInput, Person } from '../types/genetics';
+import type { AnalysisReport, PedigreeInput, Person, WireAnalysisReport } from '../types/genetics';
 import { analyzePedigree } from '../engine/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
 import { normaliseReport } from './sanitise';
+import { at } from '../utils/at';
 
 const { evaluate } = vi.hoisted(() => ({ evaluate: vi.fn() }));
 
@@ -89,6 +90,8 @@ function usableReport(logLikelihood: unknown = -1): unknown {
       {
         mode: 'AutosomalDominant',
         status: 'Compatible',
+        strictFeasible: true,
+        currentFeasible: true,
         conflicts: [],
         explanation: 'ok',
         validAssignments: 2,
@@ -123,8 +126,31 @@ describe('the Wasm boundary', () => {
     const engine = await freshEngine();
     evaluate.mockReturnValue(JSON.stringify(usableReport(null)));
     const report = engine.evaluatePedigree(input());
-    expect(report.modes[0].logLikelihood).toBe(Number.NEGATIVE_INFINITY);
+    expect(at(report.modes, 0).logLikelihood).toBe(Number.NEGATIVE_INFINITY);
     expect(engine.solverBackend()).toBe('wasm');
+  });
+
+  it('narrows the wire shape without mutating the report it was given', () => {
+    // The wire type admits null (JSON has no -Infinity); normalisation returns
+    // a new report with a number, so the input keeps its wire value.
+    const wire = usableReport(null) as unknown as WireAnalysisReport;
+    const normalised = normaliseReport(wire);
+    expect(at(normalised?.modes ?? [], 0).logLikelihood).toBe(Number.NEGATIVE_INFINITY);
+    expect(at(wire.modes, 0).logLikelihood).toBeNull();
+    expect(normalised).not.toBe(wire);
+    // The wire-only verdict is replaced by the facts it was derived from.
+    expect(at(normalised?.modes ?? [], 0)).not.toHaveProperty('status');
+    expect(at(normalised?.modes ?? [], 0).tooComplex).toBe(false);
+  });
+
+  it('refuses a wire verdict its feasibility flags contradict', () => {
+    // "Compatible" while the model is infeasible is the contradiction the
+    // flat shape allowed; the boundary must not pass it on.
+    const contradictory = usableReport() as { modes: { currentFeasible: boolean }[] };
+    at(contradictory.modes, 0).currentFeasible = false;
+    expect(
+      normaliseReport(contradictory as unknown as WireAnalysisReport),
+    ).toBeNull();
   });
 
   it('gives both engines the same shape when target and couple are absent', async () => {
@@ -133,11 +159,11 @@ describe('the Wasm boundary', () => {
     // serialises the Option that way, and the reference engine matches it.
     evaluate.mockReturnValue(JSON.stringify(usableReport()));
     const fromWasm = engine.evaluatePedigree(input());
-    expect(fromWasm.modes[0].target).toBeNull();
-    expect(fromWasm.modes[0].couple).toBeNull();
+    expect(at(fromWasm.modes, 0).target).toBeNull();
+    expect(at(fromWasm.modes, 0).couple).toBeNull();
     const reference = analyzePedigree(input());
-    expect(reference.modes[0].target).toBeNull();
-    expect(reference.modes[0].couple).toBeNull();
+    expect(at(reference.modes, 0).target).toBeNull();
+    expect(at(reference.modes, 0).couple).toBeNull();
   });
 
   it.each([
@@ -146,7 +172,7 @@ describe('the Wasm boundary', () => {
   ])('rejects a %s log-likelihood', (_label, value) => {
     // A JSON payload cannot carry either value, but a structured-cloned
     // worker reply can, so the boundary function itself must reject them.
-    expect(normaliseReport(usableReport(value) as unknown as AnalysisReport)).toBeNull();
+    expect(normaliseReport(usableReport(value) as unknown as WireAnalysisReport)).toBeNull();
   });
 
   it('rejects a non-finite carrier risk or genotype probability', () => {
@@ -155,16 +181,16 @@ describe('the Wasm boundary', () => {
     const badRisk = usableReport() as {
       modes: { individuals: { carrierRisk: number }[] }[];
     };
-    badRisk.modes[0].individuals[0].carrierRisk = Number.NaN;
-    expect(normaliseReport(badRisk as unknown as AnalysisReport)).toBeNull();
+    at(at(badRisk.modes, 0).individuals, 0).carrierRisk = Number.NaN;
+    expect(normaliseReport(badRisk as unknown as WireAnalysisReport)).toBeNull();
 
     const badProbability = usableReport() as {
       modes: { individuals: { posteriors: { genotype: string; prob: number }[] }[] }[];
     };
-    badProbability.modes[0].individuals[0].posteriors = [
+    at(at(badProbability.modes, 0).individuals, 0).posteriors = [
       { genotype: 'AA', prob: Number.POSITIVE_INFINITY },
     ];
-    expect(normaliseReport(badProbability as unknown as AnalysisReport)).toBeNull();
+    expect(normaliseReport(badProbability as unknown as WireAnalysisReport)).toBeNull();
 
     const badChildRisk = usableReport() as {
       modes: {
@@ -174,11 +200,11 @@ describe('the Wasm boundary', () => {
         };
       }[];
     };
-    badChildRisk.modes[0].couple = {
+    at(badChildRisk.modes, 0).couple = {
       partnerId: 'B',
       childRisk: { son: 0.5, daughter: Number.NaN, carrierSon: 0.5, carrierDaughter: 0.5 },
     };
-    expect(normaliseReport(badChildRisk as unknown as AnalysisReport)).toBeNull();
+    expect(normaliseReport(badChildRisk as unknown as WireAnalysisReport)).toBeNull();
   });
 
   it('falls back when the module returns an infinite likelihood', async () => {
@@ -214,7 +240,12 @@ describe('the Wasm boundary', () => {
         marker_evidence: [
           {
             marker_id: 'rs1',
-            observed_dosages: { A: 1, B: 5, C: -1, ghost: 2 },
+            // 5 and -1 are deliberately outside the type: this is the boundary
+            // test for a stale payload the strict deserialiser must not see.
+            observed_dosages: { A: 1, B: 5, C: -1, ghost: 2 } as unknown as Record<
+              string,
+              0 | 1 | 2
+            >,
             error_rate: Number.POSITIVE_INFINITY,
             error_rates: { A: 0.25, B: Number.NaN },
           },
@@ -223,9 +254,9 @@ describe('the Wasm boundary', () => {
     );
 
     expect(evaluate).toHaveBeenCalledTimes(1);
-    const payload = JSON.parse(evaluate.mock.calls[0][0] as string) as PedigreeInput;
-    expect(payload.persons[0].generation).toBeNull();
-    expect(payload.persons[1].generation).toBe(2);
+    const payload = JSON.parse(at(at(evaluate.mock.calls, 0), 0) as string) as PedigreeInput;
+    expect(at(payload.persons, 0).generation).toBeNull();
+    expect(at(payload.persons, 1).generation).toBe(2);
     expect(payload.config).toEqual({
       penetrance: 1,
       phenocopy_rate: 0,
@@ -233,9 +264,9 @@ describe('the Wasm boundary', () => {
       allele_freq_q: 0.5,
       founder_inbreeding: 1,
     });
-    expect(payload.marker_evidence?.[0].observed_dosages).toEqual({ A: 1, ghost: 2 });
-    expect(payload.marker_evidence?.[0].error_rate).toBeNull();
-    expect(payload.marker_evidence?.[0].error_rates).toEqual({ A: 0.25 });
+    expect(at(payload.marker_evidence ?? [], 0).observed_dosages).toEqual({ A: 1, ghost: 2 });
+    expect(at(payload.marker_evidence ?? [], 0).error_rate).toBeNull();
+    expect(at(payload.marker_evidence ?? [], 0).error_rates).toEqual({ A: 0.25 });
   });
 
   it('keeps only usable likelihood values at their own indices before the module sees them', async () => {
@@ -262,11 +293,11 @@ describe('the Wasm boundary', () => {
       }),
     );
 
-    const payload = JSON.parse(evaluate.mock.calls[0][0] as string) as PedigreeInput;
+    const payload = JSON.parse(at(at(evaluate.mock.calls, 0), 0) as string) as PedigreeInput;
     // A hole stays a hole: -1 at its index reads as no observation in both
     // engines, and the trailing ones are trimmed. A table with no usable entry
     // still crosses as one -1: dropping it would re-enable the dosage.
-    expect(payload.marker_evidence?.[0].likelihoods).toEqual({
+    expect(at(payload.marker_evidence ?? [], 0).likelihoods).toEqual({
       A: [0.5],
       B: [-1, 0.25],
       C: [-1],
@@ -359,33 +390,33 @@ describe('the Wasm boundary', () => {
   it('solves a large pedigree through the worker and names the engine that answered', async () => {
     const engine = await freshEngine();
     const solving = engine.evaluatePedigreeAsync(largeInput());
-    const worker = FakeWorker.instances[0];
+    const worker = at(FakeWorker.instances, 0);
     expect(worker).toBeDefined();
-    const request = worker.posted[0] as { id: number };
+    const request = at(worker.posted, 0) as { id: number };
     expect(request.id).toBeTypeOf('number');
     worker.reply({ id: request.id, engine: 'wasm', report: usableReport(-1) });
     const solved = await solving;
     expect(solved.engine).toBe('wasm');
-    expect(solved.report.modes[0].logLikelihood).toBe(-1);
+    expect(at(solved.report.modes, 0).logLikelihood).toBe(-1);
   });
 
   it('falls back to the main thread when a worker reply is unusable', async () => {
     const engine = await freshEngine();
     evaluate.mockReturnValue(JSON.stringify(usableReport(-2)));
     const solving = engine.evaluatePedigreeAsync(largeInput());
-    const worker = FakeWorker.instances[0];
-    const request = worker.posted[0] as { id: number };
+    const worker = at(FakeWorker.instances, 0);
+    const request = at(worker.posted, 0) as { id: number };
     worker.reply({ id: request.id, engine: 'wasm', report: { nonsense: true } });
     const solved = await solving;
-    expect(solved.report.modes[0].logLikelihood).toBe(-2);
+    expect(at(solved.report.modes, 0).logLikelihood).toBe(-2);
   });
 
   it('paints a lean reply only for the newest request', async () => {
     const engine = await freshEngine();
     const updates: { targetId: string | null }[] = [];
     engine.evaluatePedigreeLean(largeInput(), (update) => updates.push(update));
-    const worker = FakeWorker.instances[0];
-    const request = worker.posted[0] as { id: number; lean?: boolean };
+    const worker = at(FakeWorker.instances, 0);
+    const request = at(worker.posted, 0) as { id: number; lean?: boolean };
     expect(request.lean).toBe(true);
     worker.reply({
       id: request.id,
@@ -402,8 +433,8 @@ describe('the Wasm boundary', () => {
     const engine = await freshEngine();
     const updates: unknown[] = [];
     engine.evaluatePedigreeLean(largeInput(), (update) => updates.push(update));
-    const worker = FakeWorker.instances[0];
-    const request = worker.posted[0] as { id: number };
+    const worker = at(FakeWorker.instances, 0);
+    const request = at(worker.posted, 0) as { id: number };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const valid = {
       mode: 'AutosomalDominant',
@@ -444,8 +475,8 @@ describe('the Wasm boundary', () => {
     const engine = await freshEngine();
     const updates: unknown[] = [];
     engine.evaluatePedigreeLean(largeInput(), (update) => updates.push(update));
-    const worker = FakeWorker.instances[0];
-    const request = worker.posted[0] as { id: number };
+    const worker = at(FakeWorker.instances, 0);
+    const request = at(worker.posted, 0) as { id: number };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     worker.reply({ id: request.id, error: 'the lean solve failed' });
     expect(warn).toHaveBeenCalledWith(
@@ -477,13 +508,14 @@ describe('the Wasm boundary', () => {
     vi.stubGlobal('Worker', undefined);
     const engine = await freshEngine();
     evaluate.mockReturnValue(JSON.stringify(usableReport(-3)));
-    let update: { engine: string; modes: { logLikelihood: number }[] } | null = null;
+    const updates: { engine: string; modes: { logLikelihood: number }[] }[] = [];
     engine.evaluatePedigreeLean(input(), (next) => {
-      update = next;
+      updates.push(next);
     });
-    expect(update).not.toBeNull();
-    expect(update!.engine).toBe('wasm');
-    expect(update!.modes[0].logLikelihood).toBe(-3);
+    expect(updates).toHaveLength(1);
+    const update = at(updates, 0);
+    expect(update.engine).toBe('wasm');
+    expect(at(update.modes, 0).logLikelihood).toBe(-3);
   });
 
   it('does not let an abandoned solve’s deadline terminate a newer solve', async () => {
@@ -492,14 +524,14 @@ describe('the Wasm boundary', () => {
     // The first request is abandoned by its caller (a chart edit moved on),
     // but its timer stays armed. A second solve starts ten seconds later.
     const first = engine.evaluatePedigreeAsync(largeInput()).catch((error: unknown) => error);
-    const worker = FakeWorker.instances[0];
-    const firstRequest = worker.posted[0] as { id: number };
+    const worker = at(FakeWorker.instances, 0);
+    const firstRequest = at(worker.posted, 0) as { id: number };
     // The deadline starts when the worker starts the solve, not when it is
     // posted; without this the first request would have no timer at all.
     worker.reply({ id: firstRequest.id, started: true });
     await vi.advanceTimersByTimeAsync(10_000);
     const second = engine.evaluatePedigreeAsync(largeInput());
-    const secondRequest = worker.posted[1] as { id: number };
+    const secondRequest = at(worker.posted, 1) as { id: number };
 
     // The first deadline passes while the second solve is still inside its own.
     await vi.advanceTimersByTimeAsync(10_001);
@@ -509,14 +541,14 @@ describe('the Wasm boundary', () => {
     worker.reply({ id: secondRequest.id, engine: 'wasm', report: usableReport(-1) });
     const solved = await second;
     expect(solved.engine).toBe('wasm');
-    expect(solved.report.modes[0].logLikelihood).toBe(-1);
+    expect(at(solved.report.modes, 0).logLikelihood).toBe(-1);
   });
 
   it('recovers from a stuck solve: only spent requests fail, the rest are re-posted', async () => {
     const engine = await freshEngine();
     vi.useFakeTimers();
     const first = engine.evaluatePedigreeAsync(largeInput()).catch((error: unknown) => error);
-    const worker = FakeWorker.instances[0];
+    const worker = at(FakeWorker.instances, 0);
     await vi.advanceTimersByTimeAsync(1000);
     const second = engine.evaluatePedigreeAsync(largeInput());
     await vi.advanceTimersByTimeAsync(1000);
@@ -527,15 +559,16 @@ describe('the Wasm boundary', () => {
     await vi.advanceTimersByTimeAsync(engine.WORKER_QUEUE_DEADLINE_MS - 2000);
     expect(await first).toBeInstanceOf(engine.SolverDeadlineError);
     expect(worker.terminated).toBe(true);
-    const fresh = FakeWorker.instances[1];
+    const fresh = at(FakeWorker.instances, 1);
     expect(fresh).toBeDefined();
-    const [secondRequest, thirdRequest] = fresh.posted as { id: number }[];
+    const secondRequest = at(fresh.posted, 0) as { id: number };
+    const thirdRequest = at(fresh.posted, 1) as { id: number };
     fresh.reply({ id: secondRequest.id, started: true });
     fresh.reply({ id: secondRequest.id, engine: 'wasm', report: usableReport(-1) });
     fresh.reply({ id: thirdRequest.id, started: true });
     fresh.reply({ id: thirdRequest.id, engine: 'wasm', report: usableReport(-2) });
-    expect((await second).report.modes[0].logLikelihood).toBe(-1);
-    expect((await third).report.modes[0].logLikelihood).toBe(-2);
+    expect(at((await second).report.modes, 0).logLikelihood).toBe(-1);
+    expect(at((await third).report.modes, 0).logLikelihood).toBe(-2);
   });
 
   it('keeps each request’s remaining queue budget across a retry', async () => {
@@ -566,12 +599,12 @@ describe('the Wasm boundary', () => {
     await vi.advanceTimersByTimeAsync(1000);
     const second = engine.evaluatePedigreeAsync(largeInput());
     await vi.advanceTimersByTimeAsync(engine.WORKER_QUEUE_DEADLINE_MS - 1000);
-    const fresh = FakeWorker.instances[1];
+    const fresh = at(FakeWorker.instances, 1);
     expect(fresh).toBeDefined();
-    const retried = fresh.posted[0] as { id: number };
+    const retried = at(fresh.posted, 0) as { id: number };
     fresh.reply({ id: retried.id, started: true });
     fresh.reply({ id: retried.id, engine: 'wasm', report: usableReport(-1) });
-    expect((await second).report.modes[0].logLikelihood).toBe(-1);
+    expect(at((await second).report.modes, 0).logLikelihood).toBe(-1);
     // The retry re-armed the queue timer; the old one must not still be
     // pending (it would fire into a finished request and wipe the new handle).
     expect(vi.getTimerCount()).toBe(0);
@@ -581,28 +614,28 @@ describe('the Wasm boundary', () => {
     const engine = await freshEngine();
     vi.useFakeTimers();
     const first = engine.evaluatePedigreeAsync(largeInput()).catch((error: unknown) => error);
-    const worker = FakeWorker.instances[0];
+    const worker = at(FakeWorker.instances, 0);
     await vi.advanceTimersByTimeAsync(1000);
     const second = engine.evaluatePedigreeAsync(largeInput());
     await vi.advanceTimersByTimeAsync(engine.WORKER_QUEUE_DEADLINE_MS - 1000);
     expect(await first).toBeInstanceOf(engine.SolverDeadlineError);
-    const fresh = FakeWorker.instances[1];
-    const retried = fresh.posted[0] as { id: number };
+    const fresh = at(FakeWorker.instances, 1);
+    const retried = at(fresh.posted, 0) as { id: number };
 
     // The abandoned worker fires an error after being terminated.
     worker.onerror?.({ target: worker });
     // It must not have rejected the retried solve.
     fresh.reply({ id: retried.id, started: true });
     fresh.reply({ id: retried.id, engine: 'wasm', report: usableReport(-8) });
-    expect((await second).report.modes[0].logLikelihood).toBe(-8);
+    expect(at((await second).report.modes, 0).logLikelihood).toBe(-8);
   });
 
   it('terminates a worker that misses its deadline instead of hanging', async () => {
     const engine = await freshEngine();
     vi.useFakeTimers();
     const solving = engine.evaluatePedigreeAsync(largeInput()).catch((error: unknown) => error);
-    const worker = FakeWorker.instances[0];
-    const request = worker.posted[0] as { id: number };
+    const worker = at(FakeWorker.instances, 0);
+    const request = at(worker.posted, 0) as { id: number };
     worker.reply({ id: request.id, started: true });
     await vi.advanceTimersByTimeAsync(engine.WORKER_DEADLINE_MS);
     const error = await solving;

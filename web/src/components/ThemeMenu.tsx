@@ -22,9 +22,17 @@ export function ThemeMenu({ preference, onChange }: Props) {
   const current = OPTIONS.find((option) => option.id === preference) ?? OPTIONS[0];
   const TriggerIcon = current.Icon;
 
+  // Every close path goes through here: the scrim and the menu items unmount
+  // the focused element, so focus must go back to the trigger or it lands on
+  // <body> and the next Tab restarts at the page top.
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
   useMenuKeyboard({
     open,
-    onClose: () => setOpen(false),
+    onClose: close,
     menuRef,
     triggerRef,
   });
@@ -46,7 +54,7 @@ export function ThemeMenu({ preference, onChange }: Props) {
       </button>
       {open && (
         <>
-          <div className="picker-scrim" onClick={() => setOpen(false)} aria-hidden />
+          <div className="picker-scrim" onClick={close} aria-hidden />
           <div ref={menuRef} className="theme-menu" role="menu" aria-labelledby="theme-trigger">
             {OPTIONS.map(({ id, label, Icon }) => (
               <button
@@ -56,8 +64,7 @@ export function ThemeMenu({ preference, onChange }: Props) {
                 aria-checked={preference === id}
                 onClick={() => {
                   onChange(id);
-                  setOpen(false);
-                  triggerRef.current?.focus();
+                  close();
                 }}
               >
                 <Icon />

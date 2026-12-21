@@ -11,6 +11,7 @@ import { emptySampleMap } from './sampleMap';
 import { normaliseChromosome } from './filters';
 import { emptyStatusCounts } from '../types/genomics';
 import { countWord, plural } from '../utils/plural';
+import { at } from '../utils/at';
 import {
   canonicalHeader,
   detectDelimiter,
@@ -171,7 +172,7 @@ function tableText(text: string, delimiter?: '\t' | ','): TableText | null {
   // first sample row would be read as the header.
   const plinkHeader = lines.findIndex((line) => /^#?FID\s+#?IID\b/i.test(line.trim()));
   if (plinkHeader !== -1) {
-    const header = lines[plinkHeader].trim().split(/\s+/);
+    const header = at(lines, plinkHeader).trim().split(/\s+/);
     const rows = lines
       .slice(plinkHeader + 1)
       .filter((line) => line.trim() !== '' && !line.trim().startsWith('#'))
@@ -190,7 +191,7 @@ function tableText(text: string, delimiter?: '\t' | ','): TableText | null {
     record.some((cell) => cell.trim() !== ''),
   );
   if (headerIndex === -1) return null;
-  const header = records[headerIndex].map((cell) => unescapeFormulaGuard(cell.trim()));
+  const header = at(records, headerIndex).map((cell) => unescapeFormulaGuard(cell.trim()));
   const rows = records
     .slice(headerIndex + 1)
     .filter((record) => record.some((cell) => cell.trim() !== ''));
@@ -235,8 +236,21 @@ function mergeMapping(
 }
 
 function suggestVcf(text: string): MappingSuggestion {
-  const line = text.split(/\r?\n/).find((entry) => entry.startsWith('#CHROM')) ?? '';
-  const header = line.split('\t').map((cell) => cell.trim());
+  const header = vcfHeader(text);
+  const mapping = vcfMapping(header);
+  // INFO carries annotations, not a column of calls; it is metadata, not a
+  // column nobody understood.
+  return { header, mapping, layout: 'wide', unrecognised: [] };
+}
+
+/** The VCF column header cells, without splitting the whole file into lines. */
+function vcfHeader(text: string): string[] {
+  const line = /^#CHROM[^\r\n]*/m.exec(text)?.[0] ?? '';
+  return line.split('\t').map((cell) => cell.trim());
+}
+
+/** The fixed VCF column mapping: what the VCF reader itself reads. */
+function vcfMapping(header: string[]): ColumnMapping {
   const mapping = emptyMapping();
   mapping.chromosome = header[0] ?? null;
   mapping.position = header[1] ?? null;
@@ -247,9 +261,7 @@ function suggestVcf(text: string): MappingSuggestion {
   mapping.status = header[6] ?? null;
   mapping.genotype = header[8] ?? null;
   for (const sample of header.slice(9)) if (sample) mapping.samples[sample] = sample;
-  // INFO carries annotations, not a column of calls; it is metadata, not a
-  // column nobody understood.
-  return { header, mapping, layout: 'wide', unrecognised: [] };
+  return mapping;
 }
 
 function suggestPlink(header: string[]): MappingSuggestion {
@@ -358,6 +370,30 @@ function renameSamples(parsed: ParsedImport, samples: Record<string, string>): v
   recountStats(parsed);
 }
 
+/**
+ * Warn about mapping fields a fixed-shape reader cannot apply.
+ *
+ * The module contract is that a mapping the user edits wins for every field it
+ * names. VCF and PLINK are read by their own readers, so an override that
+ * differs from what the reader already does is rejected with a warning rather
+ * than silently discarded.
+ */
+function warnIgnoredFields(
+  mapping: ColumnMapping,
+  natural: ColumnMapping,
+  format: string,
+  warnings: string[],
+): void {
+  const ignored = MAPPING_FIELDS.filter((field) => {
+    const value = mapping[field];
+    return typeof value === 'string' && value.trim() !== '' && value !== natural[field];
+  });
+  if (ignored.length === 0) return;
+  warnings.push(
+    `${format} files have a fixed layout; the mapping for ${ignored.join(', ')} was ignored.`,
+  );
+}
+
 function applyVcfMapping(
   text: string,
   mapping: ColumnMapping,
@@ -365,6 +401,7 @@ function applyVcfMapping(
 ): ParseOutcome {
   const outcome = parseGenomicFile(text, options);
   if (!outcome.ok) return outcome;
+  warnIgnoredFields(mapping, vcfMapping(vcfHeader(text)), 'VCF', outcome.result.warnings);
   // An explicit sample map replaces the proposal, exactly as it does for a
   // table: a sample the user unchecked is absent from the map, so it must not
   // survive as an unmentioned column. `samplesExplicit` marks an explicit map
@@ -399,8 +436,10 @@ function groupVariants(columns: { label: string; index: number }[]): VariantGrou
   const groups = new Map<string, VariantGroup>();
   for (const { label, index } of columns) {
     const match = /^(.+)_([ACGT])$/i.exec(label.trim());
-    const base = match ? match[1] : label.trim();
-    const allele = match ? match[2].toUpperCase() : null;
+    const matchedBase = match?.[1];
+    const matchedAllele = match?.[2];
+    const base = matchedBase ?? label.trim();
+    const allele = matchedAllele ? matchedAllele.toUpperCase() : null;
     const group = groups.get(base) ?? { base, columns: [] };
     group.columns.push({ allele, index });
     groups.set(base, group);
@@ -411,6 +450,10 @@ function groupVariants(columns: { label: string; index: number }[]): VariantGrou
 function dosage(raw: string | undefined): number | null {
   const token = (raw ?? '').trim();
   if (!token || /^(na|nan|\.|-9|null|none)$/i.test(token)) return null;
+  // One strict grammar, like `parsePosition`/`parseQuality`: `Number` reads
+  // `0x1`, `0b1` and `0o1` as 1, so a corrupt `0x2` cell would become a
+  // confident homozygous call instead of a missing one.
+  if (!/^\d+$/.test(token)) return null;
   const value = Number(token);
   // A dosage is a count of alleles: 0, 1 or 2. An imputed 0.5 or 1.5 is not a
   // hard call, and rounding it into one would store a genotype the file never
@@ -434,12 +477,12 @@ interface Coordinate {
 function variantCoordinates(id: string): Coordinate | null {
   const match = /^([^:]+):(\d+)(?::([^:>]+)[:>]([^:>]+))?$/.exec(id.trim());
   if (!match) return null;
-  const position = Number(match[2]);
+  const position = Number(at(match, 2));
   // Beyond 2^53 a number cannot hold the coordinate the id states: treating it
   // as one would silently move the variant. Same refusal as `parsePosition`.
   if (!Number.isSafeInteger(position)) return null;
   return {
-    chromosome: normaliseChromosome(match[1]),
+    chromosome: normaliseChromosome(at(match, 1)),
     position,
     ref: match[3] ?? null,
     alt: match[4] ?? null,
@@ -475,7 +518,11 @@ function decodeVariant(
     return { genotype: null, partial: false, unreadable: alleles.length > 2 };
   }
 
-  const column = group.columns[0];
+  // With exactly one allele column the allele column is the dosage source:
+  // `group.columns[0]` could be a plain `rs1` column written before `rs1_A`,
+  // whose dosages would then be read and the allele column's silently ignored.
+  const column =
+    alleleColumns.length === 1 ? at(alleleColumns, 0) : at(group.columns, 0);
   const value = valueAt(column.index);
   if (value === null) return { genotype: null, partial: false, unreadable: false };
 
@@ -483,11 +530,17 @@ function decodeVariant(
   const alt = coordinate.alt?.toUpperCase() ?? null;
   if (column.allele) {
     const allele = column.allele;
-    if (value === 2) return { genotype: `${allele}${allele}`, partial: false, unreadable: false };
+    if (value === 2) {
+      // `canonicalAlleles`, not concatenation: `AT` + `AT` must stay `AT/AT`,
+      // never the ambiguous `ATAT` that reads back as one allele.
+      return { genotype: canonicalAlleles([allele, allele]), partial: false, unreadable: false };
+    }
     if (ref && alt) {
       const other = allele === alt ? ref : allele === ref ? alt : null;
       if (other) {
-        if (value === 0) return { genotype: `${other}${other}`, partial: false, unreadable: false };
+        if (value === 0) {
+          return { genotype: canonicalAlleles([other, other]), partial: false, unreadable: false };
+        }
         if (value === 1) return { genotype: canonicalAlleles([allele, other]), partial: false, unreadable: false };
       }
     }
@@ -528,7 +581,8 @@ function applyPlinkMapping(
       error: `The file has more than ${rowCap.toLocaleString()} rows. Split it or import a smaller region.`,
     };
   }
-  const merged = mergeMapping(suggestPlink(header).mapping, override);
+  const suggested = suggestPlink(header).mapping;
+  const merged = mergeMapping(suggested, override);
   const iidIndex = resolveColumn(header, 'IID');
   const fidIndex = resolveColumn(header, 'FID');
   const sampleIndex = resolveColumn(header, merged.sample) ?? iidIndex;
@@ -557,14 +611,40 @@ function applyPlinkMapping(
   }
 
   const coordinates = new Map<string, Coordinate>();
-  let withoutCoordinates = 0;
+  // Variant identity is (chromosome, position, ref, alt), and the parser merges
+  // rows that share it. Every coordinate-less variant used one 0:0 sentinel, so
+  // they all folded into the first marker and the rest had their calls dropped
+  // as duplicates. Give each its own pseudo-position instead, collected after
+  // the real coordinates so a sentinel never shadows a variant actually named
+  // `0:N`.
+  const identity = (
+    chromosome: string,
+    position: number,
+    ref: string | null,
+    alt: string | null,
+  ): string => [chromosome, position, (ref ?? '').toUpperCase(), (alt ?? '').toUpperCase()].join('\u0000');
+  const realCoordinates = new Map<string, Coordinate>();
+  const used = new Set<string>();
   for (const group of groups) {
     const coordinate = variantCoordinates(group.base);
-    if (!coordinate) withoutCoordinates += 1;
-    coordinates.set(
-      group.base,
-      coordinate ?? { chromosome: '0', position: 0, ref: null, alt: null },
-    );
+    if (!coordinate) continue;
+    realCoordinates.set(group.base, coordinate);
+    used.add(identity(coordinate.chromosome, coordinate.position, coordinate.ref, coordinate.alt));
+  }
+  let sentinel = 0;
+  let withoutCoordinates = 0;
+  for (const group of groups) {
+    const real = realCoordinates.get(group.base);
+    if (real) {
+      coordinates.set(group.base, real);
+      continue;
+    }
+    while (used.has(identity('0', sentinel, null, null))) sentinel += 1;
+    const pseudo: Coordinate = { chromosome: '0', position: sentinel, ref: null, alt: null };
+    used.add(identity('0', sentinel, null, null));
+    sentinel += 1;
+    withoutCoordinates += 1;
+    coordinates.set(group.base, pseudo);
   }
 
   const sampleCell = (row: string[], index: number | null): string =>
@@ -578,6 +658,12 @@ function applyPlinkMapping(
   let partial = 0;
   let unreadable = 0;
   let unlabelled = 0;
+  // With exactly one allele column per variant, any plain column beside it is
+  // not read (the allele column is the dosage source).
+  const ignoredPlain = groups.reduce((count, group) => {
+    const alleleColumns = group.columns.filter((column) => column.allele).length;
+    return count + (alleleColumns === 1 ? group.columns.length - 1 : 0);
+  }, 0);
 
   rows.forEach((row, rowIndex) => {
     const raw = rawLabels[rowIndex];
@@ -621,9 +707,15 @@ function applyPlinkMapping(
   // sample and the per-allele dosage columns are the variants. Keeping them on
   // the result made validation report a clean import as unmapped.
   outcome.result.columns = [];
+  warnIgnoredFields(override, suggested, 'PLINK .raw', outcome.result.warnings);
+  if (Object.keys(override.samples).length > 0) {
+    outcome.result.warnings.push(
+      'PLINK .raw files name their samples in the IID column; the wide sample mapping was ignored.',
+    );
+  }
   if (withoutCoordinates > 0) {
     outcome.result.warnings.push(
-      `${plural(withoutCoordinates, 'PLINK variant')} ${withoutCoordinates === 1 ? 'carries' : 'carry'} no coordinates and ${withoutCoordinates === 1 ? 'was' : 'were'} imported on chromosome 0 at position 0.`,
+      `${plural(withoutCoordinates, 'PLINK variant')} ${withoutCoordinates === 1 ? 'carries' : 'carry'} no coordinates and ${withoutCoordinates === 1 ? 'was' : 'were'} imported on chromosome 0 under placeholder ${withoutCoordinates === 1 ? 'position' : 'positions'}.`,
     );
   }
   if (partial > 0) {
@@ -634,6 +726,11 @@ function applyPlinkMapping(
   if (unreadable > 0) {
     outcome.result.warnings.push(
       `${plural(unreadable, 'PLINK dosage cell')} ${unreadable === 1 ? 'was' : 'were'} out of range and ${unreadable === 1 ? 'was' : 'were'} recorded as missing.`,
+    );
+  }
+  if (ignoredPlain > 0) {
+    outcome.result.warnings.push(
+      `${plural(ignoredPlain, 'PLINK column')} ${ignoredPlain === 1 ? 'was' : 'were'} not an allele column and ${ignoredPlain === 1 ? 'was' : 'were'} ignored beside the allele dosage.`,
     );
   }
   if (unlabelled > 0) {
@@ -732,13 +829,20 @@ function applyTableMapping(
   }
 
   // One rule here and in suggestTable: a table is long only when it has both
-  // a sample column and a genotype column. A lone field is ignored with a
-  // warning, not a hard error: a wide table with an `Individual` column must
-  // still import through the mapping detection proposed for it. An explicit
-  // choice from the caller wins over both: the toggle says what the file is,
-  // and the detected fields must not quietly turn a chosen wide table long.
-  const hasSample = Boolean(merged.sample);
-  const hasGenotype = Boolean(merged.genotype);
+  // a sample column and a genotype column. A field counts only when its column
+  // resolved in the header: a saved configuration naming a sample column this
+  // file no longer has must not keep the layout long while the projection
+  // writes empty cells and the real wide columns are never read.
+  const hasSample = index.sample !== null;
+  const hasGenotype = index.genotype !== null;
+  if (options.layout !== 'wide') {
+    if (merged.sample && !hasSample) {
+      return { ok: false, error: `The sample column “${merged.sample}” was not found in the header.` };
+    }
+    if (merged.genotype && !hasGenotype) {
+      return { ok: false, error: `The genotype column “${merged.genotype}” was not found in the header.` };
+    }
+  }
   const layout: 'long' | 'wide' = options.layout ?? (hasSample && hasGenotype ? 'long' : 'wide');
   if (layout === 'long' && (!hasSample || !hasGenotype)) {
     return {
@@ -773,6 +877,9 @@ function applyTableMapping(
   ];
 
   const lines: string[] = [];
+  // Placeholder -> real label for samples whose label a re-parse would read as
+  // a field; applied after parsing.
+  const sampleRenames = emptySampleMap();
   if (layout === 'long') {
     lines.push(LONG_HEADER.join(','));
     for (const row of rows) {
@@ -787,10 +894,20 @@ function applyTableMapping(
       );
     }
   } else {
+    // Header order, not object order: JS enumerates integer-like keys first,
+    // so `Object.entries` would project samples `10`, `2` as `2`, `10` and
+    // contradict the "in file order" promise. The sort is stable, so equal
+    // positions (a repeated header) keep the map's order.
+    const ordered = Object.keys(merged.samples).flatMap((source) => {
+      const label = merged.samples[source];
+      return label === undefined ? [] : [{ source, label, index: resolveColumn(header, source) }];
+    });
+    ordered.sort(
+      (a, b) => (a.index ?? Number.MAX_SAFE_INTEGER) - (b.index ?? Number.MAX_SAFE_INTEGER),
+    );
     const sampleColumns: { source: string; index: number; label: string }[] = [];
-    for (const [source, label] of Object.entries(merged.samples)) {
+    for (const { source, label, index: column } of ordered) {
       if (!label.trim()) continue;
-      const column = resolveColumn(header, source);
       if (column === null) {
         warnings.push(`Sample column “${source}” was not found in the header; it was ignored.`);
         continue;
@@ -831,7 +948,34 @@ function applyTableMapping(
     // Quote the labels like any other cell: a sample named `I,1` or one with
     // a line break in it would otherwise split into several columns and shift
     // every sample after it.
-    lines.push(rawLine([...WIDE_HEADER, ...labels]));
+    //
+    // A label the parser knows as a field (or metadata) would be re-read as
+    // that field, and the person would vanish - or the whole wide table would
+    // be re-read as long. Such a label is written under a placeholder and
+    // renamed back after parsing.
+    const reservedLabel = (label: string): boolean =>
+      canonicalHeader(label) !== null || METADATA_HEADERS.has(label.trim().toLowerCase());
+    const usedCells = new Set<string>([...WIDE_HEADER, ...labels.map((label) => label.trim())]);
+    const placeholderFor = new Map<string, string>();
+    const headerCells = labels.map((label) => {
+      if (!reservedLabel(label)) return label;
+      const existing = placeholderFor.get(label);
+      if (existing !== undefined) return existing;
+      // The parser trims header cells, so the placeholder is built from the
+      // trimmed label and must be unique among the trimmed ones.
+      const base = label.trim();
+      let candidate = `~${base}`;
+      let suffix = 2;
+      while (usedCells.has(candidate) || reservedLabel(candidate)) {
+        candidate = `~${base} ${suffix}`;
+        suffix += 1;
+      }
+      usedCells.add(candidate);
+      placeholderFor.set(label, candidate);
+      sampleRenames[candidate] = label;
+      return candidate;
+    });
+    lines.push(rawLine([...WIDE_HEADER, ...headerCells]));
     for (const row of rows) {
       lines.push(rawLine([...base(row), ...sampleColumns.map((column) => row[column.index] ?? '')]));
     }
@@ -842,6 +986,7 @@ function applyTableMapping(
   // row × sample can legitimately outnumber the source rows.
   const outcome = parseGenomicFile(lines.join('\n'), projectionOptions(options, lines.length));
   if (!outcome.ok) return outcome;
+  if (Object.keys(sampleRenames).length > 0) renameSamples(outcome.result, sampleRenames);
   outcome.result.columns = header;
   for (const warning of warnings) outcome.result.warnings.push(warning);
   return outcome;

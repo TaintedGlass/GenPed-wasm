@@ -8,9 +8,15 @@
  * the upgraded database, not a fresh one.
  */
 import 'fake-indexeddb/auto';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { applySampleMap, parseGenomicFile } from './import';
-import { DB_NAME, IndexedDbGenomicStore, datasetScope, runQuery } from './store';
+import {
+  DB_NAME,
+  IndexedDbGenomicStore,
+  LEGACY_SCOPE,
+  datasetScope,
+  runQuery,
+} from './store';
 import { EMPTY_FILTER } from './filters';
 import type { DatasetRecord } from '../types/genomics';
 
@@ -107,44 +113,52 @@ const MARKER = {
 
 let store: IndexedDbGenomicStore;
 
+const SEED_STORES = ['dataset', 'datasetCalls', 'datasetMarkers', 'attachment', 'calls', 'markers'];
+
+/** The v4 rows, written into whatever schema is already open. */
+function seedInto(transaction: IDBTransaction): void {
+  transaction.objectStore('dataset').put(SEED_DATASET);
+  transaction.objectStore('datasetCalls').put({ ...CALL, datasetId: 'ds-v4' });
+  transaction.objectStore('datasetCalls').put({
+    ...CALL,
+    id: `${datasetScope('ds-v4')}::rs1::B`,
+    individualId: 'B',
+    genotype: 'AA',
+    datasetId: 'ds-v4',
+  });
+  transaction.objectStore('datasetMarkers').put(MARKER);
+  transaction.objectStore('attachment').put({
+    scope: SCOPE,
+    datasetId: 'ds-v4',
+    sampleMap: { A: 'p1', B: 'p2' },
+    attachedAt: Date.now() - 30_000,
+  });
+  transaction.objectStore('markers').put({ ...MARKER, id: `${SCOPE}::rs1`, scope: SCOPE });
+  transaction.objectStore('calls').put({
+    ...CALL,
+    id: `${SCOPE}::rs1::p1`,
+    scope: SCOPE,
+    individualId: 'p1',
+  });
+  transaction.objectStore('calls').put({
+    ...CALL,
+    id: `${SCOPE}::rs1::p2`,
+    scope: SCOPE,
+    individualId: 'p2',
+    genotype: 'AA',
+  });
+}
+
 async function seededV4(): Promise<void> {
   const db = await openRaw(4);
-  await write(
-    db,
-    ['dataset', 'datasetCalls', 'datasetMarkers', 'attachment', 'calls', 'markers'],
-    (transaction) => {
-      transaction.objectStore('dataset').put(SEED_DATASET);
-      transaction.objectStore('datasetCalls').put({ ...CALL, datasetId: 'ds-v4' });
-      transaction.objectStore('datasetCalls').put({
-        ...CALL,
-        id: `${datasetScope('ds-v4')}::rs1::B`,
-        individualId: 'B',
-        genotype: 'AA',
-        datasetId: 'ds-v4',
-      });
-      transaction.objectStore('datasetMarkers').put(MARKER);
-      transaction.objectStore('attachment').put({
-        scope: SCOPE,
-        datasetId: 'ds-v4',
-        sampleMap: { A: 'p1', B: 'p2' },
-        attachedAt: Date.now() - 30_000,
-      });
-      transaction.objectStore('markers').put({ ...MARKER, id: `${SCOPE}::rs1`, scope: SCOPE });
-      transaction.objectStore('calls').put({
-        ...CALL,
-        id: `${SCOPE}::rs1::p1`,
-        scope: SCOPE,
-        individualId: 'p1',
-      });
-      transaction.objectStore('calls').put({
-        ...CALL,
-        id: `${SCOPE}::rs1::p2`,
-        scope: SCOPE,
-        individualId: 'p2',
-        genotype: 'AA',
-      });
-    },
-  );
+  await write(db, SEED_STORES, seedInto);
+  db.close();
+}
+
+/** Put the v4 rows back through the current schema, so tests are order-free. */
+async function reseedRows(): Promise<void> {
+  const db = await openRaw();
+  await write(db, SEED_STORES, seedInto);
   db.close();
 }
 
@@ -164,6 +178,10 @@ beforeAll(async () => {
 });
 
 describe('IndexedDB v4 → v5', () => {
+  // The suite shares one upgraded database, so each test gets the seeded rows
+  // back instead of depending on what the previous test deleted.
+  beforeEach(reseedRows);
+
   it('keeps the v4 data and adds the attachment datasetId index', async () => {
     expect(await store.getDataset('ds-v4')).toMatchObject({
       id: 'ds-v4',
@@ -242,7 +260,115 @@ describe('IndexedDB v4 → v5', () => {
     expect(await store.getDataset(freshId)).not.toBeNull();
 
     const all = await store.gcDetached();
-    expect(all).toEqual({ deleted: [freshId], bytes: freshBytes });
+    // The re-seeded v4 record is detached now (replace re-pointed the chart's
+    // attachment), so this sweep collects it too: it has no storedBytes.
+    expect(all.deleted.sort()).toEqual([freshId, 'ds-v4'].sort());
+    expect(all.bytes).toBe(freshBytes);
     expect(await store.listDatasets()).toHaveLength(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* A user who skipped releases: the v2 database upgrades in one open. */
+/* ------------------------------------------------------------------ */
+
+describe('IndexedDB v2 → v5', () => {
+  const V2_SCOPE = 'chart-v2';
+
+  function openRawV2(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, 2);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        const markers = database.createObjectStore('markers', { keyPath: 'id' });
+        markers.createIndex('chromosome', 'chromosome');
+        markers.createIndex('gene', 'gene');
+        markers.createIndex('rsid', 'rsid');
+        markers.createIndex('position', 'position');
+        const calls = database.createObjectStore('calls', { keyPath: 'id' });
+        calls.createIndex('individualId', 'individualId');
+        calls.createIndex('markerId', 'markerId');
+        calls.createIndex('chromosome', 'chromosome');
+        calls.createIndex('position', 'position');
+        database.createObjectStore('dataset', { keyPath: 'id' });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('raw open failed'));
+    });
+  }
+
+  function deleteDatabase(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(DB_NAME);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error ?? new Error('delete failed'));
+      request.onblocked = () => reject(new Error('delete blocked'));
+    });
+  }
+
+  beforeAll(async () => {
+    // Release the v5 connection from the suite above, then rebuild the
+    // database as a v2 one (no scope index, calls without a scope field).
+    store.close();
+    await deleteDatabase();
+    const db = await openRawV2();
+    await write(db, ['dataset', 'calls', 'markers'], (transaction) => {
+      transaction.objectStore('dataset').put({
+        ...SEED_DATASET,
+        id: 'ds-current',
+        name: 'v2.csv',
+        sampleMap: { A: 'p1', B: 'p2' },
+      });
+      transaction.objectStore('calls').put({
+        ...CALL,
+        id: 'rs1::p1',
+        scope: undefined as unknown as string,
+        individualId: 'p1',
+      });
+      transaction.objectStore('calls').put({
+        ...CALL,
+        id: 'rs1::p2',
+        scope: undefined as unknown as string,
+        individualId: 'p2',
+        genotype: 'AA',
+      });
+      transaction.objectStore('markers').put({
+        ...MARKER,
+        id: 'rs1',
+        markerId: 'rs1',
+        scope: undefined as unknown as string,
+      });
+    });
+    db.close();
+    store = new IndexedDbGenomicStore(V2_SCOPE);
+    // Opening through the store runs the v2 → v5 upgrade.
+    await store.ready();
+  });
+
+  it('keeps every v2 row and stamps the legacy scope on the calls', async () => {
+    const raw = await openRaw();
+    try {
+      const calls = await new Promise<{ scope?: string; genotype: string | null }[]>(
+        (resolve, reject) => {
+          const request = raw.transaction('calls', 'readonly').objectStore('calls').getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error ?? new Error('read failed'));
+        },
+      );
+      // The migration backfills the scope instead of dropping the rows, and
+      // the rows are offered for adoption rather than guessed into a chart.
+      expect(calls).toHaveLength(2);
+      expect(calls.map((call) => call.scope)).toEqual([LEGACY_SCOPE, LEGACY_SCOPE]);
+      expect(calls.map((call) => call.genotype).sort()).toEqual(['AA', 'AG']);
+      // The later schema objects were created by the same upgrade.
+      expect(raw.objectStoreNames.contains('attachment')).toBe(true);
+      expect(raw.objectStoreNames.contains('datasetCalls')).toBe(true);
+      expect(raw.objectStoreNames.contains('datasetMarkers')).toBe(true);
+    } finally {
+      raw.close();
+    }
+
+    expect(await store.legacy()).toMatchObject({ dataset: { name: 'v2.csv' }, calls: 2 });
+    await new IndexedDbGenomicStore(LEGACY_SCOPE).clear();
   });
 });

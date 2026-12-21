@@ -1,7 +1,8 @@
+import { at } from './at';
 import { describe, expect, it } from 'vitest';
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { formatPercent, formatPercentCell } from './percent';
 
 describe('formatPercent', () => {
@@ -29,9 +30,23 @@ describe('formatPercent', () => {
     expect(formatPercent(0.0005)).toBe('0.1%');
   });
 
+  it('keeps a probability just below one from reading as certain', () => {
+    expect(formatPercent(0.9996)).toBe('>99.9%');
+    expect(formatPercent(0.9995)).toBe('>99.9%');
+    expect(formatPercent(0.99999, { digits: 2 })).toBe('>99.99%');
+    expect(formatPercent(0.995, { digits: 0 })).toBe('>99%');
+    // Just below the rounding boundary keeps the ordinary reading.
+    expect(formatPercent(0.9994)).toBe('99.9%');
+    // Exactly one is certain, and still reads as 100%.
+    expect(formatPercent(1)).toBe('100.0%');
+    expect(formatPercent(1, { digits: 0 })).toBe('100%');
+  });
+
   it('keeps the plain rounded reading when indicateBelow is false', () => {
     expect(formatPercent(0.0004, { indicateBelow: false })).toBe('0.0%');
     expect(formatPercent(0, { indicateBelow: false })).toBe('0.0%');
+    // A QC statistic reads 100% when it rounds there: it is a measurement.
+    expect(formatPercent(0.9996, { indicateBelow: false })).toBe('100.0%');
   });
 
   it('scales the below-threshold label with the requested digits', () => {
@@ -63,28 +78,35 @@ describe('formatPercentCell', () => {
  * (0.25 → "0.2" vs "0.3"). Written here so the reference values come from the
  * real formatter, never from a hand-typed table.
  *
+ * The grid itself is committed at `solver-core/tests/percent-grid.json` and
+ * read by the Rust `pct` test. This test only generates it into a temporary
+ * directory: rewriting a tracked file in another package dirties the tree and
+ * fails on read-only checkouts. Regenerate the committed fixture deliberately
+ * when either formatter changes, and keep `pct` in `inference.rs` in step.
+ *
  * Like the fixture writer, this is a generator: its length assertion is not
  * coverage. The parity claim is only green when the Rust `pct` test reads the
- * grid and matches every entry.
+ * committed grid and matches every entry.
  */
 describe('the percentage parity grid', () => {
-  it('writes every k/10000 result for the Rust formatter', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const path = resolve(here, '../../../solver-core/tests/percent-grid.json');
+  it('generates every k/10000 result for the Rust formatter', () => {
     const grid = Array.from({ length: 10_001 }, (_, k) => {
       const value = k / 10_000;
       return { value, expected: formatPercent(value) };
     });
-    mkdirSync(dirname(path), { recursive: true });
-    // cargo test reads this grid in parallel: a direct write could be read
-    // half-finished. Write it whole under a temporary name, then rename.
-    const temporaryPath = `${path}.${process.pid}.tmp`;
-    writeFileSync(temporaryPath, `${JSON.stringify(grid)}\n`);
-    renameSync(temporaryPath, path);
+    const directory = mkdtempSync(join(tmpdir(), 'genped-percent-grid-'));
+    try {
+      const path = join(directory, 'percent-grid.json');
+      writeFileSync(path, `${JSON.stringify(grid)}\n`);
+      // The Rust side reads the same JSON shape; prove it round-trips.
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toHaveLength(10_001);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
     // A tie is the case the formatters disagree on: 1/8 is exactly 0.125,
     // which is a tie at one decimal after scaling to 12.5%.
     expect(formatPercent(0.125)).toBe('12.5%');
-    expect(grid[1250].expected).toBe('12.5%');
+    expect(at(grid, 1250).expected).toBe('12.5%');
     expect(grid).toHaveLength(10_001);
   });
 });

@@ -115,12 +115,6 @@ pub fn partners_of(persons: &[Person], couples: &[Vec<String>], id: &str) -> Vec
     ids
 }
 
-/// One percentage, matching the web app's `formatPercent`.
-///
-/// A positive value that would round to 0.0% prints as "<0.1%" instead: a de
-/// novo rate of 0.0001 is a real possibility, not none. The threshold is the
-/// same half-unit rule as the TypeScript formatter, so the two engines print
-/// the same sentence.
 /// Format a finite number the way JavaScript's `Number.prototype.toFixed`
 /// does: exact decimal rounding of the binary value, ties away from zero.
 ///
@@ -184,12 +178,24 @@ fn js_to_fixed(value: f64, digits: usize) -> String {
     }
 }
 
+/// One percentage, matching the web app's `formatPercent`.
+///
+/// A positive value that would round to 0.0% prints as "<0.1%" instead: a de
+/// novo rate of 0.0001 is a real possibility, not none. The threshold is the
+/// same half-unit rule as the TypeScript formatter, so the two engines print
+/// the same sentence.
 fn pct(value: f64) -> String {
     let scaled = value * 100.0;
     if value > 0.0 && scaled < 0.05 {
         return "<0.1%".to_string();
     }
-    format!("{}%", js_to_fixed(scaled, 1))
+    let text = js_to_fixed(scaled, 1);
+    // Mirror the open upper bound: a probability below one that rounds to a
+    // full 100% must not claim certainty. Exactly 1 still reads 100.0%.
+    if value > 0.0 && value < 1.0 && text == "100.0" {
+        return ">99.9%".to_string();
+    }
+    format!("{text}%")
 }
 
 fn blame_text(persons: &[Person], conflict_ids: &[String]) -> String {
@@ -812,12 +818,42 @@ impl Default for AnalyzeOptions {
 }
 
 /// Screen a pedigree against every inheritance model.
+///
+/// Only `schema_version` 1 is understood. The signature cannot return an
+/// error, so an unsupported version is refused with a warning-only report
+/// (no modes) that echoes the version back; it is never analysed under v1
+/// rules and stamped as a v1 report.
 pub fn analyze_pedigree(input: &PedigreeInput) -> AnalysisReport {
     analyze_pedigree_with(input, AnalyzeOptions::default())
 }
 
+/// The refusal for an input this build cannot read.
+///
+/// `modes` is empty on purpose: screening a v2 payload with v1 semantics would
+/// produce a plausible-looking but wrong verdict. `schema_version` is the
+/// input's, not a hardcoded 1, so the report cannot pass for an analysis of
+/// the version this build does read.
+fn unsupported_schema_report(input: &PedigreeInput) -> AnalysisReport {
+    AnalysisReport {
+        schema_version: input.schema_version,
+        modes: Vec::new(),
+        warnings: vec![format!(
+            "Unsupported schema_version {}. This build reads version 1.",
+            input.schema_version
+        )],
+        individuals: Vec::new(),
+        model_posterior: Vec::new(),
+        target_model_posterior: Vec::new(),
+    }
+}
+
 /// Screen a pedigree against every inheritance model, with bounded options.
 pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> AnalysisReport {
+    // The JSON wrapper is not the only entry point: a native caller can build
+    // `PedigreeInput` with any version. Enforce the contract here too.
+    if input.schema_version != 1 {
+        return unsupported_schema_report(input);
+    }
     let declared = &input.persons;
     let mut warnings =
         crate::validate::validate_pedigree(declared, input.couples.as_deref().unwrap_or_default());
@@ -1252,9 +1288,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
         .collect();
 
     if persons.len() < 2 {
-        warnings.push(
-            "Add at least two individuals to make the inheritance analysis meaningful.".to_string(),
-        );
+        warnings.push("Add at least two people to screen the inheritance models.".to_string());
     }
 
     // Posterior over inheritance models with equal priors. A mode the same
@@ -1312,7 +1346,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                 let log_evidence = if !feasible {
                     f64::NEG_INFINITY
                 } else if informative {
-                    target_logs.get(index).copied().unwrap_or(0.0)
+                    target_logs.get(index).copied().unwrap_or(f64::NEG_INFINITY)
                 } else {
                     0.0
                 };
@@ -1525,6 +1559,29 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(weight(&report), weight(&plain));
+    }
+
+    #[test]
+    fn an_unsupported_schema_version_is_refused_not_analysed() {
+        // The public API can be called with any version, not only through the
+        // JSON wrapper. A v2 payload must not come back as a v1-stamped report.
+        let input = PedigreeInput {
+            schema_version: 2,
+            persons: vec![p("A", Sex::Female, Some(true), None, None)],
+            config: SolverConfig::default(),
+            target_modes: None,
+            target_individual_id: None,
+            target_partner_id: None,
+            couples: None,
+            marker_evidence: None,
+        };
+        let report = analyze_pedigree(&input);
+        assert_eq!(report.schema_version, 2, "the report must not claim v1");
+        assert!(report.modes.is_empty(), "no model may be screened");
+        assert_eq!(
+            report.warnings,
+            ["Unsupported schema_version 2. This build reads version 1."]
+        );
     }
 
     #[test]

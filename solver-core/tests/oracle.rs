@@ -7,22 +7,26 @@
 //! sums the weights - and compares the answers against the solver.
 //!
 //! The enumerator is deliberately naive and shares nothing with the peeling
-//! implementation except the local weight functions it is meant to check
-//! (`transmission`, `is_at_risk`, `evidence_likelihood`). The founder prior is
+//! implementation except the local weight functions it is meant to check:
+//! `genotypes_for`, `has_disease_allele`, `is_at_risk`, `evidence_likelihood`
+//! and `transmission` from the model, plus `normalise_parent_sexes` so both
+//! sides read an unknown-sex parent the same way. The founder prior is
 //! written out from the population formula below rather than imported, so a
 //! mistake in the solver's prior cannot hide in both sides. It must never
 //! import `crate::peeling`: an oracle that reuses the code under test checks
 //! nothing. The first test below asserts that from the source text.
 //!
-//! Pedigrees here hold at most six people, so the largest assignment space is
-//! 5^6 = 15,625, and the whole matrix runs well under ten seconds.
+//! The matrix pedigrees hold at most six people (largest space 5^6 = 15,625);
+//! the dedicated first-cousin case holds nine (3^9 = 19,683). The whole suite
+//! runs well under ten seconds.
 
 use genped_solver_core::inference::{analyze_pedigree_with, AnalyzeOptions};
 use genped_solver_core::model::{
     InheritanceMode, MarkerEvidence, PedigreeInput, Person, Sex, SolverConfig,
 };
 use genped_solver_core::modes::{
-    evidence_likelihood, genotypes_for, has_disease_allele, is_at_risk, transmission,
+    evidence_likelihood, genotypes_for, has_disease_allele, is_at_risk, sex_of_genotype,
+    transmission,
 };
 use genped_solver_core::validate::normalise_parent_sexes;
 use std::collections::HashMap;
@@ -287,7 +291,12 @@ fn enumerate_oracle(
         if !joint_sums.is_empty() {
             let target_person = &persons[index[t]];
             let partner_person = &persons[index[pa]];
-            let mut target_is_father = target_person.sex == Sex::Male;
+            // Sex settles the roles when one partner's is known: a woman can
+            // only be the mother and a man only the father, so an unknown-sex
+            // target beside a female partner is read as the father. A recorded
+            // parental role of a shared child overrides that reading.
+            let mut target_is_father = target_person.sex == Sex::Male
+                || (target_person.sex == Sex::Unknown && partner_person.sex == Sex::Female);
             for child in persons {
                 if child.mother_id.as_deref() == Some(t) && child.father_id.as_deref() == Some(pa) {
                     target_is_father = false;
@@ -296,7 +305,6 @@ fn enumerate_oracle(
                     target_is_father = true;
                 }
             }
-            let _ = partner_person;
             let entries: Vec<(String, String, f64)> = joint_sums
                 .iter()
                 .filter_map(|(key, weight)| {
@@ -309,6 +317,14 @@ fn enumerate_oracle(
                     } else {
                         (parts[0], parts[1])
                     };
+                    // A role the genotype cannot hold contributes no offspring:
+                    // a mother has no Y and a father has one.
+                    if sex_linked(mode)
+                        && (sex_of_genotype(mode, mother) != Some(Sex::Female)
+                            || sex_of_genotype(mode, father) != Some(Sex::Male))
+                    {
+                        return None;
+                    }
                     Some((mother.to_string(), father.to_string(), *weight))
                 })
                 .collect();
@@ -392,7 +408,7 @@ fn cases() -> Vec<OracleCase> {
         // Two children of the same couple close a loop in the factor graph, so
         // the solver must eliminate instead of message-pass.
         OracleCase {
-            name: "four-person-consanguineous-loop",
+            name: "four-person-sibling-loop",
             persons: vec![
                 person("A", Sex::Male, Some(false), None, None),
                 person("B", Sex::Female, Some(false), None, None),
@@ -413,6 +429,31 @@ fn cases() -> Vec<OracleCase> {
             ],
             target: Some("U"),
             partner: None,
+            marker: false,
+            mz_pairs: &[],
+        },
+        // An isolated unknown-sex founder: the only case that reaches the
+        // unknown-sex branches of the founder prior with no parent to fix sex.
+        // No phenotype, because an isolated person's phenotype is deliberately
+        // left out of the report's model-comparison likelihood.
+        OracleCase {
+            name: "unknown-sex-founder",
+            persons: vec![person("U", Sex::Unknown, None, None, None)],
+            target: Some("U"),
+            partner: None,
+            marker: false,
+            mz_pairs: &[],
+        },
+        // An unknown-sex target beside a female partner and no recorded child:
+        // a woman can only be the mother, so the unknown partner is the father.
+        OracleCase {
+            name: "unknown-target-female-partner",
+            persons: vec![
+                person("U", Sex::Unknown, None, None, None),
+                person("P", Sex::Female, None, None, None),
+            ],
+            target: Some("U"),
+            partner: Some("P"),
             marker: false,
             mz_pairs: &[],
         },
@@ -592,6 +633,156 @@ fn the_oracle_never_imports_the_peeling_module() {
     }
 }
 
+/// Compare one case under one configuration against the oracle.
+///
+/// Returns the number of mode reports checked.
+fn check_case(case: &OracleCase, config: &SolverConfig, evidence: &[MarkerEvidence]) -> usize {
+    // The solver reads sex through the parental role first; the oracle must
+    // enumerate the same people the solver actually reasons about.
+    let persons = normalise_parent_sexes(&case.persons);
+    let mz_pairs: Vec<(usize, usize)> = case
+        .mz_pairs
+        .iter()
+        .map(|(a, b)| {
+            let ia = persons
+                .iter()
+                .position(|p| p.id == *a)
+                .expect("twin a exists");
+            let ib = persons
+                .iter()
+                .position(|p| p.id == *b)
+                .expect("twin b exists");
+            if ia <= ib {
+                (ia, ib)
+            } else {
+                (ib, ia)
+            }
+        })
+        .collect();
+    let input = PedigreeInput {
+        schema_version: 1,
+        persons: case.persons.clone(),
+        config: *config,
+        target_modes: None,
+        target_individual_id: case.target.map(str::to_string),
+        target_partner_id: case.partner.map(str::to_string),
+        // A declared target and partner are a couple even when they share no
+        // child yet, exactly as the app sends them.
+        couples: match (case.target, case.partner) {
+            (Some(target), Some(partner)) => {
+                Some(vec![vec![target.to_string(), partner.to_string()]])
+            }
+            _ => None,
+        },
+        marker_evidence: if case.marker {
+            Some(evidence.to_vec())
+        } else {
+            None
+        },
+    };
+    // Conflict attribution explains a verdict; it cannot move a likelihood or
+    // a marginal, and the full search would make the matrix needlessly slow.
+    let report = analyze_pedigree_with(
+        &input,
+        AnalyzeOptions {
+            conflict_budget: 0,
+            ..AnalyzeOptions::default()
+        },
+    );
+
+    let mut mode_checks = 0usize;
+    for mode in InheritanceMode::ALL {
+        let mode_report = report
+            .modes
+            .iter()
+            .find(|m| m.mode == mode)
+            .expect("every model is reported");
+        let label = format!(
+            "{}/{mode:?}/q={}/pen={}/pheno={}/denovo={}/err={:?}/F={:?}",
+            case.name,
+            config.allele_freq_q,
+            config.penetrance,
+            config.phenocopy_rate,
+            config.de_novo_rate,
+            evidence.first().map(|record| record.error_rate),
+            config.founder_inbreeding
+        );
+        let want = enumerate_oracle(
+            mode,
+            &persons,
+            config,
+            evidence,
+            case.target,
+            case.partner,
+            &mz_pairs,
+        );
+        // A declared couple with a possible pedigree must leave the oracle at
+        // least one role-compatible joint entry: otherwise the child-risk
+        // comparison below would silently check nothing.
+        if case.partner.is_some() && want.z > 0.0 {
+            assert!(
+                want.child_risk.is_some(),
+                "{label}: no joint entry survived the parental roles"
+            );
+        }
+
+        if want.z > 0.0 {
+            close(mode_report.log_likelihood.exp(), want.z);
+            assert!(mode_report.current_feasible, "{label}: feasible");
+        } else {
+            assert!(!mode_report.current_feasible, "{label}: infeasible");
+            assert_eq!(
+                mode_report.log_likelihood,
+                f64::NEG_INFINITY,
+                "{label}: log likelihood"
+            );
+        }
+        assert_eq!(
+            mode_report.valid_assignments, want.valid_assignments,
+            "{label}: valid assignments"
+        );
+
+        // The report must name exactly the people the oracle enumerated:
+        // iterating the report alone would miss an individual it dropped.
+        let mut got_ids: Vec<&str> = mode_report
+            .individuals
+            .iter()
+            .map(|individual| individual.id.as_str())
+            .collect();
+        let mut want_ids: Vec<&str> = want.marginals.keys().map(String::as_str).collect();
+        got_ids.sort_unstable();
+        want_ids.sort_unstable();
+        assert_eq!(got_ids, want_ids, "{label}: individuals");
+
+        for individual in &mode_report.individuals {
+            let expected = &want.marginals[&individual.id];
+            let total: f64 = individual.posteriors.iter().map(|g| g.prob).sum();
+            if want.z > 0.0 {
+                assert!(
+                    (total - 1.0).abs() < 1e-9,
+                    "{label}/{}: posterior total {total}",
+                    individual.id
+                );
+            }
+            for genotype in &individual.posteriors {
+                let want_prob = expected.get(&genotype.genotype).copied().unwrap_or(0.0);
+                close(genotype.prob, want_prob);
+            }
+        }
+
+        if let Some((son, daughter)) = want.child_risk {
+            let couple = mode_report
+                .couple
+                .as_ref()
+                .expect("a joint was accumulated");
+            close(couple.child_risk.son, son);
+            close(couple.child_risk.daughter, daughter);
+        }
+        mode_checks += 1;
+    }
+    mode_checks
+}
+
 #[test]
 fn the_oracle_agrees_with_the_solver_over_the_whole_matrix() {
     let qs = [0.0, 1e-9, 0.01, 0.5, 1.0];
@@ -603,28 +794,6 @@ fn the_oracle_agrees_with_the_solver_over_the_whole_matrix() {
     let mut mode_checks = 0usize;
 
     for case in cases() {
-        // The solver reads sex through the parental role first; the oracle must
-        // enumerate the same people the solver actually reasons about.
-        let persons = normalise_parent_sexes(&case.persons);
-        let mz_pairs: Vec<(usize, usize)> = case
-            .mz_pairs
-            .iter()
-            .map(|(a, b)| {
-                let ia = persons
-                    .iter()
-                    .position(|p| p.id == *a)
-                    .expect("twin a exists");
-                let ib = persons
-                    .iter()
-                    .position(|p| p.id == *b)
-                    .expect("twin b exists");
-                if ia <= ib {
-                    (ia, ib)
-                } else {
-                    (ib, ia)
-                }
-            })
-            .collect();
         for &q in &qs {
             for &penetrance in &penetrances {
                 for &phenocopy in &phenocopies {
@@ -651,100 +820,7 @@ fn the_oracle_agrees_with_the_solver_over_the_whole_matrix() {
                                     Some(rate) => vec![marker_record(rate)],
                                     None => Vec::new(),
                                 };
-                                let input = PedigreeInput {
-                                    schema_version: 1,
-                                    persons: case.persons.clone(),
-                                    config,
-                                    target_modes: None,
-                                    target_individual_id: case.target.map(str::to_string),
-                                    target_partner_id: case.partner.map(str::to_string),
-                                    couples: None,
-                                    marker_evidence: if case.marker {
-                                        Some(evidence.clone())
-                                    } else {
-                                        None
-                                    },
-                                };
-                                // Conflict attribution explains a verdict; it
-                                // cannot move a likelihood or a marginal, and the
-                                // full search would make the matrix needlessly slow.
-                                let report = analyze_pedigree_with(
-                                    &input,
-                                    AnalyzeOptions {
-                                        conflict_budget: 0,
-                                        ..AnalyzeOptions::default()
-                                    },
-                                );
-
-                                for mode in InheritanceMode::ALL {
-                                    let mode_report = report
-                                        .modes
-                                        .iter()
-                                        .find(|m| m.mode == mode)
-                                        .expect("every model is reported");
-                                    let label = format!(
-                                        "{}/{mode:?}/q={q}/pen={penetrance}/pheno={phenocopy}/denovo={de_novo}/err={error:?}/F={founder_inbreeding}",
-                                        case.name
-                                    );
-                                    let want = enumerate_oracle(
-                                        mode,
-                                        &persons,
-                                        &config,
-                                        &evidence,
-                                        case.target,
-                                        case.partner,
-                                        &mz_pairs,
-                                    );
-
-                                    if want.z > 0.0 {
-                                        close(mode_report.log_likelihood.exp(), want.z);
-                                        assert!(mode_report.current_feasible, "{label}: feasible");
-                                    } else {
-                                        assert!(
-                                            !mode_report.current_feasible,
-                                            "{label}: infeasible"
-                                        );
-                                        assert_eq!(
-                                            mode_report.log_likelihood,
-                                            f64::NEG_INFINITY,
-                                            "{label}: log likelihood"
-                                        );
-                                    }
-                                    assert_eq!(
-                                        mode_report.valid_assignments, want.valid_assignments,
-                                        "{label}: valid assignments"
-                                    );
-
-                                    for individual in &mode_report.individuals {
-                                        let expected = &want.marginals[&individual.id];
-                                        let total: f64 =
-                                            individual.posteriors.iter().map(|g| g.prob).sum();
-                                        if want.z > 0.0 {
-                                            assert!(
-                                                (total - 1.0).abs() < 1e-9,
-                                                "{label}/{}: posterior total {total}",
-                                                individual.id
-                                            );
-                                        }
-                                        for genotype in &individual.posteriors {
-                                            let want_prob = expected
-                                                .get(&genotype.genotype)
-                                                .copied()
-                                                .unwrap_or(0.0);
-                                            close(genotype.prob, want_prob);
-                                        }
-                                    }
-
-                                    if let Some((son, daughter)) = want.child_risk {
-                                        let couple = mode_report
-                                            .couple
-                                            .as_ref()
-                                            .expect("a joint was accumulated");
-                                        close(couple.child_risk.son, son);
-                                        close(couple.child_risk.daughter, daughter);
-                                    }
-                                    mode_checks += 1;
-                                }
+                                mode_checks += check_case(&case, &config, &evidence);
                             }
                         }
                     }
@@ -753,4 +829,38 @@ fn the_oracle_agrees_with_the_solver_over_the_whole_matrix() {
         }
     }
     assert!(mode_checks > 2000, "checked {mode_checks} mode reports");
+}
+
+#[test]
+fn the_oracle_agrees_on_first_cousins() {
+    // Real consanguinity, not just a sibling loop: K's parents are first
+    // cousins, so the factor graph has a long cycle that only elimination
+    // resolves. 3^9 = 19,683 assignments fit the oracle's budget; the full
+    // configuration matrix would not, so one representative config is used.
+    let case = OracleCase {
+        name: "first-cousins",
+        persons: vec![
+            person("GF", Sex::Male, Some(false), None, None),
+            person("GM", Sex::Female, Some(false), None, None),
+            person("P1", Sex::Female, Some(false), Some("GM"), Some("GF")),
+            person("O1", Sex::Male, Some(false), None, None),
+            person("P2", Sex::Male, Some(false), Some("GM"), Some("GF")),
+            person("O2", Sex::Female, Some(false), None, None),
+            person("C1", Sex::Female, Some(false), Some("P1"), Some("O1")),
+            person("C2", Sex::Male, Some(false), Some("P2"), Some("O2")),
+            person("K", Sex::Male, Some(true), Some("C1"), Some("C2")),
+        ],
+        target: Some("K"),
+        partner: None,
+        marker: false,
+        mz_pairs: &[],
+    };
+    let config = SolverConfig {
+        penetrance: 0.8,
+        phenocopy_rate: 0.0,
+        de_novo_rate: 0.0,
+        allele_freq_q: 0.01,
+        founder_inbreeding: Some(0.0),
+    };
+    assert_eq!(check_case(&case, &config, &[]), InheritanceMode::ALL.len());
 }

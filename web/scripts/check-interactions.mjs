@@ -212,18 +212,23 @@ check(
 );
 const viewBefore = await evaluate('document.querySelector(".pedigree-svg").getAttribute("viewBox")');
 // Click the chart's background rect, which is where the zoom handler lives.
-await evaluate(`
+const zoomTargetClicked = await evaluate(`
   (() => {
     const rect = [...document.querySelectorAll('.pedigree-svg rect')]
       .find((r) => ['#fbfcf8', 'rgb(251, 252, 248)'].includes(r.getAttribute('fill')));
+    // With no app (or no preview server) there is no background rect: return
+    // false instead of letting rect.getBoundingClientRect() throw.
+    if (!rect) return false;
     const box = rect.getBoundingClientRect();
     rect.dispatchEvent(new MouseEvent('click', {
       bubbles: true,
       clientX: box.left + box.width * 0.4,
       clientY: box.top + box.height * 0.4,
     }));
+    return true;
   })()
 `);
+check(zoomTargetClicked, 'app did not render / no preview server: no chart background to zoom');
 await sleep(300);
 const viewAfter = await evaluate('document.querySelector(".pedigree-svg").getAttribute("viewBox")');
 check(viewBefore !== viewAfter, `zoom mode did not change the viewport (${viewBefore} -> ${viewAfter})`);
@@ -420,8 +425,11 @@ const exported = await evaluate(`
         continue;
       }
       item.click();
+      // Wait for the download itself (the anchor click sets the file name),
+      // not the first object URL: the PNG export creates an intermediate SVG
+      // blob URL before the real PNG download.
       for (let i = 0; i < 80; i += 1) {
-        if (captured.blob) break;
+        if (captured.name) break;
         await new Promise((r) => setTimeout(r, 100));
       }
       const text = captured.blob ? await captured.blob.text() : '';

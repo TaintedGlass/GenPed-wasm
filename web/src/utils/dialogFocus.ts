@@ -10,6 +10,7 @@
  * for dialogs rendered inside a workspace.
  */
 import { useEffect, useRef, type RefObject } from 'react';
+import { at } from './at';
 
 export const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -157,22 +158,36 @@ export function useDialogFocus(
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        // Once this dialog has handled Escape, no outer handler should act on
+        // it: the shell's window handler would close the dialog a second time,
+        // bypassing its own guards (the import wizard's busy check and discard
+        // confirmation).
+        event.stopPropagation();
         closeRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
+      // Another trap on the same dialog may have handled Tab first (the shell
+      // also traps the import wizard). Moving focus again would undo its wrap.
+      if (event.defaultPrevented) return;
       const items = focusable();
       const index = items.indexOf(document.activeElement as HTMLElement);
       const next = nextTabIndex(items.length, index, event.shiftKey);
       if (next < 0) return;
       event.preventDefault();
-      items[next].focus();
+      at(items, next).focus();
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
-      if (previous instanceof HTMLElement && previous.isConnected) {
-        previous.focus();
+      // `document.body` is "connected" but focusing it is a no-op, so it is
+      // not an opener: with nothing focused at open (a non-focusable click
+      // target, or Safari not focusing a clicked button) the fallback is the
+      // only way to keep the keyboard where the user was working.
+      const opener =
+        previous instanceof HTMLElement && previous !== document.body ? previous : null;
+      if (opener?.isConnected) {
+        opener.focus();
         return;
       }
       // The opener itself was removed (the confirmed delete): focus the

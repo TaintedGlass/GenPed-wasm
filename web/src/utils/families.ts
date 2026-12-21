@@ -1,4 +1,4 @@
-import type { InheritanceMode, Person, SolverConfig } from '../types/genetics';
+import type { InheritanceMode, Person, SolverConfig, TwinLink } from '../types/genetics';
 import type { DeclaredMarker, HaplotypeMember } from '../genomics/declaredEvidence';
 import { DEFAULT_CONFIG } from '../types/genetics';
 import type { Point } from '../engine/layout';
@@ -11,9 +11,9 @@ export const FAMILY_STORE_KEY = 'genped.families.v1';
  * The largest stored chart this app will boot, in people.
  *
  * Storage is user data, so it gets the same bound the importer applies
- * (`MAX_IMPORTED_PERSONS` in App.tsx - keep the two in sync manually until
- * App imports this one): a hand-edited store with 50,000 people would
- * otherwise boot into a 50,000-node render. A stored chart past the cap is
+ * (`MAX_IMPORTED_PERSONS` in App.tsx, which derives from this constant): a
+ * hand-edited store with 50,000 people would otherwise boot into a
+ * 50,000-node render. A stored chart past the cap is
  * not truncated - truncating a saved chart silently is a different chart -
  * it is unreadable, so the existing unreadable-storage banner covers it
  * and its neighbours in the store still load.
@@ -190,11 +190,24 @@ export function normalizePersons(raw: unknown): Person[] {
     const p = entry as Partial<Person>;
     if (typeof p.id !== 'string' || !p.id || ids.has(p.id)) continue;
     ids.add(p.id);
-    // Twin fields are kept independently: a half-link is preserved so the
-    // validator can warn about it, instead of being silently repaired here.
-    const twinId = typeof p.twin_id === 'string' && p.twin_id ? p.twin_id : null;
-    const twinZygosity =
-      p.twin_zygosity === 'MZ' || p.twin_zygosity === 'DZ' ? p.twin_zygosity : null;
+    // Stored records still write the twin fields flat (older charts wrote them
+    // independently); the app model keeps one link. A recorded id with no
+    // zygosity reads as DZ, which is how the solver and the twin editor
+    // already treated it; a zygosity with no id names no pair.
+    const stored = p as Partial<Person> & {
+      twin_id?: unknown;
+      twin_zygosity?: unknown;
+    };
+    const twinId =
+      typeof stored.twin?.id === 'string' && stored.twin.id
+        ? stored.twin.id
+        : typeof stored.twin_id === 'string' && stored.twin_id
+          ? stored.twin_id
+          : null;
+    const twinZygosity = stored.twin?.zygosity ?? stored.twin_zygosity;
+    const twin: TwinLink | undefined = twinId
+      ? { id: twinId, zygosity: twinZygosity === 'MZ' ? 'MZ' : 'DZ' }
+      : undefined;
     persons.push({
       id: p.id,
       label: typeof p.label === 'string' ? p.label : p.id,
@@ -213,8 +226,7 @@ export function normalizePersons(raw: unknown): Person[] {
         typeof p.generation === 'number' && Number.isFinite(p.generation)
           ? Math.max(0, Math.round(p.generation))
           : null,
-      twin_id: twinId,
-      twin_zygosity: twinZygosity,
+      ...(twin ? { twin } : {}),
     });
   }
   // Cap each generation at the kept count (see the note above): entries
@@ -378,7 +390,9 @@ export function normalizeDeclaredMarkers(raw: unknown): DeclaredMarker[] {
           ...(typeof member.errorRate === 'number' && Number.isFinite(member.errorRate)
             ? { errorRate: Math.min(0.5, Math.max(0, member.errorRate)) }
             : {}),
-          ...(typeof member.minQuality === 'number' && member.minQuality > 0
+          ...(typeof member.minQuality === 'number' &&
+          Number.isFinite(member.minQuality) &&
+          member.minQuality > 0
             ? { minQuality: member.minQuality }
             : {}),
         });
@@ -389,7 +403,9 @@ export function normalizeDeclaredMarkers(raw: unknown): DeclaredMarker[] {
       markerId,
       diseaseAllele: item.diseaseAllele,
       errorRate,
-      ...(typeof item.minQuality === 'number' && item.minQuality > 0
+      ...(typeof item.minQuality === 'number' &&
+      Number.isFinite(item.minQuality) &&
+      item.minQuality > 0
         ? { minQuality: item.minQuality }
         : {}),
       ...(members.length > 0 ? { haplotype: { members } } : {}),
@@ -522,7 +538,8 @@ export function readFamilyStore(text: string | null): FamilyStoreRead {
       // next to its tombstone, and booting it would make it the active chart
       // until the first write-effect merge dropped it. This is not `dropped`:
       // the family is deliberately gone, not unreadable.
-      if (Object.hasOwn(deleted, family.id) && deleted[family.id] >= family.updatedAt) continue;
+      const tombstone = deleted[family.id];
+      if (tombstone !== undefined && tombstone >= family.updatedAt) continue;
       if (seen.has(family.id)) continue;
       seen.add(family.id);
       families.push(family);
@@ -596,8 +613,9 @@ function mergeDeleted(
   // ordinary own key on a null-prototype map, not a setter, so it is merged
   // like any other id instead of being skipped (which resurrected it).
   const merged: Record<string, number> = Object.assign(Object.create(null), memory);
-  for (const [id, at] of Object.entries(persisted)) {
-    if (!(merged[id] >= at)) merged[id] = at;
+  for (const [id, stamp] of Object.entries(persisted)) {
+    const existing = merged[id];
+    if (existing === undefined || !(existing >= stamp)) merged[id] = stamp;
   }
   return merged;
 }
@@ -758,7 +776,8 @@ export function readFamilyHolders(
       const updatedAt = finiteTimestamp(family.updatedAt, createdAt);
       // The same rule the merge applies: a tombstone at or after the family's
       // last edit wins.
-      if (Object.hasOwn(deleted, family.id) && deleted[family.id] >= updatedAt) continue;
+      const tombstone = deleted[family.id];
+      if (tombstone !== undefined && tombstone >= updatedAt) continue;
       holders.push({
         id: family.id,
         name: typeof family.name === 'string' ? family.name : '',

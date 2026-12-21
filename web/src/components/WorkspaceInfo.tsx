@@ -121,6 +121,9 @@ function Panel({
       id={id}
       role="note"
       aria-label={`${label} help`}
+      // The panel scrolls (max-height + overflow): focusable so the keyboard
+      // can reach the overflow with arrows and PageDown.
+      tabIndex={0}
       style={{
         left: `${offset}px`,
         ...(maxHeight === null ? {} : { maxHeight: `${maxHeight}px` }),

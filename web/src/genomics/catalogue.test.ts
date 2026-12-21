@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { at } from '../utils/at';
 import {
   GeneCatalogue,
   INHERITANCE_LABEL,
@@ -116,7 +117,7 @@ describe('the shipped catalogue', () => {
     const shard = (await import('./curated-markers/00.json')).default as unknown as {
       markers: Record<string, unknown>;
     };
-    const key = Object.keys(shard.markers)[0];
+    const key = at(Object.keys(shard.markers), 0);
     const bare = await lookupCuratedMarker(key);
     expect(bare.ok).toBe(true);
     expect(bare.marker?.rs).toBe(key);

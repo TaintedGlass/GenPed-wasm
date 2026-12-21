@@ -1,5 +1,13 @@
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
-import type { CallRow, GenotypeCall, Marker } from '../types/genomics';
+import type {
+  CallRow,
+  CallStatus,
+  GenotypeCall,
+  Marker,
+  ObservedGenotypeCall,
+  UnobservedGenotypeCall,
+} from '../types/genomics';
 import {
   EMPTY_FILTER,
   completeness,
@@ -28,28 +36,44 @@ function marker(overrides: Partial<Marker> = {}): Marker {
   };
 }
 
-function call(overrides: Partial<GenotypeCall> = {}): GenotypeCall {
+const identity = (markerId: string, individualId: string) => ({
+  id: `chart-a::${markerId}::${individualId}`,
+  scope: 'chart-a',
+  markerId,
+  individualId,
+  quality: 50,
+  chromosome: '17',
+  position: 43044295,
+  gene: 'BRCA1',
+});
+
+function observed(overrides: Partial<ObservedGenotypeCall> = {}): GenotypeCall {
   const markerId = overrides.markerId ?? 'rs1';
   const individualId = overrides.individualId ?? 'p1';
   return {
-    id: `chart-a::${markerId}::${individualId}`,
-    scope: 'chart-a',
-    markerId,
-    individualId,
-    genotype: 'AG',
+    ...identity(markerId, individualId),
     status: 'Called',
+    genotype: 'AG',
     phased: false,
-    quality: 50,
-    chromosome: '17',
-    position: 43044295,
-    gene: 'BRCA1',
     ...overrides,
   };
 }
 
-function row(overrides: Partial<GenotypeCall> = {}, markerOverrides: Partial<Marker> = {}): CallRow {
-  const c = call(overrides);
-  return { call: c, marker: marker({ id: c.markerId, ...markerOverrides }) };
+function unobserved(overrides: Partial<UnobservedGenotypeCall> = {}): GenotypeCall {
+  const markerId = overrides.markerId ?? 'rs1';
+  const individualId = overrides.individualId ?? 'p1';
+  return { ...identity(markerId, individualId), status: 'NoCall', ...overrides };
+}
+
+/** A call in whichever branch `status` selects. */
+function callWithStatus(status: CallStatus): GenotypeCall {
+  return status === 'Called' || status === 'LowQuality'
+    ? observed({ status })
+    : unobserved({ status });
+}
+
+function row(call: GenotypeCall = observed(), markerOverrides: Partial<Marker> = {}): CallRow {
+  return { call, marker: marker({ id: call.markerId, ...markerOverrides }) };
 }
 
 function filter(patch: Partial<GenomicFilter>): GenomicFilter {
@@ -58,23 +82,23 @@ function filter(patch: Partial<GenomicFilter>): GenomicFilter {
 
 describe('matchesCall', () => {
   it('passes the empty filter', () => {
-    expect(matchesCall(call(), null, EMPTY_FILTER)).toBe(true);
+    expect(matchesCall(observed(), null, EMPTY_FILTER)).toBe(true);
   });
 
   it('scopes to one individual', () => {
-    expect(matchesCall(call({ individualId: 'p1' }), null, filter({ individualId: 'p2' }))).toBe(false);
+    expect(matchesCall(observed({ individualId: 'p1' }), null, filter({ individualId: 'p2' }))).toBe(false);
   });
 
   it('filters by chromosome, gene and position window', () => {
-    expect(matchesCall(call(), null, filter({ chromosome: '13' }))).toBe(false);
-    expect(matchesCall(call(), null, filter({ chromosome: '17' }))).toBe(true);
-    expect(matchesCall(call(), null, filter({ gene: 'BRCA2' }))).toBe(false);
-    expect(matchesCall(call(), null, filter({ positionFrom: 43044296 }))).toBe(false);
-    expect(matchesCall(call(), null, filter({ positionFrom: 43044200, positionTo: 43044300 }))).toBe(true);
+    expect(matchesCall(observed(), null, filter({ chromosome: '13' }))).toBe(false);
+    expect(matchesCall(observed(), null, filter({ chromosome: '17' }))).toBe(true);
+    expect(matchesCall(observed(), null, filter({ gene: 'BRCA2' }))).toBe(false);
+    expect(matchesCall(observed(), null, filter({ positionFrom: 43044296 }))).toBe(false);
+    expect(matchesCall(observed(), null, filter({ positionFrom: 43044200, positionTo: 43044300 }))).toBe(true);
   });
 
   it('falls back to the marker chromosome when the call carries none', () => {
-    const bare = call({ chromosome: '' });
+    const bare = observed({ chromosome: '' });
     expect(matchesCall(bare, marker({ chromosome: '17' }), filter({ chromosome: '17' }))).toBe(true);
     expect(matchesCall(bare, marker({ chromosome: '13' }), filter({ chromosome: '17' }))).toBe(false);
     // Neither carries a chromosome: the row cannot be proven to match.
@@ -82,38 +106,38 @@ describe('matchesCall', () => {
   });
 
   it('consults the marker gene when the call carries none', () => {
-    expect(matchesCall(call({ gene: null }), marker({ gene: 'BRCA1' }), filter({ gene: 'BRCA1' }))).toBe(true);
-    expect(matchesCall(call({ gene: null }), marker({ gene: 'BRCA2' }), filter({ gene: 'BRCA1' }))).toBe(false);
+    expect(matchesCall(observed({ gene: null }), marker({ gene: 'BRCA1' }), filter({ gene: 'BRCA1' }))).toBe(true);
+    expect(matchesCall(observed({ gene: null }), marker({ gene: 'BRCA2' }), filter({ gene: 'BRCA1' }))).toBe(false);
   });
 
   it('never matches an unannotated marker to a named gene', () => {
-    expect(matchesCall(call({ gene: null }), null, filter({ gene: 'BRCA1' }))).toBe(false);
+    expect(matchesCall(observed({ gene: null }), null, filter({ gene: 'BRCA1' }))).toBe(false);
     // An empty gene is not a filter at all, so everything passes.
-    expect(matchesCall(call({ gene: null }), null, filter({ gene: '' }))).toBe(true);
+    expect(matchesCall(observed({ gene: null }), null, filter({ gene: '' }))).toBe(true);
   });
 
   it('separates the non-called states', () => {
     for (const status of ['NoCall', 'NotTested', 'Missing', 'LowQuality'] as const) {
-      expect(matchesCall(call({ status }), null, filter({ status }))).toBe(true);
-      expect(matchesCall(call({ status }), null, filter({ status: 'Called' }))).toBe(false);
+      expect(matchesCall(callWithStatus(status), null, filter({ status }))).toBe(true);
+      expect(matchesCall(callWithStatus(status), null, filter({ status: 'Called' }))).toBe(false);
     }
   });
 
   it('matches a genotype written either way round', () => {
-    expect(matchesCall(call({ genotype: 'AG' }), null, filter({ genotype: 'G/A' }))).toBe(true);
-    expect(matchesCall(call({ genotype: 'AG' }), null, filter({ genotype: 'GG' }))).toBe(false);
-    expect(matchesCall(call({ genotype: null }), null, filter({ genotype: 'AG' }))).toBe(false);
+    expect(matchesCall(observed({ genotype: 'AG' }), null, filter({ genotype: 'G/A' }))).toBe(true);
+    expect(matchesCall(observed({ genotype: 'AG' }), null, filter({ genotype: 'GG' }))).toBe(false);
+    expect(matchesCall(unobserved(), null, filter({ genotype: 'AG' }))).toBe(false);
   });
 
   it('does not merge two indel genotypes that spell the same text', () => {
     // `A/AT` and `AA/T` both joined to `AAT` before: one filter matched both.
-    expect(matchesCall(call({ genotype: 'A/AT' }), null, filter({ genotype: 'AA/T' }))).toBe(false);
-    expect(matchesCall(call({ genotype: 'A/AT' }), null, filter({ genotype: 'A/AT' }))).toBe(true);
+    expect(matchesCall(observed({ genotype: 'A/AT' }), null, filter({ genotype: 'AA/T' }))).toBe(false);
+    expect(matchesCall(observed({ genotype: 'A/AT' }), null, filter({ genotype: 'A/AT' }))).toBe(true);
   });
 
   it('honours the marker ids a search resolved to', () => {
-    expect(matchesCall(call(), null, filter({ markerIds: ['rs9'] }))).toBe(false);
-    expect(matchesCall(call(), null, filter({ markerIds: ['rs1'] }))).toBe(true);
+    expect(matchesCall(observed(), null, filter({ markerIds: ['rs9'] }))).toBe(false);
+    expect(matchesCall(observed(), null, filter({ markerIds: ['rs1'] }))).toBe(true);
   });
 });
 
@@ -157,10 +181,10 @@ describe('filter helpers', () => {
 
 describe('aggregation', () => {
   const rows = [
-    row({ individualId: 'p1', genotype: 'AG' }),
-    row({ individualId: 'p2', genotype: 'A/G' }),
-    row({ individualId: 'p3', genotype: 'AA' }),
-    row({ individualId: 'p4', genotype: null, status: 'NoCall' }),
+    row(observed({ individualId: 'p1' })),
+    row(observed({ individualId: 'p2', genotype: 'A/G' })),
+    row(observed({ individualId: 'p3', genotype: 'AA' })),
+    row(unobserved({ individualId: 'p4' })),
   ];
 
   it('counts calls by genotype and ignores non-calls', () => {
@@ -169,18 +193,18 @@ describe('aggregation', () => {
       ['A/G', 2],
       ['A/A', 1],
     ]);
-    expect(slices[0].individualIds).toEqual(['p1', 'p2']);
+    expect(at(slices, 0).individualIds).toEqual(['p1', 'p2']);
   });
 
   it('labels an indel call without splitting its allele', () => {
-    const slices = genotypeDistribution([row({ individualId: 'p5', genotype: 'A/AT' })]);
+    const slices = genotypeDistribution([row(observed({ individualId: 'p5', genotype: 'A/AT' }))]);
     expect(slices.map((slice) => [slice.label, slice.count])).toEqual([['A/AT', 1]]);
   });
 
   it('keeps indel genotypes that used to share one key apart', () => {
     const slices = genotypeDistribution([
-      row({ individualId: 'p1', genotype: 'A/AT' }),
-      row({ individualId: 'p2', genotype: 'AA/T' }),
+      row(observed({ individualId: 'p1', genotype: 'A/AT' })),
+      row(observed({ individualId: 'p2', genotype: 'AA/T' })),
     ]);
     expect(slices.map((slice) => [slice.label, slice.count])).toEqual([
       ['A/AT', 1],
@@ -206,9 +230,9 @@ describe('aggregation', () => {
 
 describe('sortRows', () => {
   const rows = [
-    row({ markerId: 'rs3', position: 300, gene: 'CFTR', status: 'Missing', quality: null }),
-    row({ markerId: 'rs1', position: 100, gene: 'BRCA1', status: 'Called', quality: 99 }),
-    row({ markerId: 'rs2', position: 200, gene: null, status: 'LowQuality', quality: 5 }),
+    row(unobserved({ markerId: 'rs3', position: 300, gene: 'CFTR', status: 'Missing', quality: null })),
+    row(observed({ markerId: 'rs1', position: 100, gene: 'BRCA1', quality: 99 })),
+    row(observed({ markerId: 'rs2', position: 200, gene: null, status: 'LowQuality', quality: 5 })),
   ];
 
   it('sorts by position both ways', () => {

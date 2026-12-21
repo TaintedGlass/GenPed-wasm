@@ -102,8 +102,12 @@
           },
           "likelihoods": {
             "type": ["object", "null"],
-            "description": "Person id -> likelihood by disease-copy count (index 0..2); an unusable index is -1 or absent and means no observation.",
-            "additionalProperties": { "type": "array", "items": { "type": "number" } }
+            "description": "Person id -> likelihood by disease-copy count (index 0..2); an unusable index is -1 or absent and means no observation. Both engines read at most the first three entries.",
+            "additionalProperties": {
+              "type": "array",
+              "items": { "type": "number" },
+              "maxItems": 3
+            }
           }
         }
       }

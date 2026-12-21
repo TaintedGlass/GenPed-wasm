@@ -7,8 +7,9 @@ where node >nul 2>nul
 if errorlevel 1 goto no_node
 
 node "web\scripts\start.mjs"
-if errorlevel 1 pause
-exit /b 0
+set "status=%errorlevel%"
+if not "%status%"=="0" pause
+exit /b %status%
 
 :no_node
 echo.

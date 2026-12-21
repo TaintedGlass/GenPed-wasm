@@ -96,6 +96,18 @@ fn person_name(person: &Person) -> String {
     }
 }
 
+/// The one id -> person rule every reader follows: the last record wins.
+///
+/// Duplicate ids are malformed input. [`validate_pedigree`] warns about them
+/// and the solver refuses the payload with an empty result, like the TS
+/// reference (`peel` in `peeling.rs` guards it). Until that refusal reaches
+/// every caller, no reader may resolve a duplicate differently from another:
+/// the TS validator's `Map` and the solver's `person_index` both keep the last
+/// record, so every lookup here does too.
+fn last_by_id(persons: &[Person]) -> HashMap<&str, &Person> {
+    persons.iter().map(|p| (p.id.as_str(), p)).collect()
+}
+
 /// The twin links the model can use, and every problem with the recorded ones.
 ///
 /// A twin link is symmetric: both twins record each other. A one-sided link, a
@@ -114,29 +126,30 @@ fn person_name(person: &Person) -> String {
 /// relations contradict.
 pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>, Vec<String>) {
     let mut warnings = Vec::new();
-    let mut by_id: HashMap<&str, &Person> = HashMap::new();
-    for person in persons {
-        by_id.entry(person.id.as_str()).or_insert(person);
-    }
+    let by_id = last_by_id(persons);
     let couple_keys: HashSet<String> = couples
         .iter()
         .filter(|pair| pair.len() == 2)
         .map(|pair| pair_key(&pair[0], &pair[1]))
+        .collect();
+    // Co-parents of one child are partners. The child links are read once into
+    // a set (the same key shape as the explicit couples) instead of rescanning
+    // every person for every twin pair, which was O(twins * persons).
+    let co_parent_keys: HashSet<String> = persons
+        .iter()
+        .filter_map(|child| {
+            Some(pair_key(
+                present_id(&child.mother_id)?,
+                present_id(&child.father_id)?,
+            ))
+        })
         .collect();
     let are_partners = |a: &Person, b: &Person| -> bool {
         if a.id.is_empty() || b.id.is_empty() {
             return false;
         }
         let key = pair_key(&a.id, &b.id);
-        if couple_keys.contains(&key) {
-            return true;
-        }
-        persons.iter().any(|child| {
-            (child.mother_id.as_deref() == Some(a.id.as_str())
-                && child.father_id.as_deref() == Some(b.id.as_str()))
-                || (child.mother_id.as_deref() == Some(b.id.as_str())
-                    && child.father_id.as_deref() == Some(a.id.as_str()))
-        })
+        couple_keys.contains(&key) || co_parent_keys.contains(&key)
     };
 
     // Everyone who names a given co-twin, in chart order.
@@ -145,6 +158,11 @@ pub fn twin_links(persons: &[Person], couples: &[Vec<String>]) -> (Vec<TwinPair>
         let Some(twin_id) = person.twin_id.as_deref().filter(|id| !id.is_empty()) else {
             continue;
         };
+        // An empty id is no person: the pair loop never forms a pair with one,
+        // so it must not count as a claimant that vetoes a real pair either.
+        if person.id.is_empty() {
+            continue;
+        }
         if twin_id == person.id {
             warnings.push(format!(
                 "{} is recorded as their own twin.",
@@ -302,7 +320,7 @@ pub fn validate_pedigree(persons: &[Person], couples: &[Vec<String>]) -> Vec<Str
             warnings.push(format!("Duplicate individual id: {}.", person.id));
         }
     }
-    let by_id: HashMap<&str, &Person> = persons.iter().map(|p| (p.id.as_str(), p)).collect();
+    let by_id = last_by_id(persons);
     for person in persons {
         for parent_id in [person.mother_id.as_deref(), person.father_id.as_deref()]
             .into_iter()
@@ -340,8 +358,8 @@ pub fn validate_pedigree(persons: &[Person], couples: &[Vec<String>]) -> Vec<Str
                             } else {
                                 "female"
                             },
-                            mother.label,
-                            father.label
+                            display_name(mother),
+                            display_name(father)
                         ));
                     }
                 }
@@ -418,7 +436,7 @@ fn display_name(person: &Person) -> String {
 /// generations deep cannot overflow the call stack (in wasm that abort
 /// would take the whole module down instead of reporting the cycle).
 pub fn has_parent_cycle(persons: &[Person]) -> bool {
-    let by_id: HashMap<&str, &Person> = persons.iter().map(|p| (p.id.as_str(), p)).collect();
+    let by_id = last_by_id(persons);
     #[derive(Clone, Copy, PartialEq)]
     enum State {
         Visiting,
@@ -619,6 +637,73 @@ mod tests {
             !warnings
                 .iter()
                 .any(|warning| warning.contains("cannot reproduce")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn an_id_lookup_reads_the_last_record() {
+        // Duplicate ids are refused before a solve (the peel guard mirrors the
+        // TS reference), but every reader must still resolve them the same
+        // way: the last record wins, as in the TS validator's Map and the
+        // solver's person_index.
+        let mut first = person("A", None, None);
+        first.sex = Sex::Male;
+        let mut second = person("A", None, None);
+        second.sex = Sex::Female;
+        let persons = [first, second];
+        let by_id = last_by_id(&persons);
+        assert_eq!(by_id["A"].sex, Sex::Female);
+    }
+
+    #[test]
+    fn co_parents_of_a_child_are_partners() {
+        // Child links are precomputed into a key set; a twin pair that share a
+        // child must still be refused as a couple.
+        let persons = vec![
+            twin("T1", Sex::Male, Some("T2"), Some(TwinZygosity::MZ)),
+            twin("T2", Sex::Female, Some("T1"), Some(TwinZygosity::MZ)),
+            person("C", Some("T2"), Some("T1")),
+        ];
+        let (pairs, warnings) = twin_links(&persons, &[]);
+        assert!(pairs.is_empty());
+        assert!(
+            warnings.contains(&"T1 and T2 are recorded as twins but also as partners.".to_string())
+        );
+    }
+
+    #[test]
+    fn an_empty_id_claimant_does_not_veto_a_real_twin_pair() {
+        // The ghost claims B, but an empty id is no person: the mutual A <-> B
+        // pair must survive, and the "more than one person" warning must not
+        // name an empty claimant.
+        let persons = vec![
+            twin("", Sex::Male, Some("B"), None),
+            twin("A", Sex::Male, Some("B"), Some(TwinZygosity::MZ)),
+            twin("B", Sex::Male, Some("A"), Some(TwinZygosity::MZ)),
+        ];
+        let (pairs, warnings) = twin_links(&persons, &[]);
+        assert_eq!(pairs.len(), 1, "{warnings:?}");
+        assert_eq!(pairs[0].zygosity, TwinZygosity::MZ);
+        assert!(
+            !warnings
+                .iter()
+                .any(|warning| warning.contains("more than one person")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_same_sex_parent_warning_names_unlabelled_parents_by_id() {
+        let mut mother = person("M", None, None);
+        mother.label = String::new();
+        mother.sex = Sex::Male;
+        let mut father = person("F", None, None);
+        father.sex = Sex::Male;
+        let warnings = validate_pedigree(&[mother, father, person("C", Some("M"), Some("F"))], &[]);
+        assert!(
+            warnings
+                .contains(&"C has two male parents (M and F), which cannot reproduce.".to_string()),
             "{warnings:?}"
         );
     }

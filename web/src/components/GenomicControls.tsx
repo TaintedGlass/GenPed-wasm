@@ -178,6 +178,8 @@ interface MarkerDetailProps {
   rows: { individualId: string; label: string; genotype: string | null; status: CallStatus }[];
   slices: GenotypeSlice[];
   hasMarkerData: boolean;
+  /** Every matching record, when the read was capped: `rows` is the first slice. */
+  total?: number;
   /** The marker read is still running: the rows are not the answer yet. */
   loading?: boolean;
   /** The read failed. This is an error, not an empty marker. */
@@ -198,6 +200,7 @@ export function MarkerDetail({
   rows,
   slices,
   hasMarkerData,
+  total,
   loading = false,
   error = null,
   locus,
@@ -236,7 +239,9 @@ export function MarkerDetail({
       ) : (
         <>
           <p className="gx-muted">
-            {rows.length} individual record{rows.length === 1 ? '' : 's'}.
+            {(total ?? rows.length) > rows.length
+              ? `Showing the first ${rows.length} of ${(total ?? rows.length).toLocaleString()} person records.`
+              : `${rows.length} person record${rows.length === 1 ? '' : 's'}.`}
             {slices.length > 0
               ? ` Called genotypes: ${slices.map((slice) => `${slice.label} ×${slice.count}`).join(', ')}.`
               : ' No called genotype.'}
@@ -281,12 +286,16 @@ export function CountFooter({
     <div className="gx-count" role="status" aria-live="polite">
       {loading ? (
         <span>Reading records…</span>
+      ) : total === 0 ? (
+        // Nothing is being hidden by a count: "0 of 0" reads like a filter
+        // result even when the individual simply has no records.
+        <span>No records to show</span>
       ) : (
         <span>
           Showing {shown} of {total.toLocaleString()} matching record{total === 1 ? '' : 's'}
         </span>
       )}
-      {extra && <span className="gx-count-extra">{extra}</span>}
+      {extra && <span className="gx-count-extra">· {extra}</span>}
     </div>
   );
 }

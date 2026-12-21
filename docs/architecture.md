@@ -217,7 +217,7 @@ solver-core/src/
 ├── peeling.rs     factor graph, tree message passing, variable elimination
 ├── inference.rs   posteriors, conflict attribution, offspring risk
 ├── presets.rs     the nine authored cases
-└── lib.rs         evaluate_pedigree(payload_json) -> Result<JsValue, JsValue>
+└── lib.rs         evaluate_pedigree(payload) -> Result<String, JsValue>
 ```
 
 The boundary keeps `schema_version` on every payload, clamps out-of-range config values, and
@@ -226,14 +226,15 @@ separate hashed asset built by `web/scripts/build-wasm.mjs`.
 
 `web/src/wasm/engine.ts` wraps the module and exposes four entry points. `evaluatePedigree(input)`
 is the synchronous path on the main thread. `evaluatePedigreeAsync(input)` returns the same report
-shape plus the backend that answered: below `WORKER_THRESHOLD` (50 people, `engine.ts:162`) it is
-the synchronous path wrapped in a promise, and at or above 50 people the solve runs in
-`engine/solver.worker.ts`, which loads its own Wasm instance and falls back to the TypeScript
+shape plus the backend that answered: below `WORKER_THRESHOLD` (30 people, in
+`web/src/wasm/engine.ts`) it is the synchronous path wrapped in a promise, and at or above that
+threshold the solve runs in `engine/solver.worker.ts`, which loads its own Wasm instance and
+falls back to the TypeScript
 reference engine the same way. `evaluatePedigreeLean(input, onUpdate)` is the live-summary path
 for slider drags: it needs no threshold of its own in the wrapper — the worker coalesces a burst
 to at most one solve per frame and only the newest reply reaches the caller — and `App.tsx` only
 asks for it when a config-only change lands on a pedigree of `WORKER_THRESHOLD` or more with a
-`Worker` available (`leanEligible`, `App.tsx:1075-1076`); without a worker the summary is
+`Worker` available (`leanEligible` in `App.tsx`); without a worker the summary is
 projected locally from the full report. `loadSolver()` loads the module at most once and resolves
 to the backend in use; `solverBackend()` reads the backend that produced the reports on screen.
 Two guards make the boundary safe:
@@ -289,16 +290,16 @@ IEEE double (the Rust port stores the rounded value in a `u64`). Both
 explanations print `> 9e15` at and above 2^53 instead of a number the two would
 report differently, and the reproducibility bundle omits the field there.
 
-Pedigrees of 50+ people are solved in `engine/solver.worker.ts` and the report
+Pedigrees of 30 or more people are solved in `engine/solver.worker.ts` and the report
 is applied through `requestAnimationFrame`, so the chart stays responsive. The
 worker returns the same report shape as the synchronous path. The leaner
 message for live sliders has landed: a config-only change on a pedigree of
-`WORKER_THRESHOLD` or more asks for `evaluatePedigreeLean` (`App.tsx:1075-1076`,
-gated by `leanEligible`), the worker answers with each mode's status, log
+`WORKER_THRESHOLD` or more asks for `evaluatePedigreeLean` (`leanEligible` in
+`App.tsx`), the worker answers with each mode's status, log
 likelihood and the focused person's carrier risk only (`summariseReport` in
 `engine/solver.worker.ts`), coalescing a burst to at most one solve per frame
 with only the newest reply painting, and the full report catches up once the
-drag settles (`App.tsx:1273`, settle timer after it).
+drag settles (the settle timer in `App.tsx`).
 
 ## Modelling decisions
 

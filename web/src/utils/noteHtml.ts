@@ -123,9 +123,11 @@ function attributesOf(source: string): Map<string, string> {
   const attributes = new Map<string, string>();
   const pattern = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
   for (const match of source.matchAll(pattern)) {
-    const name = match[1].toLowerCase();
-    if (name === '/' || name === '') continue;
-    attributes.set(name, match[2] ?? match[3] ?? match[4] ?? '');
+    const name = match[1];
+    if (name === undefined) continue;
+    const lower = name.toLowerCase();
+    if (lower === '/' || lower === '') continue;
+    attributes.set(lower, match[2] ?? match[3] ?? match[4] ?? '');
   }
   return attributes;
 }
@@ -191,7 +193,11 @@ function readTag(html: string, start: number): TagToken | 'unterminated' | null 
   if (!TAG_NAME_START.test(html[at] ?? '')) return null;
   const nameStart = at;
   at += 1;
-  while (at < html.length && TAG_NAME_REST.test(html[at])) at += 1;
+  while (at < html.length) {
+    const ch = html[at];
+    if (ch === undefined || !TAG_NAME_REST.test(ch)) break;
+    at += 1;
+  }
   const name = html.slice(nameStart, at).toLowerCase();
 
   let quote: '"' | "'" | null = null;

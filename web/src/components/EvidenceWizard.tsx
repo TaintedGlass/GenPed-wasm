@@ -8,9 +8,10 @@
  * Apply step hands it to the solver. A draft that cannot be read as evidence
  * never reaches the chart.
  */
-import { useEffect, useRef, useState } from 'react';
-import type { CallRow, Marker } from '../types/genomics';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { emptyStatusCounts, type CallRow, type CallStatus, type Marker } from '../types/genomics';
 import type { Person } from '../types/genetics';
+import { at } from '../utils/at';
 import { EMPTY_FILTER } from '../genomics/filters';
 import { MAX_COLLECT, runQuery } from '../genomics/store';
 import type { GenomicsApi } from '../genomics/useGenomics';
@@ -124,6 +125,8 @@ export function EvidenceWizard({
   const [sourceRows, setSourceRows] = useState<{ id: string; marker: Marker | null }[]>([]);
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceTruncated, setSourceTruncated] = useState(false);
+  /** The query `sourceRows` answers, so an unsettled search is not read as "no match". */
+  const [sourceSettled, setSourceSettled] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>(initialMarkers ?? []);
   const [drafts, setDrafts] = useState<Record<string, Draft>>(emptyDrafts);
   const [draftText, setDraftText] = useState(emptyDraftText);
@@ -133,6 +136,13 @@ export function EvidenceWizard({
   const [configName, setConfigName] = useState('');
   const [configNote, setConfigNote] = useState<string | null>(null);
   const [validations, setValidations] = useState<Map<string, EvidenceValidation>>(new Map());
+  /**
+   * Calls per status for each validated marker. `byStatus` keeps "tested, no
+   * call", "never tested" and "missing" apart, which one unusable count cannot.
+   */
+  const [statusCounts, setStatusCounts] = useState<Map<string, Record<CallStatus, number>>>(
+    new Map(),
+  );
   const [validating, setValidating] = useState(false);
   /** A read that failed, kept apart from "nothing found" so the two do not look alike. */
   const [readError, setReadError] = useState<string | null>(null);
@@ -141,6 +151,10 @@ export function EvidenceWizard({
   const [haplotypeMode, setHaplotypeMode] = useState(false);
   const [haplotypeGroup, setHaplotypeGroup] = useState<HaplotypeGroupResult | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  /** The current step's content, focused after a step change (see the effect below). */
+  const stepBodyRef = useRef<HTMLElement | null>(null);
+  /** Set by `goToStep` so only navigations move focus, not resets. */
+  const focusStepRef = useRef(false);
 
   const draftFor = (markerId: string): Draft => {
     const declared = evidence.find((entry) => entry.markerId === markerId);
@@ -176,11 +190,12 @@ export function EvidenceWizard({
   }, [open]);
   useDialogFocus(open, dialogRef, onClose);
 
-  // Opening starts a fresh wizard at the step the caller asked for.
-  useEffect(() => {
-    if (!open) return;
-    setStep(initialStep);
-    setSelected(initialMarkers ?? []);
+  // Every way the wizard starts over clears the same state: opening it, and
+  // the chart changing under it. Two separate partial resets let a stale
+  // search, configuration selection or read result survive into a visit.
+  const resetWizard = useCallback((nextStep: EvidenceWizardStep, nextSelected: string[]) => {
+    setStep(nextStep);
+    setSelected(nextSelected);
     setDrafts(emptyDrafts());
     setDraftText(emptyDraftText());
     setSearch('');
@@ -189,6 +204,7 @@ export function EvidenceWizard({
     setConfigNote(null);
     setApplied(false);
     setValidations(new Map());
+    setStatusCounts(new Map());
     // A cancelled validation must not leave the spinner set: reopening at
     // the validation step with no selection never re-runs the effect below,
     // so the flag would stick on "Reading the calls…" for the whole visit.
@@ -198,11 +214,18 @@ export function EvidenceWizard({
     // session's rows, labels and spinner under a fresh wizard.
     setSourceRows([]);
     setSourceTruncated(false);
+    setSourceSettled(null);
     setSourceLoading(false);
     setMarkers(new Map());
     setHaplotypeMode(false);
     setHaplotypeGroup(null);
-  }, [open, initialStep, initialMarkers]);
+  }, []);
+
+  // Opening starts a fresh wizard at the step the caller asked for.
+  useEffect(() => {
+    if (!open) return;
+    resetWizard(initialStep, initialMarkers ?? []);
+  }, [open, initialStep, initialMarkers, resetWizard]);
 
   // The chart can change under an open wizard (a programmatic or cross-window
   // tab switch). Everything gathered so far is keyed by the old chart's person
@@ -212,16 +235,8 @@ export function EvidenceWizard({
     if (scopeRef.current === api.scope) return;
     scopeRef.current = api.scope;
     if (!open) return;
-    setStep('source');
-    setSelected([]);
-    setDrafts(emptyDrafts());
-    setDraftText(emptyDraftText());
-    setValidations(new Map());
-    setHaplotypeGroup(null);
-    setApplied(false);
-    setValidating(false);
-    setReadError(null);
-  }, [api.scope, open]);
+    resetWizard('source', []);
+  }, [api.scope, open, resetWizard]);
 
   // Load the marker records behind the current selection, so REF/ALT letters
   // and gene annotations can be shown without a second lookup per field.
@@ -266,6 +281,7 @@ export function EvidenceWizard({
       }
       setSourceRows(rows);
       setSourceTruncated(false);
+      setSourceSettled('');
       setSourceLoading(false);
       setReadError(null);
       return;
@@ -281,6 +297,7 @@ export function EvidenceWizard({
           if (cancelled) return;
           setSourceRows(result.ids.map((id) => ({ id, marker: found.get(id) ?? null })));
           setSourceTruncated(result.truncated);
+          setSourceSettled(query);
         })
         .catch((cause: unknown) => {
           if (cancelled) return;
@@ -288,6 +305,7 @@ export function EvidenceWizard({
           // store error from looking like an empty dataset.
           setSourceRows([]);
           setSourceTruncated(false);
+          setSourceSettled(query);
           setReadError(
             cause instanceof Error ? cause.message : 'The marker search could not be read.',
           );
@@ -323,6 +341,7 @@ export function EvidenceWizard({
     void (async () => {
       const found = await api.store.markersByIds(selected);
       const next = new Map<string, EvidenceValidation>();
+      const counts = new Map<string, Record<CallStatus, number>>();
       const rowsByMarker = new Map<string, CallRow[]>();
       for (const id of selected) {
         const result = await runQuery(
@@ -331,7 +350,17 @@ export function EvidenceWizard({
           { limit: MAX_COLLECT },
         );
         if (cancelled) return;
+        if (result.truncated) {
+          // A truncated read is not a complete one: counts and the apply gate
+          // computed from a prefix would silently drop some people's calls.
+          throw new Error(
+            `The call list for ${found.get(id)?.rsid ?? id} is larger than the ${MAX_COLLECT.toLocaleString()}-row read limit, so it could not be validated in full.`,
+          );
+        }
         rowsByMarker.set(id, result.rows);
+        const byStatus = emptyStatusCounts();
+        for (const row of result.rows) byStatus[row.call.status] += 1;
+        counts.set(id, byStatus);
         next.set(
           id,
           validateEvidenceDraft({ markerId: id, ...draftFor(id) }, found.get(id) ?? null, result.rows),
@@ -339,6 +368,7 @@ export function EvidenceWizard({
       }
       if (cancelled) return;
       setValidations(next);
+      setStatusCounts(counts);
       setHaplotypeGroup(
         haplotypeMode && selected.length >= 2
           ? buildHaplotypeGroup({
@@ -347,6 +377,9 @@ export function EvidenceWizard({
                 .filter((marker): marker is Marker => Boolean(marker)),
               rowsByMarker,
               drafts: selected.map((id) => ({ markerId: id, ...draftFor(id) })),
+              // The chart knows each person's sex; without it a homozygous
+              // female X call is read as a hemizygous male's one copy.
+              sexOf: (personId) => persons.find((person) => person.id === personId)?.sex,
             })
           : null,
       );
@@ -354,6 +387,7 @@ export function EvidenceWizard({
     })().catch((cause: unknown) => {
       if (cancelled) return;
       setValidations(new Map());
+      setStatusCounts(new Map());
       setHaplotypeGroup(null);
       setValidating(false);
       // A failed read is not a validation verdict: without this the step
@@ -364,9 +398,20 @@ export function EvidenceWizard({
     return () => {
       cancelled = true;
     };
-    // `drafts` covers draftFor; the marker map is only for display.
+    // `drafts` covers draftFor; the marker map is only for display; `persons`
+    // supplies the sex the haplotype reader needs for X-linked ploidy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, step, selected, drafts, haplotypeMode, api.store]);
+  }, [open, step, selected, drafts, haplotypeMode, api.store, persons]);
+
+  // A step change can disable or unmount the control that was focused (Next
+  // is disabled while validating and gone on Apply), which drops focus to the
+  // body and restarts the trap at the close button. Move it to the new step's
+  // content instead. Only navigations request this; resets do not.
+  useEffect(() => {
+    if (!focusStepRef.current) return;
+    focusStepRef.current = false;
+    stepBodyRef.current?.focus();
+  }, [step]);
 
   if (!open) return null;
 
@@ -404,10 +449,24 @@ export function EvidenceWizard({
     });
   };
 
+  /** Why the typed text cannot be committed yet, if it cannot. */
+  const textProblem = (id: string, field: NumericDraftField): string | null => {
+    const text = draftText[id]?.[field];
+    if (text === undefined) return null;
+    if (text.trim() === '') return 'Enter a number.';
+    if (!Number.isFinite(Number(text))) return 'Not a number.';
+    return null;
+  };
+
   /** Commit the typed text as a number, clamped, and drop the draft. */
   const commitText = (id: string, field: NumericDraftField) => {
     const text = draftText[id]?.[field];
     if (text === undefined) return;
+    const value = Number(text);
+    // An empty or unreadable entry is not read as 0, and it is not silently
+    // reverted either: the text stays in the field with the inline error
+    // until it parses, so a mistyped clinical parameter is visible.
+    if (text.trim() === '' || !Number.isFinite(value)) return;
     setDraftText((current) => {
       const next = emptyDraftText();
       Object.assign(next, current);
@@ -417,10 +476,6 @@ export function EvidenceWizard({
       else delete next[id];
       return next;
     });
-    // An empty or unreadable entry is discarded, not read as 0: the field
-    // falls back to the value it had.
-    const value = Number(text);
-    if (text.trim() === '' || !Number.isFinite(value)) return;
     patchDraft(
       id,
       field === 'errorRate' ? { errorRate: clampErrorRate(value) } : { minQuality: clampQuality(value) },
@@ -505,24 +560,35 @@ export function EvidenceWizard({
   const applicable = selected.filter((id) => (validations.get(id)?.usable ?? 0) > 0);
   const totalUsable = [...validations.values()].reduce((sum, entry) => sum + entry.usable, 0);
   const totalUnusable = [...validations.values()].reduce((sum, entry) => sum + entry.unusable, 0);
+  /** A numeric field still holding text that does not parse: do not move on past it. */
+  const hasTextProblem = selected.some(
+    (id) => textProblem(id, 'errorRate') !== null || textProblem(id, 'minQuality') !== null,
+  );
   /** The merged group is the only thing applied in haplotype mode. */
   const haplotypeReady = haplotypeMode && Boolean(haplotypeGroup?.viable);
   const canAdvance =
     step === 'source'
       ? selected.length > 0
       : step === 'mapping'
-        ? selected.length > 0
+        ? selected.length > 0 && !hasTextProblem
         : step === 'validation'
           ? !validating && (haplotypeMode ? haplotypeReady : usableMarkers > 0)
           : true;
 
   const stepIndex = STEPS.findIndex((entry) => entry.id === step);
 
+  /** Move a step and hand focus to the new step's content once it renders. */
+  const goToStep = (next: EvidenceWizardStep) => {
+    if (next === step) return;
+    focusStepRef.current = true;
+    setStep(next);
+  };
+
   const goNext = () => {
-    if (step === 'source' && selected.length > 0) setStep('mapping');
-    else if (step === 'mapping' && selected.length > 0) setStep('validation');
+    if (step === 'source' && selected.length > 0) goToStep('mapping');
+    else if (step === 'mapping' && selected.length > 0 && !hasTextProblem) goToStep('validation');
     else if (step === 'validation' && (haplotypeMode ? haplotypeReady : usableMarkers > 0)) {
-      setStep('apply');
+      goToStep('apply');
     }
   };
 
@@ -539,7 +605,7 @@ export function EvidenceWizard({
           minQuality: draft.minQuality,
         };
       });
-      const first = draftFor(selected[0]);
+      const first = draftFor(at(selected, 0));
       onApply([
         {
           markerId: haplotypeGroupId(members),
@@ -576,23 +642,27 @@ export function EvidenceWizard({
           </button>
         </header>
 
-        <ol className="ev-steps" aria-label="Evidence steps">
-          {STEPS.map((entry, index) => (
-            <li
-              key={entry.id}
-              className={`ev-step${index < stepIndex ? ' is-done' : ''}`}
-              aria-current={entry.id === step ? 'step' : undefined}
-            >
-              <span className="ev-step-index" aria-hidden>
-                {index + 1}
-              </span>
-              {entry.label}
-            </li>
-          ))}
-        </ol>
+        <nav aria-label="Evidence steps">
+          <ol className="gx-steps">
+            {STEPS.map((entry, index) => {
+              const state =
+                entry.id === step ? 'is-current' : index < stepIndex ? 'is-done' : '';
+              return (
+                <li
+                  key={entry.id}
+                  className={`gx-step ${state}`}
+                  aria-current={entry.id === step ? 'step' : undefined}
+                >
+                  <span className="gx-step-num">{index + 1}</span>
+                  <span className="gx-step-label">{entry.label}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
 
         {step === 'source' && (
-          <section className="ev-section" aria-label="Source markers">
+          <section className="ev-section" aria-label="Source markers" ref={stepBodyRef} tabIndex={-1}>
             <p className="gx-muted gx-small">
               Pick one or more markers from {api.dataset?.name ?? 'the loaded dataset'}. Only the
               calls of a marker you pick are read as evidence.
@@ -617,7 +687,7 @@ export function EvidenceWizard({
                       aria-label={`Remove ${labelOf(markers.get(id) ?? null, id)}`}
                       onClick={() => toggleMarker(id)}
                     >
-                      ×
+                      <IconX />
                     </button>
                   </li>
                 ))}
@@ -655,7 +725,7 @@ export function EvidenceWizard({
                 {readError}
               </p>
             )}
-            {!sourceLoading && sourceRows.length === 0 && (
+            {!sourceLoading && !readError && sourceRows.length === 0 && sourceSettled === search.trim() && (
               <p className="gx-muted gx-small">
                 {search
                   ? `No marker matches “${search}”.`
@@ -671,7 +741,12 @@ export function EvidenceWizard({
         )}
 
         {step === 'mapping' && (
-          <section className="ev-section" aria-label="Mapping and configuration">
+          <section
+            className="ev-section"
+            aria-label="Mapping and configuration"
+            ref={stepBodyRef}
+            tabIndex={-1}
+          >
             {selected.length === 0 && (
               <p className="gx-note">
                 No marker is selected yet. Pick one in Source, or load a saved configuration below.
@@ -699,25 +774,28 @@ export function EvidenceWizard({
                   ))}
                 </select>
               </label>
-              <button
-                type="button"
-                className="small-button"
-                disabled={!configId}
-                onClick={() => {
-                  const config = configs.find((entry) => entry.id === configId);
-                  if (config) loadConfig(config);
-                }}
-              >
-                Load
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                disabled={!configId}
-                onClick={removeConfig}
-              >
-                Delete
-              </button>
+              {/* One flex item, so Delete wraps with Load instead of away from it. */}
+              <span style={{ display: 'flex', gap: 'var(--sp-2)' }}>
+                <button
+                  type="button"
+                  className="small-button"
+                  disabled={!configId}
+                  onClick={() => {
+                    const config = configs.find((entry) => entry.id === configId);
+                    if (config) loadConfig(config);
+                  }}
+                >
+                  Load
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={!configId}
+                  onClick={removeConfig}
+                >
+                  Delete
+                </button>
+              </span>
               <div className="ev-config-name-row">
                 <label className="gx-field">
                   <span>Configuration name</span>
@@ -783,9 +861,11 @@ export function EvidenceWizard({
             )}
 
             <div className="ev-mapping-list">
-              {selected.map((id) => {
+              {selected.map((id, index) => {
                 const marker = markers.get(id) ?? null;
                 const draft = draftFor(id);
+                const errorProblem = textProblem(id, 'errorRate');
+                const qualityProblem = textProblem(id, 'minQuality');
                 const ref = marker?.ref ?? 'reference allele';
                 const alt = marker?.alt ?? 'alternate allele';
                 return (
@@ -818,20 +898,34 @@ export function EvidenceWizard({
                           type="text"
                           inputMode="decimal"
                           value={textOf(id, 'errorRate', draft.errorRate)}
+                          aria-invalid={errorProblem ? true : undefined}
+                          aria-describedby={errorProblem ? `ev-error-${index}` : undefined}
                           onChange={(event) => setText(id, 'errorRate', event.target.value)}
                           onBlur={() => commitText(id, 'errorRate')}
                         />
                       </label>
+                      {errorProblem && (
+                        <span className="gx-error gx-small" id={`ev-error-${index}`}>
+                          {errorProblem}
+                        </span>
+                      )}
                       <label>
                         Quality floor
                         <input
                           type="text"
                           inputMode="numeric"
                           value={textOf(id, 'minQuality', draft.minQuality)}
+                          aria-invalid={qualityProblem ? true : undefined}
+                          aria-describedby={qualityProblem ? `ev-quality-${index}` : undefined}
                           onChange={(event) => setText(id, 'minQuality', event.target.value)}
                           onBlur={() => commitText(id, 'minQuality')}
                         />
                       </label>
+                      {qualityProblem && (
+                        <span className="gx-error gx-small" id={`ev-quality-${index}`}>
+                          {qualityProblem}
+                        </span>
+                      )}
                     </div>
                     <p className="gx-muted gx-small">
                       Error rate 0–0.5, clamped when you leave the field. A call scoring below the
@@ -845,16 +939,18 @@ export function EvidenceWizard({
         )}
 
         {step === 'validation' && (
-          <section className="ev-section" aria-label="Validation">
+          <section className="ev-section" aria-label="Validation" ref={stepBodyRef} tabIndex={-1}>
             {validating ? (
-              <p className="gx-muted gx-small">Reading the calls for {plural(selected.length, 'marker')}…</p>
+              <p className="gx-muted gx-small" role="status">
+                Reading the calls for {plural(selected.length, 'marker')}…
+              </p>
             ) : (
               <>
                 {!readError && (
-                  <p className="gx-note">
+                  <p className="gx-note" role="status">
                     {usableMarkers === 0
                       ? 'None of the selected markers has a usable call, so nothing can be applied.'
-                      : `${plural(usableMarkers, 'marker')} of ${selected.length} ${selected.length === 1 ? 'is' : 'are'} usable: ${plural(totalUsable, 'call')} read, ${plural(totalUnusable, 'call')} not used.`}
+                      : `${usableMarkers} of ${plural(selected.length, 'marker')} ${selected.length === 1 ? 'is' : 'are'} usable: ${plural(totalUsable, 'call')} read, ${plural(totalUnusable, 'call')} not used.`}
                   </p>
                 )}
                 {readError && (
@@ -863,7 +959,7 @@ export function EvidenceWizard({
                   </p>
                 )}
                 {haplotypeMode && (
-                  <div className="ev-haplotype" aria-label="Haplotype group validation">
+                  <section className="ev-haplotype" aria-label="Haplotype group validation">
                     <div className="ev-validation-head">
                       <span className="ev-marker">Haplotype group</span>
                       <span className="gx-muted gx-small">
@@ -882,6 +978,10 @@ export function EvidenceWizard({
                       <ul className="ev-haplotype-people">
                         {haplotypeGroup.persons.map((personId) => {
                           const vector = haplotypeGroup.likelihoods[personId];
+                          // A person with no likelihood entry is not shown a
+                          // made-up vector; the group's warnings already name
+                          // who could not be read.
+                          if (vector === undefined) return null;
                           return (
                             <li key={personId}>
                               <span className="gx-person">
@@ -900,8 +1000,8 @@ export function EvidenceWizard({
                       <details className="gx-details" open={!haplotypeGroup.viable}>
                         <summary>{plural(haplotypeGroup.warnings.length, 'note')}</summary>
                         <ul>
-                          {haplotypeGroup.warnings.map((warning) => (
-                            <li key={warning}>{warning}</li>
+                          {haplotypeGroup.warnings.map((warning, index) => (
+                            <li key={`${index}-${warning}`}>{warning}</li>
                           ))}
                         </ul>
                       </details>
@@ -911,12 +1011,20 @@ export function EvidenceWizard({
                         No person has a usable phased haplotype, so the group cannot be applied.
                       </p>
                     )}
-                  </div>
+                  </section>
                 )}
                 <ul className="ev-validation-list">
                   {selected.map((id) => {
                     const marker = markers.get(id) ?? null;
                     const result = validations.get(id);
+                    const statuses = statusCounts.get(id);
+                    const missingParts = statuses
+                      ? [
+                          statuses.NoCall > 0 ? `no call ${statuses.NoCall}` : '',
+                          statuses.NotTested > 0 ? `not tested ${statuses.NotTested}` : '',
+                          statuses.Missing > 0 ? `missing ${statuses.Missing}` : '',
+                        ].filter((part) => part !== '')
+                      : [];
                     return (
                       <li key={id} className="ev-validation">
                         <div className="ev-validation-head">
@@ -932,6 +1040,11 @@ export function EvidenceWizard({
                         {result?.notInDataset && (
                           <p className="ev-no-usable">
                             This marker is not in the loaded dataset, so no call can be read.
+                          </p>
+                        )}
+                        {missingParts.length > 0 && (
+                          <p className="gx-muted gx-small">
+                            Not called: {missingParts.join(' · ')}.
                           </p>
                         )}
                         {result && result.usable === 0 && !result.notInDataset && (
@@ -953,8 +1066,8 @@ export function EvidenceWizard({
                                 : `${plural(result.warnings.length, 'note')}`}
                             </summary>
                             <ul>
-                              {result.warnings.map((warning) => (
-                                <li key={warning}>{warning}</li>
+                              {result.warnings.map((warning, index) => (
+                                <li key={`${index}-${warning}`}>{warning}</li>
                               ))}
                             </ul>
                           </details>
@@ -969,13 +1082,13 @@ export function EvidenceWizard({
         )}
 
         {step === 'apply' && (
-          <section className="ev-section" aria-label="Apply evidence">
+          <section className="ev-section" aria-label="Apply evidence" ref={stepBodyRef} tabIndex={-1}>
             {applied ? (
               <>
                 <p className="gx-note">
                   {haplotypeReady
-                    ? `Added one haplotype group (${plural(haplotypeGroup?.markers.length ?? 0, 'marker')}, ${plural(haplotypeGroup?.persons.length ?? 0, 'person', 'people')}) to the declared evidence. The Bayes factors above re-solve from the merged likelihood.`
-                    : `Added ${plural(applicable.length, 'marker')} with ${plural(totalUsable, 'usable call')} to the declared evidence. The Bayes factors above re-solve from the new calls.`}
+                    ? `Added one haplotype group (${plural(haplotypeGroup?.markers.length ?? 0, 'marker')}, ${plural(haplotypeGroup?.persons.length ?? 0, 'person', 'people')}) to the declared evidence. The model Bayes factors in the Inheritance workspace re-solve from the merged likelihood.`
+                    : `Added ${plural(applicable.length, 'marker')} with ${plural(totalUsable, 'usable call')} to the declared evidence. The model Bayes factors in the Inheritance workspace re-solve from the new calls.`}
                   {!haplotypeReady && selected.length > applicable.length
                     ? ` ${plural(selected.length - applicable.length, 'marker')} had no usable call and ${selected.length - applicable.length === 1 ? 'was' : 'were'} skipped.`
                     : ''}
@@ -1009,11 +1122,6 @@ export function EvidenceWizard({
                       })
                   )}
                 </ul>
-                <div className="ev-actions">
-                  <button type="button" className="primary-button" onClick={onClose}>
-                    Done
-                  </button>
-                </div>
               </>
             ) : (
               <>
@@ -1051,19 +1159,12 @@ export function EvidenceWizard({
                       })
                   )}
                 </ul>
-                <div className="ev-actions">
-                  <button type="button" className="primary-button" onClick={apply}>
-                    {haplotypeReady
-                      ? 'Apply haplotype group as evidence'
-                      : `Apply ${plural(selected.length, 'marker')} as evidence`}
-                  </button>
-                </div>
               </>
             )}
           </section>
         )}
 
-        <footer className="ev-footer">
+        <footer className="gx-wizard-actions">
           <button
             type="button"
             className="small-button"
@@ -1072,7 +1173,7 @@ export function EvidenceWizard({
               // Leaving Apply un-records it, so a later visit shows the drafts
               // as they stand rather than the previous application's summary.
               if (step === 'apply') setApplied(false);
-              setStep(STEPS[Math.max(0, stepIndex - 1)].id);
+              goToStep(at(STEPS, Math.max(0, stepIndex - 1)).id);
             }}
           >
             Back
@@ -1091,6 +1192,18 @@ export function EvidenceWizard({
                 Next
               </button>
             )}
+            {step === 'apply' &&
+              (applied ? (
+                <button type="button" className="primary-button" onClick={onClose}>
+                  Done
+                </button>
+              ) : (
+                <button type="button" className="primary-button" onClick={apply}>
+                  {haplotypeReady
+                    ? 'Apply haplotype group as evidence'
+                    : `Apply ${plural(selected.length, 'marker')} as evidence`}
+                </button>
+              ))}
           </div>
         </footer>
       </div>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { at } from '../utils/at';
 import { analyzePedigree } from './genetics';
 import {
   DEFAULT_CONFIG,
@@ -7,6 +8,7 @@ import {
   type Person,
   type Sex,
 } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 function person(
   id: string,
@@ -40,7 +42,7 @@ function makeRng(seed: number): () => number {
 }
 
 function pick<T>(rng: () => number, values: T[]): T {
-  return values[Math.floor(rng() * values.length)];
+  return at(values, Math.floor(rng() * values.length));
 }
 
 /**
@@ -99,9 +101,9 @@ describe('solver properties', () => {
   it('normalises every individual posterior and the model posterior on generated pedigrees', () => {
     for (let seed = 1; seed <= 12; seed += 1) {
       const persons = generatedPedigree(seed);
-      const report = solve(persons, [0.001, 0.01, 0.05][seed % 3]);
+      const report = solve(persons, at([0.001, 0.01, 0.05], seed % 3));
       for (const mode of report.modes) {
-        if (mode.status === 'RuledOut') continue;
+        if (modeStatusOf(mode) === 'RuledOut') continue;
         for (const individual of mode.individuals) {
           const total = individual.posteriors.reduce((sum, entry) => sum + entry.prob, 0);
           expect(total, `seed ${seed} ${mode.mode} ${individual.id}`).toBeCloseTo(1, 9);
@@ -123,7 +125,7 @@ describe('solver properties', () => {
         expect(entry.weight, `seed ${seed} ${entry.mode}`).toBeGreaterThanOrEqual(0);
         expect(entry.weight, `seed ${seed} ${entry.mode}`).toBeLessThanOrEqual(1);
       }
-      for (const mode of report.modes.filter((m) => m.status === 'RuledOut')) {
+      for (const mode of report.modes.filter((m) => modeStatusOf(m) === 'RuledOut')) {
         expect(
           report.modelPosterior.find((entry) => entry.mode === mode.mode)!.weight,
           `seed ${seed} ${mode.mode}`,
@@ -147,7 +149,7 @@ describe('solver properties', () => {
       const logs = reports.map((report) => report.modes.find((m) => m.mode === mode)!.logLikelihood);
       expect(logs.every((value) => Number.isFinite(value)), mode).toBe(true);
       for (let i = 1; i < logs.length; i += 1) {
-        expect(logs[i], `${mode} q=${qs[i]}`).toBeLessThanOrEqual(logs[i - 1] + 1e-12);
+        expect(at(logs, i), `${mode} q=${at(qs, i)}`).toBeLessThanOrEqual(at(logs, i - 1) + 1e-12);
       }
     }
   });
@@ -168,7 +170,7 @@ describe('solver properties', () => {
       const logs = reports.map((report) => report.modes.find((m) => m.mode === mode)!.logLikelihood);
       expect(logs.every((value) => Number.isFinite(value)), mode).toBe(true);
       for (let i = 1; i < logs.length; i += 1) {
-        expect(logs[i], `${mode} q=${qs[i]}`).toBeGreaterThanOrEqual(logs[i - 1] - 1e-12);
+        expect(at(logs, i), `${mode} q=${at(qs, i)}`).toBeGreaterThanOrEqual(at(logs, i - 1) - 1e-12);
       }
     }
   });

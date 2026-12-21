@@ -25,7 +25,7 @@ function call(
   genotype: string | null,
   status: CallStatus = 'Called',
 ): CallRow {
-  const entry: GenotypeCall = {
+  const identity = {
     id: `${individualId}-rs334`,
     scope: 'chart-a',
     individualId,
@@ -33,11 +33,12 @@ function call(
     chromosome: '11',
     position: 5227002,
     gene: 'HBB',
-    status,
-    genotype,
-    phased: false,
     quality: null,
   };
+  const entry: GenotypeCall =
+    status === 'Called' || status === 'LowQuality'
+      ? { ...identity, status, genotype: genotype ?? '', phased: false }
+      : { ...identity, status };
   return { call: entry, marker: MARKER };
 }
 
@@ -107,6 +108,19 @@ describe('observeDosages: the genotype form the importer writes', () => {
     expect(table.observed_dosages).toEqual({ p1: 0, p2: 1, p3: 2 });
     expect(table.warnings).toEqual([]);
     expect(table.unusable).toBe(0);
+  });
+
+  it('reports only the three copy counts the solver accepts', () => {
+    // The dosage map is where the value is decided; every consumer (and the
+    // Wasm boundary) trusts it. Whatever the call looks like, a produced
+    // dosage is 0, 1 or 2 - never a count from a genotype the marker cannot
+    // hold.
+    for (const genotype of ['TT', 'TA', 'AA', 'T/A/G', 'GG', 'T']) {
+      const table = ask([call('p1', genotype)]);
+      for (const copies of Object.values(table.observed_dosages)) {
+        expect([0, 1, 2]).toContain(copies);
+      }
+    }
   });
 });
 

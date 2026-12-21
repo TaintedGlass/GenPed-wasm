@@ -7,7 +7,7 @@ diagnosis that precedes the migration described at the bottom.
 > **Status: superseded — worker + lean path landed (see §5).** The diagnosis in
 > §§1–3 is kept as written at the time: it describes the synchronous,
 > enumeration-based engine and the state before the migration. Peeling replaced
-> the enumeration, pedigrees of 50+ people now solve in a worker, and the lean
+> the enumeration, pedigrees of 30+ people now solve in a worker, and the lean
 > live-summary message exists (§5). §4 remains the target design the landed
 > engine was built against.
 
@@ -206,14 +206,14 @@ elimination over the 0/1 support of the factors and summing the final scalar.
   calls it, and the old `Enumerator::walk` search is gone. The Wasm module was
   rebuilt, so the running app uses peeling too.
 - `web/src/engine/solver.worker.ts` and `evaluatePedigreeAsync` — pedigrees of
-  50+ people solve off the main thread; the report is applied on an animation
+  30+ people solve off the main thread; the report is applied on an animation
   frame.
 - The lean worker message (done): `evaluatePedigreeLean` in
   `web/src/wasm/engine.ts` asks the worker for only each mode's status, log
   likelihood and the focused person's carrier risk (`summariseReport` in
   `solver.worker.ts`); the worker coalesces a burst to at most one solve per
   frame and only the newest reply paints, and `App.tsx` takes that path for
-  config-only changes at 50+ people (`leanEligible`, `App.tsx:1075-1076`),
+  config-only changes at 30+ people (`leanEligible` in `App.tsx`),
   with the full report catching up once the drag settles. Without a worker the
   same summary is projected locally from the full report.
 - The report shape is unchanged, so the UI, the fallback and the Rust

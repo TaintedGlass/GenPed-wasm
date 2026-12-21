@@ -20,8 +20,9 @@ function manualTimers(): { timers: NoteTimers; fire: () => void; armed: () => nu
       clear: (handle) => void runs.delete(handle as number),
     },
     fire: () => {
-      const [id, run] = [...runs.entries()][0] ?? [];
-      if (run === undefined) return;
+      const first = [...runs.entries()][0];
+      if (first === undefined) return;
+      const [id, run] = first;
       runs.delete(id);
       run();
     },

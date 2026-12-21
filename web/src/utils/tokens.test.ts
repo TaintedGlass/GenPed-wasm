@@ -7,6 +7,7 @@
  * text (no browser needed) so a typo in a token name fails here instead of
  * silently falling back to an inherited colour in one corner of the app.
  */
+import { at } from './at';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,21 +17,23 @@ const styles = read('styles.css');
 const genomics = read('genomics.css');
 
 function definedTokens(css: string): Set<string> {
-  return new Set(Array.from(css.matchAll(/(--[\w-]+)\s*:/g), (match) => match[1]));
+  return new Set(Array.from(css.matchAll(/(--[\w-]+)\s*:/g), (match) => at(match, 1)));
 }
 
 function usedTokens(css: string): Set<string> {
-  return new Set(Array.from(css.matchAll(/var\((--[\w-]+)/g), (match) => match[1]));
+  return new Set(Array.from(css.matchAll(/var\((--[\w-]+)/g), (match) => at(match, 1)));
 }
 
 function rootBlock(): string {
-  return styles.match(/:root\s*\{([^}]*)\}/)![1];
+  const block = /:root\s*\{([^}]*)\}/.exec(styles);
+  if (!block) throw new Error('stylesheet has no :root block');
+  return at(block, 1);
 }
 
 function declarations(block: string): Map<string, string> {
   const found = new Map<string, string>();
   for (const match of block.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
-    found.set(match[1], match[2].trim());
+    found.set(at(match, 1), at(match, 2).trim());
   }
   return found;
 }
@@ -46,33 +49,16 @@ describe('CSS tokens', () => {
 
   it('keeps every colour token as a light/dark pair', () => {
     const root = declarations(rootBlock());
-    const colourTokens = [
-      '--ground',
-      '--paper',
-      '--panel',
-      '--panel-deep',
-      '--ink',
-      '--ink-soft',
-      '--muted',
-      '--line',
-      '--line-strong',
-      '--line-control',
-      '--accent',
-      '--accent-soft',
-      '--accent-line',
-      '--accent-deep',
-      '--alert',
-      '--alert-soft',
-      '--alert-line',
-      '--warn',
-      '--warn-soft',
-      '--warn-line',
-      '--warn-deep',
-      '--ok',
-      '--ok-soft',
-    ];
-    for (const token of colourTokens) {
-      expect(root.get(token), `${token} exists`).toMatch(
+    // Derived from :root, never a hand-kept list: every token whose value is a
+    // literal colour expression is audited, so a new colour token is covered
+    // the moment it is added and a light-dark() pair that regresses to a
+    // single hex fails instead of silently dropping out of the list.
+    const colourTokens = [...root].filter(([, value]) =>
+      /^(?:light-dark\(|#|rgba?\(|hsla?\(|(?:ok)?lab\(|(?:ok)?lch\()/i.test(value.trim()),
+    );
+    expect(colourTokens.map(([token]) => token)).toContain('--paper');
+    for (const [token, value] of colourTokens) {
+      expect(value, `${token} is a light/dark pair`).toMatch(
         /^light-dark\(\s*#[0-9a-f]{6}\s*,\s*#[0-9a-f]{6}\s*\)$/i,
       );
     }
@@ -81,10 +67,14 @@ describe('CSS tokens', () => {
   it('has a strictly increasing type ramp', () => {
     const root = declarations(rootBlock());
     const ramp = ['--fs-2xs', '--fs-xs', '--fs-sm', '--fs-md', '--fs-lg', '--fs-xl'].map(
-      (token) => parseFloat(root.get(token)!),
+      (token) => {
+        const value = root.get(token);
+        if (value === undefined) throw new Error(`${token} is not declared`);
+        return parseFloat(value);
+      },
     );
     expect(ramp.every((value) => Number.isFinite(value))).toBe(true);
-    for (let i = 1; i < ramp.length; i += 1) expect(ramp[i]).toBeGreaterThan(ramp[i - 1]);
+    for (let i = 1; i < ramp.length; i += 1) expect(at(ramp, i)).toBeGreaterThan(at(ramp, i - 1));
   });
 
   it('has a 4px spacing scale and the documented z-index steps', () => {

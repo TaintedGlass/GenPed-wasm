@@ -15,6 +15,7 @@ import { plural } from '../utils/plural';
 import { WorkspaceInfo } from './WorkspaceInfo';
 import { IconX } from './icons';
 import type { Person } from '../types/genetics';
+import { callGenotype, isObservedCall } from '../types/genomics';
 import { GenomicFilterBar, GenomicLegend, MarkerDetail, GxEmpty } from './GenomicControls';
 import { MarkerTable } from './MarkerTable';
 import { useMarkerRead } from './useMarkerRead';
@@ -57,6 +58,7 @@ export function GenomeWorkspace({
   const [mendel, setMendel] = useState<MendelianReport>(EMPTY_MENDELIAN);
   const [demoBusy, setDemoBusy] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   /** The chart this workspace is showing now, readable from an in-flight callback. */
   const scopeRef = useRef(api.scope);
   scopeRef.current = api.scope;
@@ -75,12 +77,13 @@ export function GenomeWorkspace({
   const personsKey = persons
     .map(
       (person) =>
-        `${person.id}:${person.sex}:${person.mother_id ?? ''}:${person.father_id ?? ''}`,
+        `${person.id}:${person.label}:${person.sex}:${person.mother_id ?? ''}:${person.father_id ?? ''}`,
     )
     .join('|');
   const datasetKey = api.dataset
     ? `${api.dataset.id}:${api.dataset.importedAt}:${api.dataset.markerCount}:${api.dataset.callCount}:${api.dataset.assembly ?? ''}`
     : '';
+  const labelOf = (id: string) => persons.find((person) => person.id === id)?.label ?? id;
 
   // A marker id belongs to one dataset: after a chart or dataset switch the
   // old id names nothing, and its detail would sit under a new table. Keyed
@@ -100,6 +103,15 @@ export function GenomeWorkspace({
     setQcError(null);
   }, [datasetKey, api.scope]);
 
+  // The bundled-sample read and the export belong to the chart that started
+  // them. This component stays mounted across chart switches, so their busy
+  // and failure state must not be shown under the next chart (C9-6).
+  useEffect(() => {
+    setDemoBusy(false);
+    setDemoError(null);
+    setExportError(null);
+  }, [api.scope]);
+
   // Quality checks over the whole dataset, not the current filter: a sample's
   // heterozygosity is not a property of the chromosome you happen to be viewing.
   useEffect(() => {
@@ -113,6 +125,7 @@ export function GenomeWorkspace({
           checkQuality(result.rows, persons, {
             truncated: partial,
             assembly: api.dataset?.assembly ?? null,
+            labelOf,
           }),
         );
         setMendel(checkMendel(result.rows, persons, { partial }));
@@ -137,8 +150,6 @@ export function GenomeWorkspace({
   const markerRows = markerRead.rows;
   const markerTotal = markerRead.total;
   const markerError = markerRead.error;
-
-  const labelOf = (id: string) => persons.find((person) => person.id === id)?.label ?? id;
 
   /**
    * The bundled sample goes through the same parser and sample mapping as a
@@ -203,6 +214,25 @@ export function GenomeWorkspace({
   ) : null;
 
   if (!api.dataset) {
+    // A chart switch and the first read leave `dataset` null while the stored
+    // calls are read back, and a failed read leaves it null for good. `loadMs`
+    // is only set by a completed read, so it separates "still reading" from
+    // "nothing stored": neither may render as "no dataset" (C9-1).
+    const metaPending = api.loadMs === null && !api.error;
+    const emptyTitle = metaPending
+      ? 'Reading this chart’s genomic dataset…'
+      : api.error
+        ? 'The genomic dataset could not be read'
+        : api.library.length > 0
+          ? 'No dataset is attached to this chart'
+          : 'No genomic dataset is loaded';
+    const emptyHint = metaPending
+      ? 'The stored calls for this chart are being read back.'
+      : api.error
+        ? 'The read failed, so whether a dataset is attached is unknown. Retry, or import a dataset.'
+        : api.library.length > 0
+          ? 'Attach a stored dataset above with this chart’s own sample mapping, or import a new one. The pedigree keeps working exactly as it does now.'
+          : 'Start from a template or the bundled sample, or import genotype data. The pedigree keeps working exactly as it does now.';
     return (
       <section className="gx-workspace" aria-label="Genomics">
         <header className="gx-workspace-head">
@@ -211,6 +241,22 @@ export function GenomeWorkspace({
             <WorkspaceInfo kind="genomics" />
           </div>
         </header>
+        {api.error && (
+          <p className="gx-error" role="alert">
+            The genomic dataset could not be read: {api.error}{' '}
+            <button type="button" className="text-button" onClick={() => void api.refresh()}>
+              Retry
+            </button>
+          </p>
+        )}
+        {api.libraryError && (
+          <p className="gx-error" role="alert">
+            The dataset library could not be read: {api.libraryError}{' '}
+            <button type="button" className="text-button" onClick={() => void api.refreshLibrary()}>
+              Retry
+            </button>
+          </p>
+        )}
         {legacyNotice}
         {api.library.length > 0 && (
           <DatasetLibrary
@@ -221,16 +267,8 @@ export function GenomeWorkspace({
           />
         )}
         <GxEmpty
-          title={
-            api.library.length > 0
-              ? 'No dataset is attached to this chart'
-              : 'No genomic dataset is loaded'
-          }
-          hint={
-            api.library.length > 0
-              ? 'Attach a stored dataset above with this chart’s own sample mapping, or import a new one. The pedigree keeps working exactly as it does now.'
-              : 'Start from a template or the bundled sample, or import a genotype table. The pedigree keeps working exactly as it does now.'
-          }
+          title={emptyTitle}
+          hint={emptyHint}
           action={
             <div className="gx-empty-actions">
               <button type="button" className="primary-button" onClick={onOpenImport}>
@@ -273,6 +311,7 @@ export function GenomeWorkspace({
    * because a CSV outlives the screen that produced it.
    */
   const exportView = async () => {
+    setExportError(null);
     try {
       const result = await runQuery(api.store, filter, {
         limit: EXPORT_LIMIT,
@@ -290,12 +329,13 @@ export function GenomeWorkspace({
       const base = (api.dataset?.name ?? 'genped').replace(/\.[a-z0-9]+$/i, '');
       downloadText(`${slug(base)}-view.csv`, csv, 'text/csv');
     } catch (error) {
-      window.alert(
-        `The view could not be written: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      setExportError(error instanceof Error ? error.message : String(error));
     }
   };
   const totalMarkers = api.dataset.markerCount;
+  // VCF is an acronym and stays upper-case; wide/long are ordinary words, and
+  // the import wizard already calls them "wide layout"/"long layout".
+  const formatLabel = api.dataset.format === 'vcf' ? 'VCF' : `${api.dataset.format} layout`;
   const largestChromosome = Math.max(...api.dataset.chromosomeCounts.map((entry) => entry.count), 1);
   const activeFilterNames: string[] = [];
   if (filter.chromosome) activeFilterNames.push(`chromosome ${filter.chromosome}`);
@@ -308,6 +348,19 @@ export function GenomeWorkspace({
     activeFilterNames.length > 0
       ? `Widen or clear the active filter${activeFilterNames.length === 1 ? '' : 's'}: ${activeFilterNames.join(', ')}.`
       : 'No records match the current view.';
+  // A re-import of the same file still produces diff lines (0 added, 0 removed,
+  // …): the heading must not claim a change the counts do not show. A truncated
+  // comparison cannot prove nothing changed, so it keeps the plain heading.
+  const importDiff = api.lastImport?.diff;
+  const importUnchanged =
+    importDiff !== undefined &&
+    !importDiff.truncated &&
+    importDiff.callsBefore > 0 &&
+    importDiff.callsGained === 0 &&
+    importDiff.callsLost === 0 &&
+    importDiff.callsChanged === 0 &&
+    importDiff.markersGained === 0 &&
+    importDiff.markersLost === 0;
 
   return (
     <section className="gx-workspace" aria-label="Genomics">
@@ -318,7 +371,7 @@ export function GenomeWorkspace({
             <WorkspaceInfo kind="genomics" />
           </div>
           <p className="gx-muted">
-            {api.dataset.name} · {api.dataset.format.toUpperCase()} ·{' '}
+            {api.dataset.name} · {formatLabel} ·{' '}
             {totalMarkers.toLocaleString()} marker{totalMarkers === 1 ? '' : 's'} ·{' '}
             {api.dataset.callCount.toLocaleString()} call{api.dataset.callCount === 1 ? '' : 's'} ·{' '}
             {api.dataset.assembly ?? 'assembly not stated'}
@@ -326,7 +379,7 @@ export function GenomeWorkspace({
         </div>
         <div className="gx-workspace-actions">
           <button type="button" className="small-button" onClick={onOpenImport}>
-            Import another
+            Import genotype data
           </button>
           <button
             type="button"
@@ -340,7 +393,11 @@ export function GenomeWorkspace({
             type="button"
             className="text-button"
             onClick={() => {
-              if (window.confirm('Remove the loaded genomic dataset from this browser?')) {
+              if (
+                window.confirm(
+                  'Remove the genomic dataset from this chart? The stored copy is only deleted when no other chart uses it.',
+                )
+              ) {
                 void api.clearDataset();
               }
             }}
@@ -350,10 +407,20 @@ export function GenomeWorkspace({
         </div>
       </header>
 
+      {exportError && (
+        <p className="gx-error" role="alert">
+          The view could not be written: {exportError}
+        </p>
+      )}
+
       {path.length > 1 && (
         <nav className="gx-breadcrumb" aria-label="Genomic location">
           {path.map((crumb, index) => (
-            <span key={`${crumb}-${index}`} className={index === path.length - 1 ? 'is-current' : undefined}>
+            <span
+              key={`${crumb}-${index}`}
+              className={index === path.length - 1 ? 'is-current' : undefined}
+              aria-current={index === path.length - 1 ? 'location' : undefined}
+            >
               {crumb}
               {index < path.length - 1 && <span className="gx-crumb-sep" aria-hidden> / </span>}
             </span>
@@ -366,7 +433,7 @@ export function GenomeWorkspace({
       {api.importNotice.length > 0 && (
         <div className="gx-notice" role="status">
           <div>
-            <strong>This import changed the dataset</strong>
+            <strong>{importUnchanged ? 'Re-imported: no changes' : 'This import changed the dataset'}</strong>
             <ul>
               {api.importNotice.map((line) => (
                 <li key={line}>{line}</li>
@@ -396,6 +463,8 @@ export function GenomeWorkspace({
         </p>
       )}
 
+      {/* An unread page is loading, not empty: the query starts only after
+          the debounce, and `setPage(null)` follows every dataset change. */}
       <MarkerTable
         rows={api.page?.rows ?? []}
         total={api.page?.total ?? 0}
@@ -407,7 +476,7 @@ export function GenomeWorkspace({
         onPage={api.setOffset}
         onSelectMarker={setOpenMarker}
         selectedMarkerId={openMarker}
-        loading={api.loading}
+        loading={api.loading || api.page === null}
         truncated={Boolean(api.page?.truncated)}
         caption="Marker records across every individual"
         emptyTitle="No record matches these filters"
@@ -445,7 +514,7 @@ export function GenomeWorkspace({
           rows={markerRows.map((row) => ({
             individualId: row.call.individualId,
             label: labelOf(row.call.individualId),
-            genotype: row.call.genotype,
+            genotype: callGenotype(row.call),
             status: row.call.status,
           }))}
           locus={
@@ -454,7 +523,7 @@ export function GenomeWorkspace({
                   chromosome: markerRows[0].call.chromosome,
                   position: markerRows[0].call.position,
                   gene: markerRows[0].call.gene,
-                  phased: markerRows[0].call.phased,
+                  phased: isObservedCall(markerRows[0].call) && markerRows[0].call.phased,
                 }
               : null
           }
@@ -486,7 +555,7 @@ export function GenomeWorkspace({
 
       <details className="gx-checks gx-fold" open>
         <summary className="gx-checks-head">
-          <h3>Sample checks</h3>
+          <h3>Checks</h3>
           <span className="gx-small gx-muted">sample and pair checks, Mendelian consistency, genes</span>
         </summary>
         {qcError && (

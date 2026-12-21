@@ -43,7 +43,7 @@ notes say what the fix is.
   tree, and fall back to variable elimination when consanguinity closes a loop. Genotype states are
   `Uint8Array` indices; probability tables are `Float64Array`. `validAssignments` is preserved by a
   second elimination over the 0/1 support, so the fixtures and the Rust cross-check still pass.
-- **Large pedigrees solve off the main thread** — `web/src/engine/solver.worker.ts` handles 50+
+- **Large pedigrees solve off the main thread** — `web/src/engine/solver.worker.ts` handles 30+
   people; the report is applied through `requestAnimationFrame`.
 - **The Rust/Wasm solver** (`solver-core/`) — the port of the TypeScript engine, cross-checked
   against the same fixtures on every build. The app runs it and falls back to the reference engine
@@ -72,8 +72,9 @@ notes say what the fix is.
   for an affected child of unaffected parents). `web/src/engine/layout.test.ts` covers generations,
   couple pairing, sibling spread, consanguinity detection and the sheet geometry;
   `web/src/engine/presets.test.ts` re-checks the README's expected verdict for every teaching case.
-- **GitHub Pages deploy** — `.github/workflows/pages.yml` builds `web/` with `npm ci` and
-  `npm run build`, then publishes `dist` with `actions/deploy-pages` on a push to `master`; the
+- **GitHub Pages deploy** — `.github/workflows/pages.yml` builds `web/` with
+  `bun install --frozen-lockfile` and `bun run build`, then publishes `dist` with
+  `actions/deploy-pages` once CI succeeds on `master` (or on manual dispatch); the
   README's *Deploy* section covers the one repository setting it needs.
 
 ### Fixed in the UI audit

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { at } from './utils/at';
 import type { Person } from './types/genetics';
 import { pickRestoreTarget } from './utils/dialogFocus';
 import { emptyChartState, mergeTabsFromStorage, tabsToWrite, type FamilyTab } from './utils/tabs';
@@ -63,7 +64,7 @@ describe('import dedup by content, not by title alone (F8)', () => {
 
   it('ignores person order and couple order for the same cast', () => {
     const persons = [person('A'), person('B'), person('C', { mother_id: 'A', father_id: 'B' })];
-    const shuffled = [persons[2], persons[0], persons[1]];
+    const shuffled = [at(persons, 2), at(persons, 0), at(persons, 1)];
     expect(sameImportedContent(persons, ['A|B'], shuffled, ['B|A'])).toBe(true);
   });
 
@@ -95,8 +96,6 @@ describe('import dedup by content, not by title alone (F8)', () => {
       mother_id: null,
       father_id: null,
       generation: null,
-      twin_id: null,
-      twin_zygosity: null,
     };
     expect(sameImportedContent([bare], [], [explicit], [])).toBe(true);
   });

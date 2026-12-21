@@ -9,7 +9,7 @@
  *   · one phenotype factor per person — penetrance / phenocopy / obligate carrier
  *   · multiply and sum out people in a good order (Elston–Stewart)
  *
- * Genotype *states* are small integer indices, held in `Uint8Array`; the
+ * Genotype *states* are small integer indices, held in `Int32Array`; the
  * probability tables they index are `Float64Array`. That is the representation
  * the 50+ person path needs, and it is the same maths for every inheritance
  * mode.
@@ -24,6 +24,7 @@
  */
 
 import type { Person, Sex } from '../types/genetics';
+import { at } from '../utils/at';
 
 /** One genotype space: an index → genotype-label table for a person. */
 export interface PeelModel {
@@ -109,8 +110,8 @@ export interface PeelResult {
    * then already normalised probabilities, not unnormalised weights.
    *
    * A single bucket whose linear query lost entries is redone in log space and
-   * comes back normalised even when this is false; each bucket stays internally
-   * consistent, and consumers already renormalise per bucket.
+   * rescaled by `z`, so when this is false every bucket is still an
+   * unnormalised weight that sums to the same `z` the readers divide by.
    */
   marginalsNormalized: boolean;
   validAssignments: number;
@@ -195,7 +196,7 @@ function stridesOf(scope: number[], card: number[]): number[] {
   let stride = 1;
   for (let k = scope.length - 1; k >= 0; k -= 1) {
     strides[k] = stride;
-    stride *= card[scope[k]] ?? 1;
+    stride *= card[at(scope, k)] ?? 1;
   }
   return strides;
 }
@@ -222,9 +223,10 @@ function buildFactor(
   for (let index = 0; index < table.length; index += 1) {
     let rest = index;
     for (let k = 0; k < sorted.length; k += 1) {
-      const value = Math.floor(rest / strides[k]);
-      states[sorted[k]] = value;
-      rest -= value * strides[k];
+      const stride = at(strides, k);
+      const value = Math.floor(rest / stride);
+      states[at(sorted, k)] = value;
+      rest -= value * stride;
     }
     table[index] = fill(states);
   }
@@ -239,7 +241,7 @@ function multiplyMany(
   issues?: NumericIssues,
 ): Factor {
   if (factors.length === 0) return { scope: [], table: Float64Array.of(1) };
-  if (factors.length === 1) return factors[0];
+  if (factors.length === 1) return at(factors, 0);
 
   const union = new Set<number>();
   for (const factor of factors) for (const v of factor.scope) union.add(v);
@@ -254,18 +256,20 @@ function multiplyMany(
   for (let index = 0; index < table.length; index += 1) {
     let rest = index;
     for (let k = 0; k < scope.length; k += 1) {
-      const value = Math.floor(rest / strides[k]);
-      states[scope[k]] = value;
-      rest -= value * strides[k];
+      const stride = at(strides, k);
+      const value = Math.floor(rest / stride);
+      states[at(scope, k)] = value;
+      rest -= value * stride;
     }
     let product = 1;
     for (let f = 0; f < factors.length; f += 1) {
-      const factor = factors[f];
+      const factor = at(factors, f);
+      const factorStrides = at(localStrides, f);
       let local = 0;
       for (let k = 0; k < factor.scope.length; k += 1) {
-        local += states[factor.scope[k]] * localStrides[f][k];
+        local += at(states, at(factor.scope, k)) * at(factorStrides, k);
       }
-      const value = factor.table[local];
+      const value = at(factor.table, local);
       product *= value;
       if (!Number.isFinite(product)) {
         // Infinity or NaN poisons every belief and joint entry built from it.
@@ -300,18 +304,19 @@ function sumOut(
   for (let index = 0; index < table.length; index += 1) {
     let rest = index;
     for (let k = 0; k < scope.length; k += 1) {
-      const value = Math.floor(rest / strides[k]);
-      states[scope[k]] = value;
-      rest -= value * strides[k];
+      const stride = at(strides, k);
+      const value = Math.floor(rest / stride);
+      states[at(scope, k)] = value;
+      rest -= value * stride;
     }
     let sum = 0;
-    for (let s = 0; s < card[variable]; s += 1) {
+    for (let s = 0; s < at(card, variable); s += 1) {
       states[variable] = s;
       let local = 0;
       for (let k = 0; k < factor.scope.length; k += 1) {
-        local += states[factor.scope[k]] * localStrides[k];
+        local += at(states, at(factor.scope, k)) * at(localStrides, k);
       }
-      sum += factor.table[local];
+      sum += at(factor.table, local);
     }
     if (!Number.isFinite(sum) && issues) issues.degraded = true;
     table[index] = sum;
@@ -354,9 +359,10 @@ function buildLogFactor(
   for (let index = 0; index < table.length; index += 1) {
     let rest = index;
     for (let k = 0; k < sorted.length; k += 1) {
-      const value = Math.floor(rest / strides[k]);
-      states[sorted[k]] = value;
-      rest -= value * strides[k];
+      const stride = at(strides, k);
+      const value = Math.floor(rest / stride);
+      states[at(sorted, k)] = value;
+      rest -= value * stride;
     }
     table[index] = fill(states);
   }
@@ -370,7 +376,7 @@ function multiplyManyLog(
   limit: number,
 ): Factor {
   if (factors.length === 0) return { scope: [], table: Float64Array.of(0) };
-  if (factors.length === 1) return factors[0];
+  if (factors.length === 1) return at(factors, 0);
 
   const union = new Set<number>();
   for (const factor of factors) for (const v of factor.scope) union.add(v);
@@ -385,18 +391,20 @@ function multiplyManyLog(
   for (let index = 0; index < table.length; index += 1) {
     let rest = index;
     for (let k = 0; k < scope.length; k += 1) {
-      const value = Math.floor(rest / strides[k]);
-      states[scope[k]] = value;
-      rest -= value * strides[k];
+      const stride = at(strides, k);
+      const value = Math.floor(rest / stride);
+      states[at(scope, k)] = value;
+      rest -= value * stride;
     }
     let product = 0; // log(1)
     for (let f = 0; f < factors.length; f += 1) {
-      const factor = factors[f];
+      const factor = at(factors, f);
+      const factorStrides = at(localStrides, f);
       let local = 0;
       for (let k = 0; k < factor.scope.length; k += 1) {
-        local += states[factor.scope[k]] * localStrides[f][k];
+        local += at(states, at(factor.scope, k)) * at(factorStrides, k);
       }
-      product += factor.table[local];
+      product += at(factor.table, local);
       if (product === NEG_INF) break;
     }
     table[index] = product;
@@ -414,32 +422,34 @@ function sumOutLog(factor: Factor, variable: number, card: number[], personCount
   for (let index = 0; index < table.length; index += 1) {
     let rest = index;
     for (let k = 0; k < scope.length; k += 1) {
-      const value = Math.floor(rest / strides[k]);
-      states[scope[k]] = value;
-      rest -= value * strides[k];
+      const stride = at(strides, k);
+      const value = Math.floor(rest / stride);
+      states[at(scope, k)] = value;
+      rest -= value * stride;
     }
     // log-sum-exp over the eliminated variable: max first, then the sum.
     let max = NEG_INF;
-    for (let s = 0; s < card[variable]; s += 1) {
+    for (let s = 0; s < at(card, variable); s += 1) {
       states[variable] = s;
       let local = 0;
       for (let k = 0; k < factor.scope.length; k += 1) {
-        local += states[factor.scope[k]] * localStrides[k];
+        local += at(states, at(factor.scope, k)) * at(localStrides, k);
       }
-      if (factor.table[local] > max) max = factor.table[local];
+      const value = at(factor.table, local);
+      if (value > max) max = value;
     }
     if (max === NEG_INF) {
       table[index] = NEG_INF;
       continue;
     }
     let sum = 0;
-    for (let s = 0; s < card[variable]; s += 1) {
+    for (let s = 0; s < at(card, variable); s += 1) {
       states[variable] = s;
       let local = 0;
       for (let k = 0; k < factor.scope.length; k += 1) {
-        local += states[factor.scope[k]] * localStrides[k];
+        local += at(states, at(factor.scope, k)) * at(localStrides, k);
       }
-      const value = factor.table[local];
+      const value = at(factor.table, local);
       if (value !== NEG_INF) sum += Math.exp(value - max);
     }
     table[index] = max + Math.log(sum);
@@ -496,7 +506,7 @@ function eliminateLog(
 /** The support of a log factor as a linear 0/1 factor, for the exact count. */
 function toSupportFactor(factor: Factor): Factor {
   const table = new Float64Array(factor.table.length);
-  for (let i = 0; i < table.length; i += 1) table[i] = factor.table[i] === NEG_INF ? 0 : 1;
+  for (const [i, value] of factor.table.entries()) table[i] = value === NEG_INF ? 0 : 1;
   return { scope: factor.scope, table };
 }
 
@@ -571,23 +581,24 @@ function isAcyclic(persons: Person[]): boolean {
   const indegree = new Array<number>(persons.length).fill(0);
   const children: number[][] = persons.map(() => []);
   for (let i = 0; i < persons.length; i += 1) {
-    const person = persons[i];
+    const person = at(persons, i);
     for (const parentId of [person.mother_id, person.father_id]) {
       const parent = presentParent(parentId, index);
       if (parent >= 0) {
-        indegree[i] += 1;
-        children[parent].push(i);
+        indegree[i] = at(indegree, i) + 1;
+        at(children, parent).push(i);
       }
     }
   }
   const queue = indegree.map((d, i) => (d === 0 ? i : -1)).filter((i) => i >= 0);
   let visited = 0;
-  while (queue.length) {
-    const node = queue.shift()!;
+  // A head index instead of shift(): dequeuing by shift is O(n) per element.
+  for (let head = 0; head < queue.length; head += 1) {
+    const node = at(queue, head);
     visited += 1;
-    for (const child of children[node]) {
-      indegree[child] -= 1;
-      if (indegree[child] === 0) queue.push(child);
+    for (const child of at(children, node)) {
+      indegree[child] = at(indegree, child) - 1;
+      if (at(indegree, child) === 0) queue.push(child);
     }
   }
   return visited === persons.length;
@@ -595,7 +606,7 @@ function isAcyclic(persons: Person[]): boolean {
 
 function toCountFactor(factor: Factor): Factor {
   const table = new Float64Array(factor.table.length);
-  for (let i = 0; i < table.length; i += 1) table[i] = factor.table[i] > 0 ? 1 : 0;
+  for (const [i, value] of factor.table.entries()) table[i] = value > 0 ? 1 : 0;
   return { scope: factor.scope, table };
 }
 
@@ -615,9 +626,9 @@ function isForest(factors: Factor[], personCount: number): boolean {
   for (let i = 0; i < total; i += 1) parent[i] = i;
   const find = (x: number): number => {
     let root = x;
-    while (parent[root] !== root) root = parent[root];
-    while (parent[x] !== root) {
-      const next = parent[x];
+    while (at(parent, root) !== root) root = at(parent, root);
+    while (at(parent, x) !== root) {
+      const next = at(parent, x);
       parent[x] = root;
       x = next;
     }
@@ -625,7 +636,7 @@ function isForest(factors: Factor[], personCount: number): boolean {
   };
   for (let f = 0; f < factorCount; f += 1) {
     const a = personCount + f;
-    for (const v of factors[f].scope) {
+    for (const v of at(factors, f).scope) {
       const ra = find(a);
       const rb = find(v);
       if (ra === rb) return false;
@@ -662,9 +673,9 @@ function messageBeliefs(
   const adjacency: number[][] = Array.from({ length: total }, () => []);
   for (let f = 0; f < factorCount; f += 1) {
     const node = personCount + f;
-    for (const v of factors[f].scope) {
-      adjacency[v].push(node);
-      adjacency[node].push(v);
+    for (const v of at(factors, f).scope) {
+      at(adjacency, v).push(node);
+      at(adjacency, node).push(v);
     }
   }
 
@@ -685,10 +696,11 @@ function messageBeliefs(
     visited[start] = 1;
     component[start] = componentId;
     const queue = [start];
-    while (queue.length) {
-      const node = queue.shift()!;
+    // Head index instead of shift(): see isAcyclic.
+    for (let head = 0; head < queue.length; head += 1) {
+      const node = at(queue, head);
       order.push(node);
-      for (const neighbour of adjacency[node]) {
+      for (const neighbour of at(adjacency, node)) {
         if (visited[neighbour]) continue;
         visited[neighbour] = 1;
         component[neighbour] = componentId;
@@ -704,13 +716,14 @@ function messageBeliefs(
       // Factor → variable: multiply the factor by every other variable's
       // message into it, then sum the other variables out.
       const f = from - personCount;
-      const parts: Factor[] = [factors[f]];
-      for (const u of factors[f].scope) {
+      const factor = at(factors, f);
+      const parts: Factor[] = [factor];
+      for (const u of factor.scope) {
         if (u === to) continue;
         const incoming = get(u, from);
         parts.push({
           scope: [u],
-          table: incoming ?? new Float64Array(card[u]).fill(1),
+          table: incoming ?? new Float64Array(at(card, u)).fill(1),
         });
       }
       const merged = multiplyMany(parts, card, personCount, limit, issues);
@@ -721,14 +734,14 @@ function messageBeliefs(
       return reduced.table;
     }
     // Variable → factor: product of every other neighbouring factor's message.
-    const out = new Float64Array(card[from]).fill(1);
-    for (const g of adjacency[from]) {
+    const out = new Float64Array(at(card, from)).fill(1);
+    for (const g of at(adjacency, from)) {
       if (g === to) continue;
       const incoming = get(g, from);
       if (!incoming) continue;
       for (let s = 0; s < out.length; s += 1) {
-        out[s] *= incoming[s] ?? 1;
-        if (!Number.isFinite(out[s])) issues.degraded = true;
+        out[s] = at(out, s) * at(incoming, s);
+        if (!Number.isFinite(at(out, s))) issues.degraded = true;
       }
     }
     return out;
@@ -736,25 +749,25 @@ function messageBeliefs(
 
   // Upward sweep: children before parents.
   for (let i = order.length - 1; i >= 0; i -= 1) {
-    const node = order[i];
-    const p = parent[node];
+    const node = at(order, i);
+    const p = at(parent, node);
     if (p >= 0) put(node, p, message(node, p));
   }
   // Downward sweep: parents before children.
   for (const node of order) {
-    const p = parent[node];
+    const p = at(parent, node);
     if (p >= 0) put(p, node, message(p, node));
   }
 
   const beliefs: Float64Array[] = [];
   for (let v = 0; v < personCount; v += 1) {
-    const belief = new Float64Array(card[v]).fill(1);
-    for (const neighbour of adjacency[v]) {
+    const belief = new Float64Array(at(card, v)).fill(1);
+    for (const neighbour of at(adjacency, v)) {
       const incoming = get(neighbour, v);
       if (!incoming) continue;
       for (let s = 0; s < belief.length; s += 1) {
-        belief[s] *= incoming[s] ?? 1;
-        if (!Number.isFinite(belief[s])) issues.degraded = true;
+        belief[s] = at(belief, s) * at(incoming, s);
+        if (!Number.isFinite(at(belief, s))) issues.degraded = true;
       }
     }
     beliefs.push(belief);
@@ -816,6 +829,20 @@ export function peel(
   const ignore = options.ignorePhenotypes ?? new Set<string>();
   const limit = options.maxFactorEntries ?? MAX_FACTOR_ENTRIES;
 
+  // Out-of-range, self and non-integer MZ pairs are ignored, as the Rust engine
+  // does: a pair naming no person has no states to index, and its equality
+  // factor would read past the genotype spaces.
+  const sameGenotypePairs = (options.sameGenotypePairs ?? []).filter(
+    ([a, b]) =>
+      a !== b &&
+      Number.isInteger(a) &&
+      Number.isInteger(b) &&
+      a >= 0 &&
+      a < personCount &&
+      b >= 0 &&
+      b < personCount,
+  );
+
   /** The linear factors, or the same graph with log tables for the fallback. */
   const buildFactors = (log: boolean): Factor[] => {
     const factors: Factor[] = [];
@@ -827,7 +854,6 @@ export function peel(
       log
         ? buildLogFactor(scope, card, personCount, fill)
         : buildFactor(scope, card, personCount, fill);
-    const sameGenotypePairs = options.sameGenotypePairs ?? [];
     // The equality factors fix every member of an MZ class to one genotype, so
     // the class contributes one base factor: one prior, not one per member and
     // not one per pair. Overlapping pairs (a person linked twice) are unioned
@@ -841,14 +867,16 @@ export function peel(
     // recorded sex the half prior is kept once, at the smallest index.
     const mzParent = Array.from({ length: personCount }, (_, i) => i);
     const findMz = (x: number): number => {
-      while (mzParent[x] !== x) {
-        mzParent[x] = mzParent[mzParent[x]];
-        x = mzParent[x];
+      let root = x;
+      while (at(mzParent, root) !== root) root = at(mzParent, root);
+      while (at(mzParent, x) !== root) {
+        const next = at(mzParent, x);
+        mzParent[x] = root;
+        x = next;
       }
-      return x;
+      return root;
     };
     for (const [a, b] of sameGenotypePairs) {
-      if (a === b) continue;
       const ra = findMz(a);
       const rb = findMz(b);
       if (ra !== rb) mzParent[ra] = rb;
@@ -863,11 +891,12 @@ export function peel(
     const skippedBase = new Set<number>();
     for (const members of mzClasses.values()) {
       if (members.length < 2) continue;
-      const kept = members.find((i) => persons[i].sex !== 'Unknown') ?? members[0];
+      const kept =
+        members.find((i) => at(persons, i).sex !== 'Unknown') ?? at(members, 0);
       for (const member of members) if (member !== kept) skippedBase.add(member);
     }
     for (let i = 0; i < personCount; i += 1) {
-      const person = persons[i];
+      const person = at(persons, i);
       const mother = presentParent(person.mother_id, index);
       const father = presentParent(person.father_id, index);
       const hasParent = mother >= 0 || father >= 0;
@@ -877,7 +906,13 @@ export function peel(
       } else if (!hasParent) {
         factors.push(
           build([i], (states) => {
-            const weight = model.baseWeight(person.sex, spaces[i][states[i]], null, null, false);
+            const weight = model.baseWeight(
+              person.sex,
+              at(at(spaces, i), at(states, i)),
+              null,
+              null,
+              false,
+            );
             return log ? asLog(weight) : weight;
           }),
         );
@@ -887,11 +922,13 @@ export function peel(
         if (father >= 0) scope.push(father);
         factors.push(
           build(scope, (states) => {
-            const motherGenotype = mother >= 0 ? spaces[mother][states[mother]] : null;
-            const fatherGenotype = father >= 0 ? spaces[father][states[father]] : null;
+            const motherGenotype =
+              mother >= 0 ? at(at(spaces, mother), at(states, mother)) : null;
+            const fatherGenotype =
+              father >= 0 ? at(at(spaces, father), at(states, father)) : null;
             const weight = model.baseWeight(
               person.sex,
-              spaces[i][states[i]],
+              at(at(spaces, i), at(states, i)),
               motherGenotype,
               fatherGenotype,
               true,
@@ -907,7 +944,7 @@ export function peel(
       if (!phenotypeIgnored || genotypeWeight || logGenotypeWeight) {
         factors.push(
           build([i], (states) => {
-            const genotype = spaces[i][states[i]];
+            const genotype = at(at(spaces, i), at(states, i));
             const phenotype = phenotypeIgnored ? 1 : model.phenotypeWeight(person, genotype);
             if (!log) {
               return phenotype * (genotypeWeight ? genotypeWeight(person, genotype) : 1);
@@ -927,10 +964,10 @@ export function peel(
     // otherwise. Labels, not state indices, because an unknown-sex person's
     // space is larger than a known-sex co-twin's.
     for (const [a, b] of sameGenotypePairs) {
-      if (a === b) continue;
       factors.push(
         build([a, b], (states) => {
-          const equal = spaces[a][states[a]] === spaces[b][states[b]];
+          const equal =
+            at(at(spaces, a), at(states, a)) === at(at(spaces, b), at(states, b));
           if (!log) return equal ? 1 : 0;
           return equal ? 0 : NEG_INF;
         }),
@@ -994,9 +1031,10 @@ export function peel(
   let countFactors = factors;
   let logFactors: Factor[] | null = null;
   if (likelihoodIssues.degraded || !Number.isFinite(z) || !(z > UNDERFLOW_FLOOR)) {
-    logFactors = buildFactors(true);
+    const logGraph = buildFactors(true);
+    logFactors = logGraph;
     const logLikelihoodResult = guard(() =>
-      eliminateLog(logFactors!, new Set(), card, personCount, limit),
+      eliminateLog(logGraph, new Set(), card, personCount, limit),
     );
     if (logLikelihoodResult) {
       truncated = truncated || logLikelihoodResult.truncated;
@@ -1015,7 +1053,7 @@ export function peel(
     // read as impossible states, undercounting validAssignments. The Rust
     // engine counts the same support factors; if the count is refused too, the
     // guard reports TooComplex and the count stays zero in both engines.
-    countFactors = logFactors.map(toSupportFactor);
+    countFactors = logGraph.map(toSupportFactor);
   }
 
   // A caller that only reads the likelihood pays for neither the marginals
@@ -1070,10 +1108,10 @@ export function peel(
   const componentZ = new Map<number, number>();
   if (forest) {
     for (let v = 0; v < personCount; v += 1) {
-      const c = forest.component[v];
+      const c = at(forest.component, v);
       if (componentZ.has(c)) continue;
       let total = 0;
-      for (const value of forest.beliefs[v]) total += value;
+      for (const value of at(forest.beliefs, v)) total += value;
       componentZ.set(c, total);
     }
   }
@@ -1082,20 +1120,21 @@ export function peel(
     const personIndex = index.get(id);
     if (personIndex === undefined) continue;
     const bucket = new Map<string, number>();
-    const space = spaces[personIndex];
+    const space = at(spaces, personIndex);
     if (forest) {
       // Message beliefs are component-local; multiply by the partition
       // functions of the other components to get the whole-pedigree weight.
-      const local = forest.beliefs[personIndex];
-      const zComponent = componentZ.get(forest.component[personIndex]) ?? 0;
+      const local = at(forest.beliefs, personIndex);
+      const zComponent = componentZ.get(at(forest.component, personIndex)) ?? 0;
       const scale = zComponent > 0 ? z / zComponent : 0;
       for (let s = 0; s < space.length; s += 1) {
-        bucket.set(space[s], (local[s] ?? 0) * scale);
+        bucket.set(at(space, s), at(local, s) * scale);
       }
     } else if (logFactors) {
       // Already normalised: exp(log marginal - logZ).
+      const logGraph = logFactors;
       const query = guard(() =>
-        eliminateLog(logFactors!, new Set([personIndex]), card, personCount, limit),
+        eliminateLog(logGraph, new Set([personIndex]), card, personCount, limit),
       );
       if (!query) continue;
       truncated = truncated || query.truncated;
@@ -1103,8 +1142,8 @@ export function peel(
       // Infinity and later Infinity/Infinity = NaN.
       if (!Number.isFinite(logZ)) continue;
       for (let s = 0; s < space.length; s += 1) {
-        const value = query.factor.table[s] ?? NEG_INF;
-        bucket.set(space[s], value === NEG_INF ? 0 : Math.exp(value - logZ));
+        const value = at(query.factor.table, s);
+        bucket.set(at(space, s), value === NEG_INF ? 0 : Math.exp(value - logZ));
       }
     } else {
       const keep = new Set([personIndex]);
@@ -1127,13 +1166,17 @@ export function peel(
       truncated = truncated || query.truncated;
       if (fromLog) {
         if (!Number.isFinite(logZ)) continue;
+        // The log query is normalised by logZ, but this result is not globally
+        // normalised (the likelihood never fell back), so every other bucket
+        // is an unnormalised weight and readers divide by z. Rescale by z so
+        // this bucket is not inflated by 1/z when z != 1.
         for (let s = 0; s < space.length; s += 1) {
-          const value = query.factor.table[s] ?? NEG_INF;
-          bucket.set(space[s], value === NEG_INF ? 0 : Math.exp(value - logZ));
+          const value = at(query.factor.table, s);
+          bucket.set(at(space, s), value === NEG_INF ? 0 : Math.exp(value - logZ) * z);
         }
       } else {
         for (let s = 0; s < space.length; s += 1) {
-          bucket.set(space[s], query.factor.table[s] ?? 0);
+          bucket.set(at(space, s), at(query.factor.table, s));
         }
       }
     }
@@ -1143,15 +1186,16 @@ export function peel(
   const joint = new Map<string, number>();
   const jointIds = options.accumulateJoint ?? [];
   if (jointIds.length === 2) {
-    const a = index.get(jointIds[0]);
-    const b = index.get(jointIds[1]);
+    const a = index.get(at(jointIds, 0));
+    const b = index.get(at(jointIds, 1));
     if (a !== undefined && b !== undefined) {
       const keep = new Set([a, b]);
       const issues: NumericIssues = { degraded: false };
-      let fromLog = logFactors !== null;
+      const logGraph = logFactors;
+      let fromLog = logGraph !== null;
       let query = guard(() =>
-        fromLog
-          ? eliminateLog(logFactors!, keep, card, personCount, limit)
+        logGraph
+          ? eliminateLog(logGraph, keep, card, personCount, limit)
           : eliminate(factors, keep, card, personCount, limit, issues),
       );
       if (query && issues.degraded) {
@@ -1171,17 +1215,18 @@ export function peel(
         for (let entry = 0; entry < query.factor.table.length; entry += 1) {
           let rest = entry;
           for (let k = 0; k < scope.length; k += 1) {
-            const value = Math.floor(rest / strides[k]);
-            states[scope[k]] = value;
-            rest -= value * strides[k];
+            const stride = at(strides, k);
+            const value = Math.floor(rest / stride);
+            states[at(scope, k)] = value;
+            rest -= value * stride;
           }
-          const raw = query.factor.table[entry];
+          const raw = at(query.factor.table, entry);
           // The old search only ever recorded a joint pair it reached with a
           // positive weight; a zero entry means the mode is impossible, and the
           // UI must not offer an offspring risk for it.
           const weight = fromLog ? (raw === NEG_INF ? 0 : Math.exp(raw - logZ)) : raw;
           if (!(weight > 0)) continue;
-          const key = `${spaces[a][states[a] ?? 0]}|${spaces[b][states[b] ?? 0]}`;
+          const key = `${at(at(spaces, a), at(states, a))}|${at(at(spaces, b), at(states, b))}`;
           joint.set(key, (joint.get(key) ?? 0) + weight);
         }
       }

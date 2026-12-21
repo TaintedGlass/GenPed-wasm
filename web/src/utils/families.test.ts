@@ -6,6 +6,7 @@
  * relies on: invalid records are dropped, `null` stays "not recorded", and a
  * family keeps its people, couples and solver settings.
  */
+import { at } from './at';
 import { describe, expect, it } from 'vitest';
 import {
   FAMILY_STORE_KEY,
@@ -81,8 +82,8 @@ describe('family records', () => {
     expect(family.name).toBe('My family');
     // Duplicate and empty ids are dropped; "not recorded" stays null.
     expect(family.persons.map((p) => p.id)).toEqual(['A', 'B']);
-    expect(family.persons[0].affected).toBeNull();
-    expect(family.persons[0].generation).toBe(2);
+    expect(at(family.persons, 0).affected).toBeNull();
+    expect(at(family.persons, 0).generation).toBe(2);
     // Couples are de-duplicated, ordered and checked against the people.
     expect(family.couples).toEqual(['A|B']);
     expect(family.config.penetrance).toBe(1);
@@ -147,7 +148,7 @@ describe('reading the store', () => {
       }),
     );
     const store = r.status === 'ok' ? r.store : emptyFamilyStore();
-    expect(store.families[0].notes).toBe('<p>kept</p><span>s</span>');
+    expect(at(store.families, 0).notes).toBe('<p>kept</p><span>s</span>');
   });
 
   it('drops invalid records and duplicate ids, and repairs what it can', () => {
@@ -168,7 +169,7 @@ describe('reading the store', () => {
     );
     const store = r.status === 'ok' ? r.store : emptyFamilyStore();
     expect(store.families.map((family) => family.id)).toEqual(['ok']);
-    expect(store.families[0].config.penetrance).toBe(1);
+    expect(at(store.families, 0).config.penetrance).toBe(1);
     // A dangling active id falls back to the first family, not to nothing.
     expect(store.activeId).toBe('ok');
   });
@@ -269,18 +270,19 @@ describe('writing the store', () => {
     const family = createFamily({
       name: 'Twins',
       persons: [
-        person('A', { twin_id: 'B', twin_zygosity: 'MZ' }),
-        person('B', { twin_id: 'A', twin_zygosity: 'MZ' }),
-        // A half-link survives too, so the solver can warn about it.
-        person('C', { twin_id: 'D' }),
+        person('A', { twin: { id: 'B', zygosity: 'MZ' } }),
+        person('B', { twin: { id: 'A', zygosity: 'MZ' } }),
+        // A stored half-link (an id with no zygosity) is read as DZ, the way
+        // the solver already read it.
+        person('C', { twin: { id: 'D', zygosity: 'DZ' } }),
       ],
     });
     persistFamilyStore({ version: 1, families: [family], activeId: family.id }, storage);
     const r = readFamilyStoreFrom(storage);
-    const reloaded = (r.status === 'ok' ? r.store : emptyFamilyStore()).families[0];
-    expect(reloaded.persons[0]).toMatchObject({ twin_id: 'B', twin_zygosity: 'MZ' });
-    expect(reloaded.persons[1]).toMatchObject({ twin_id: 'A', twin_zygosity: 'MZ' });
-    expect(reloaded.persons[2]).toMatchObject({ twin_id: 'D', twin_zygosity: null });
+    const reloaded = at((r.status === 'ok' ? r.store : emptyFamilyStore()).families, 0);
+    expect(at(reloaded.persons, 0)).toMatchObject({ twin: { id: 'B', zygosity: 'MZ' } });
+    expect(at(reloaded.persons, 1)).toMatchObject({ twin: { id: 'A', zygosity: 'MZ' } });
+    expect(at(reloaded.persons, 2)).toMatchObject({ twin: { id: 'D', zygosity: 'DZ' } });
   });
 });
 
@@ -423,7 +425,7 @@ describe('merging two windows’ libraries', () => {
         '"overrides":{"__proto__":{"x":3,"y":4}}}],"activeId":"f1"}',
     });
     const r = readFamilyStoreFrom(storage);
-    const family = (r.status === 'ok' ? r.store : emptyFamilyStore()).families[0];
+    const family = at((r.status === 'ok' ? r.store : emptyFamilyStore()).families, 0);
     expect(family.persons.map((p) => p.id)).toEqual(['__proto__']);
     // A plain object would have set its prototype and lost the entry.
     expect(Object.keys(family.overrides)).toEqual(['__proto__']);
@@ -513,11 +515,11 @@ describe('generation upper bound (FIX-B 1)', () => {
     ]);
     // The array being normalized has 5 entries, so the importer rule
     // ([0, count]) is the storage reader's rule too.
-    expect(persons[0].generation).toBe(5);
-    expect(persons[1].generation).toBeNull();
-    expect(persons[2].generation).toBe(2);
-    expect(persons[3].generation).toBe(0);
-    expect(persons[4].generation).toBe(3);
+    expect(at(persons, 0).generation).toBe(5);
+    expect(at(persons, 1).generation).toBeNull();
+    expect(at(persons, 2).generation).toBe(2);
+    expect(at(persons, 3).generation).toBe(0);
+    expect(at(persons, 4).generation).toBe(3);
   });
 
   it('round-trips export -> import for a chart whose stored generation was hostile', () => {
@@ -529,8 +531,8 @@ describe('generation upper bound (FIX-B 1)', () => {
     // app's own file back ("must be ... between 0 and 2").
     const file = toPedigreeFile(persons, DEFAULT_CONFIG);
     const parsed = parsePedigreeFile(JSON.stringify(file));
-    expect(parsed.persons[0].generation).toBe(2);
-    expect(parsed.persons[1].generation).toBe(0);
+    expect(at(parsed.persons, 0).generation).toBe(2);
+    expect(at(parsed.persons, 1).generation).toBe(0);
   });
 
   it('caps generation at the kept count, not the raw entry count (invalid entries dropped)', () => {
@@ -539,12 +541,12 @@ describe('generation upper bound (FIX-B 1)', () => {
     // capped at the raw count (2) would export and be refused on reimport.
     const persons = normalizePersons([null, person('A', { generation: 3 })]);
     expect(persons).toHaveLength(1);
-    expect(persons[0].generation).toBeLessThanOrEqual(1);
+    expect(at(persons, 0).generation).toBeLessThanOrEqual(1);
     // Export -> import round-trips instead of being refused by the importer.
     const file = toPedigreeFile(persons, DEFAULT_CONFIG);
     const parsed = parsePedigreeFile(JSON.stringify(file));
     expect(parsed.persons).toHaveLength(1);
-    expect(parsed.persons[0].generation).toBeLessThanOrEqual(1);
+    expect(at(parsed.persons, 0).generation).toBeLessThanOrEqual(1);
   });
 
   it('caps generation at the kept count when duplicate ids are dropped', () => {
@@ -556,10 +558,10 @@ describe('generation upper bound (FIX-B 1)', () => {
       person('B', { generation: 0 }),
     ]);
     expect(persons.map((p) => p.id)).toEqual(['A', 'B']);
-    expect(persons[0].generation).toBeLessThanOrEqual(2);
+    expect(at(persons, 0).generation).toBeLessThanOrEqual(2);
     const file = toPedigreeFile(persons, DEFAULT_CONFIG);
     const parsed = parsePedigreeFile(JSON.stringify(file));
-    expect(parsed.persons[0].generation).toBeLessThanOrEqual(2);
+    expect(at(parsed.persons, 0).generation).toBeLessThanOrEqual(2);
   });
 });
 
@@ -596,7 +598,7 @@ describe('person-count cap on stored charts (FIX-B 2)', () => {
     );
     expect(read).toMatchObject({ status: 'ok', tooMany: false });
     if (read.status !== 'ok') throw new Error('expected a readable store');
-    expect(read.store.families[0].persons).toHaveLength(MAX_STORED_PERSONS);
+    expect(at(read.store.families, 0).persons).toHaveLength(MAX_STORED_PERSONS);
   });
 
   it('surfaces tooMany through the boot result', () => {
@@ -632,7 +634,7 @@ describe('declared markers from storage (FIX-B 4 reader)', () => {
         },
       },
     ]);
-    expect(kept[0].haplotype?.members).toEqual([
+    expect(at(kept, 0).haplotype?.members).toEqual([
       { markerId: 'rs1', diseaseAllele: 'ALT' },
       { markerId: 'rs2', diseaseAllele: 'REF' },
     ]);
@@ -650,6 +652,29 @@ describe('declared markers from storage (FIX-B 4 reader)', () => {
     expect(kept).toEqual([
       { markerId: 'rs1', diseaseAllele: 'ALT', errorRate: 0.01 },
     ]);
+  });
+
+  it('drops a non-finite minQuality from a declaration and from a haplotype member', () => {
+    // JSON `1e999` parses to Infinity. Kept, it would be a quality floor no
+    // call can clear, so the marker would contribute nothing instead of its
+    // calls being read at the default floor.
+    const kept = normalizeDeclaredMarkers([
+      {
+        markerId: 'rs1',
+        diseaseAllele: 'ALT',
+        minQuality: Number.POSITIVE_INFINITY,
+        haplotype: {
+          members: [
+            { markerId: 'rs2', diseaseAllele: 'REF', minQuality: Number.POSITIVE_INFINITY },
+            { markerId: 'rs3', diseaseAllele: 'ALT', minQuality: 20 },
+          ],
+        },
+      },
+    ]);
+    expect(kept[0]).not.toHaveProperty('minQuality');
+    expect(at(at(kept, 0).haplotype?.members ?? [], 0)).not.toHaveProperty('minQuality');
+    // A finite floor survives: only the non-finite value is dropped.
+    expect(at(at(kept, 0).haplotype?.members ?? [], 1).minQuality).toBe(20);
   });
 });
 
@@ -685,8 +710,8 @@ describe('merge edge cases', () => {
     // f1's 1e999 updatedAt normalised down to its createdAt (1), so the
     // tombstone (2) suppresses it at read time instead of booting it.
     expect(parsed.families.map((entry) => entry.id)).toEqual(['f2']);
-    expect(parsed.families[0].createdAt).toBeGreaterThan(0);
-    expect(parsed.families[0].updatedAt).toBe(parsed.families[0].createdAt);
+    expect(at(parsed.families, 0).createdAt).toBeGreaterThan(0);
+    expect(at(parsed.families, 0).updatedAt).toBe(at(parsed.families, 0).createdAt);
     expect(parsed.deleted).toEqual({ f1: 2 });
     expect(mergeFamilyStores(parsed, parsed).families.map((entry) => entry.id)).toEqual(['f2']);
   });
@@ -765,7 +790,7 @@ describe('merge edge cases', () => {
     expect(reads).toBe(1);
     // A local write or another window's storage event drops the cache.
     cache.invalidate();
-    expect(cache.get()[0].workbenchId).toBe('wb-1');
+    expect(at(cache.get(), 0).workbenchId).toBe('wb-1');
     expect(reads).toBe(2);
   });
 });

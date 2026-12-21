@@ -8,15 +8,21 @@
  * which marker is in force instead of implying that every call is used.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import type { AnalysisReport, InheritanceMode, Person } from '../types/genetics';
+import type {
+  AnalysisReport,
+  GenotypeProbability,
+  InheritanceMode,
+  Person,
+} from '../types/genetics';
 import { MODES, phenotypeLabel, topGenotype } from '../types/genetics';
+import { callGenotype } from '../types/genomics';
 import { PAGE_SIZE, type GenomicsApi } from '../genomics/useGenomics';
 import { WorkspaceInfo } from './WorkspaceInfo';
 import { genotypeDistribution } from '../genomics/filters';
 import { loadGeneCatalogue } from '../genomics/catalogue';
 import { formatPercentCell } from '../utils/percent';
 import { plural } from '../utils/plural';
-import { modeStatusSummary } from '../utils/modeStatus';
+import { modeStatusOf, modeStatusSummary } from '../utils/modeStatus';
 import type { DosageTable } from '../genomics/markerEvidence';
 import {
   declarationCovers,
@@ -36,6 +42,7 @@ import { GxEmpty, GenomicFilterBar, statusChip } from './GenomicControls';
 import { MarkerTable } from './MarkerTable';
 import { useMarkerRead } from './useMarkerRead';
 import { EvidenceWizard, type EvidenceWizardStep } from './EvidenceWizard';
+import { registerPersonLabels, unregisterPersonLabels } from '../genomics/evidenceWorkflow';
 
 interface Props {
   api: GenomicsApi;
@@ -92,6 +99,7 @@ export function InheritanceWorkspace({
     { mode: InheritanceMode; genes: string[] }[]
   >([]);
   const segregationRef = useRef<HTMLDivElement | null>(null);
+  const drilldownRef = useRef<HTMLDivElement | null>(null);
 
   // The marker table is long, so a click on a row can open its answer two
   // screens below. Bring the block into view and move focus into it, or the
@@ -103,6 +111,26 @@ export function InheritanceWorkspace({
     node.scrollIntoView({ block: 'start' });
     node.querySelector<HTMLElement>('h4')?.focus();
   }, [openMarker]);
+
+  // The drilldown is inserted together with its content inside a live region,
+  // which is not reliably announced. Move focus to its heading, as the
+  // segregation block above does, so the open is both heard and reachable.
+  useEffect(() => {
+    if (!drilldown) return;
+    drilldownRef.current?.querySelector<HTMLElement>('h4')?.focus();
+  }, [drilldown]);
+
+  // The evidence wizard hands the validator calls, not people, so the sentences
+  // it builds would otherwise name store ids. Register this chart's labels by
+  // scope for the wizard's lifetime; an edit refreshes them and unmounting
+  // drops them.
+  useEffect(() => {
+    registerPersonLabels(
+      api.scope,
+      new Map(persons.map((person) => [person.id, person.label])),
+    );
+    return () => unregisterPersonLabels(api.scope);
+  }, [api.scope, persons]);
   /** Hooks run before the early return below, or the count changes between renders. */
   const weightToggleId = useId();
   // Above the no-dataset return: a hook after it would run only once a dataset
@@ -161,11 +189,11 @@ export function InheritanceWorkspace({
           </div>
         </header>
         <GxEmpty
-          title="No dataset loaded"
-          hint="Import a genotype table to compare observed calls with the genotypes the solver infers. The pedigree screen is unchanged by this: it works from phenotypes alone."
+          title="No dataset is loaded"
+          hint="Import genotype data to compare observed calls with the genotypes the solver infers. The pedigree screen is unchanged by this: it works from phenotypes alone."
           action={
             <button type="button" className="primary-button" onClick={onOpenImport}>
-              Import genotype table
+              Import genotype data
             </button>
           }
         />
@@ -175,7 +203,11 @@ export function InheritanceWorkspace({
 
   const distribution = genotypeDistribution(markerRead.rows);
   const bayes = log10BayesFactors(
-    report.modes.map((entry) => ({ mode: entry.mode, logLikelihood: entry.logLikelihood })),
+    report.modes.map((entry) => ({
+      mode: entry.mode,
+      logLikelihood: entry.logLikelihood,
+      status: modeStatusOf(entry),
+    })),
   );
   /**
    * The declared entry covering the open marker, if any.
@@ -200,6 +232,21 @@ export function InheritanceWorkspace({
     : null;
   const bayesSpread = bayesSpreadOf(bayes, BAYES_SPAN);
   const modelsTied = isTied(bayes, BAYES_SPAN);
+  /**
+   * Best-supported model first.
+   *
+   * `log10BayesFactors` returns rows in the solver's fixed model order, so an
+   * unranked chart could put a ruled-out model above the leader with a
+   * full-length bar. Ranked models sort by their factor, highest first (the
+   * leader is 0); models with no factor at all (ruled out or too complex)
+   * follow every ranked one, keeping their relative order from the stable sort.
+   */
+  const rankedBayes = [...bayes].sort((a, b) => {
+    if (a.log10BF === null || b.log10BF === null) {
+      return a.log10BF === b.log10BF ? 0 : a.log10BF === null ? 1 : -1;
+    }
+    return b.log10BF - a.log10BF;
+  });
   /** One row per declared call the solver actually read, for the drilldown. */
   const drillRows = evidence.flatMap((entry) => {
     const table = dosage.get(entry.markerId);
@@ -313,7 +360,7 @@ export function InheritanceWorkspace({
             {api.dataset.markerCount === 1 ? '' : 's'} ·{' '}
             {api.dataset.callCount.toLocaleString()} call
             {api.dataset.callCount === 1 ? '' : 's'} · {meta?.name ?? focusedMode} · solver reading{' '}
-            <strong>{modeStatusSummary(mode?.status)}</strong>
+            <strong>{modeStatusSummary(mode ? modeStatusOf(mode) : undefined)}</strong>
           </p>
         </div>
       </header>
@@ -384,6 +431,7 @@ export function InheritanceWorkspace({
                   <button
                     type="button"
                     className="text-button"
+                    aria-label={`Inspect ${entry.markerId}`}
                     onClick={() => setOpenMarker(entry.markerId)}
                   >
                     Inspect
@@ -391,6 +439,7 @@ export function InheritanceWorkspace({
                   <button
                     type="button"
                     className="text-button"
+                    aria-label={`Remove ${entry.markerId} from declared evidence`}
                     onClick={() =>
                       onEvidence(evidence.filter((item) => item.markerId !== entry.markerId))
                     }
@@ -435,10 +484,12 @@ export function InheritanceWorkspace({
           waits for a report. */}
       {bayes.length > 0 && (
         <>
-          {/* Ranked bars, not a table: length is how many decades of evidence separate a
-            model from the best one, so the gap is visible before it is read. The best
-            supported model carries the accent and everything else is neutral; models
-            that tie for best share the accent, because both of them do lead. */}
+          {/* Ranked bars, not a table: bar length is support, so the best model
+            fills its track and a model six or more decades behind empties its
+            own, making the ranking visible before it is read. The best
+            supported model carries the accent and everything else is neutral;
+            models that tie for best share the accent, because both of them do
+            lead. */}
           <div className="gx-bayes">
             <div className="gx-bayes-head">
             <h3 className="gx-subhead">How much the data favour each model</h3>
@@ -446,18 +497,22 @@ export function InheritanceWorkspace({
               log10 Bayes factor, relative to the best-supported model ·{' '}
               {modelsTied
                 ? `spread across the ${bayes.length} models`
-                : `0 to ${BAYES_SPAN}+ decades below it`}
+                : `bar length is support · 0 to ${BAYES_SPAN}+ decades below it`}
             </span>
             </div>
             <ol
               className="gx-bayes-list"
               aria-label="log10 Bayes factor, relative to the best-supported model"
             >
-            {bayes.map((entry) => {
+            {rankedBayes.map((entry) => {
               const ruledOut = entry.log10BF === null;
               const decades = ruledOut || entry.log10BF === null
                 ? BAYES_SPAN
                 : Math.min(BAYES_SPAN, Math.abs(entry.log10BF));
+              // The bar is support, not distance: the leader (0 decades below
+              // the best) fills the track, and a model at the span or beyond
+              // empties it, so the longest bar belongs to the best model.
+              const support = (BAYES_SPAN - decades) / BAYES_SPAN;
               const leads = entry.log10BF === 0;
               return (
                 <li
@@ -489,17 +544,19 @@ export function InheritanceWorkspace({
                     <span className="gx-bayes-track">
                       <span
                         className="gx-bayes-fill"
-                        style={{ width: `${(decades / BAYES_SPAN) * 100}%` }}
+                        style={{ width: `${support * 100}%` }}
                       />
                     </span>
                   )}
                   <span className="gx-bayes-value is-numeric">
-                    {formatLog10BF(entry.log10BF)}
+                    {formatLog10BF(entry.log10BF, entry.status)}
                   </span>
                   {/* When the models are tied the same sentence would repeat six
                       times, and the note under the chart already says it once. */}
                   {modelsTied ? null : (
-                    <span className="gx-bayes-reading">{describeBayesFactor(entry.log10BF)}</span>
+                    <span className="gx-bayes-reading">
+                      {describeBayesFactor(entry.log10BF, entry.status)}
+                    </span>
                   )}
                 </li>
               );
@@ -516,9 +573,9 @@ export function InheritanceWorkspace({
       )}
 
       {drilldown && (
-        <div className="gx-drilldown" aria-live="polite">
+        <div className="gx-drilldown" aria-live="polite" ref={drilldownRef}>
           <div className="gx-drilldown-head">
-            <h4>
+            <h4 tabIndex={-1}>
               Calls behind {MODES.find((meta) => meta.id === focusedMode)?.name ?? focusedMode}
             </h4>
             <button type="button" className="text-button" onClick={() => setDrilldown(false)}>
@@ -597,6 +654,16 @@ export function InheritanceWorkspace({
             const summary = api.individualSummary(person.id);
             const posterior = mode?.individuals.find((entry) => entry.id === person.id);
             const top = topGenotype(posterior?.posteriors ?? []);
+            // `topGenotype` also returns null for a real genotype below the
+            // printing floor, so it alone cannot tell "impossible" from "tiny".
+            // Keep the best positive entry to print it rather than deny it.
+            const topPositive =
+              posterior?.posteriors.reduce<GenotypeProbability | null>(
+                (best, entry) =>
+                  entry.prob > 0 && (best === null || entry.prob > best.prob) ? entry : best,
+                null,
+              ) ?? null;
+            const topShown = top ?? topPositive;
             return (
               <tr
                 key={person.id}
@@ -618,7 +685,19 @@ export function InheritanceWorkspace({
                 <td data-label="Observed calls" className="is-numeric">{summary?.markers.toLocaleString() ?? '—'}</td>
                 <td data-label="Completeness" className="is-numeric">{formatPercentCell(summary?.completeness ?? null, { indicateBelow: false })}</td>
                 <td data-label="Inferred genotype">
-                  {top ? `${top.label} ${formatPercentCell(top.prob)}` : <span className="gx-muted">no possible genotype</span>}
+                  {topShown ? (
+                    <>
+                      {topShown.label}{' '}
+                      <span className="is-numeric">{formatPercentCell(topShown.prob)}</span>
+                    </>
+                  ) : posterior ? (
+                    <span className="gx-muted">no possible genotype</span>
+                  ) : (
+                    <span className="gx-muted">
+                      {mode ? 'not in this report' : 'not screened yet'}
+                    </span>
+                  )}
+                  {' '}
                   <span className="gx-inferred-tag">inferred</span>
                 </td>
                 {/* A missing posterior is not a zero risk, and 0% carrier is not
@@ -680,7 +759,6 @@ export function InheritanceWorkspace({
                   <button
                     type="button"
                     className={declared ? 'text-button' : 'small-button'}
-                    aria-pressed={declared}
                     title={
                       declared
                         ? `Stop reading ${marker.label} as evidence`
@@ -852,7 +930,7 @@ export function InheritanceWorkspace({
                   {persons.find((person) => person.id === row.call.individualId)?.label ??
                     row.call.individualId}
                 </span>
-                {statusChip(row.call.status, row.call.genotype)}
+                {statusChip(row.call.status, callGenotype(row.call))}
                 <span className="gx-observed-tag">observed</span>
               </li>
             ))}
@@ -876,6 +954,11 @@ export function InheritanceWorkspace({
                   ? `, quality floor ${declaredEntry.minQuality}`
                   : ''}
                 {weighByQuality ? ', weighted per call' : ''}.
+              </p>
+            )}
+            {declaredHere && !declaredTable && (
+              <p className="gx-muted gx-small">
+                {openMarker} is declared as evidence, but its calls have not been read yet.
               </p>
             )}
             {declaredHere && declaredTable && declaredTable.warnings.length > 0 && (

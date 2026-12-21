@@ -15,13 +15,14 @@
  */
 
 import { analyzePedigree } from './genetics';
-import { isUsableReport, sanitiseInput } from '../wasm/sanitise';
+import { isUsableReport, normaliseReport, sanitiseInput } from '../wasm/sanitise';
 import type {
   AnalysisReport,
   InheritanceMode,
   ModeStatus,
   PedigreeInput,
 } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 export type WorkerEngine = 'wasm' | 'typescript';
 
@@ -116,7 +117,10 @@ export async function solvePedigree(input: PedigreeInput): Promise<SolveOutcome>
           glue.evaluate_pedigree(JSON.stringify(sanitiseInput(input))),
         ) as unknown;
         if (isUsableReport(report)) {
-          return { report, engine: 'wasm' };
+          // The wire shape can carry null for an impossible model; narrow it
+          // here, so every reply from this worker is already normalised.
+          const normalised = normaliseReport(report);
+          if (normalised) return { report: normalised, engine: 'wasm' };
         }
         console.warn(
           'The Wasm solver returned an unexpected report in the worker; using the reference engine.',
@@ -163,13 +167,10 @@ export function summariseReport(
             : mode.individuals.find((person) => person.id === targetId);
       return {
         mode: mode.mode,
-        status: mode.status,
-        // JSON cannot carry -Infinity, so the Wasm report sends null for a
-        // ruled-out model; the live summary keeps the internal value.
-        logLikelihood:
-          typeof mode.logLikelihood === 'number'
-            ? mode.logLikelihood
-            : Number.NEGATIVE_INFINITY,
+        status: modeStatusOf(mode),
+        // The report is normalised before it reaches a summary, so a ruled-out
+        // model already carries -Infinity rather than the wire's null.
+        logLikelihood: mode.logLikelihood,
         carrierRisk: focused ? focused.carrierRisk : null,
       };
     }),

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { analyzePedigree } from './genetics';
 import type { InheritanceMode, ModeReport, PedigreeInput, Person } from '../types/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 function person(
   id: string,
@@ -56,17 +57,20 @@ const modeOf = (reports: ModeReport[], want: InheritanceMode): ModeReport => {
 describe('a declared marker as evidence', () => {
   it('leaves the phenotype-only reading untouched when no dosages are set', () => {
     const modes = solve();
-    expect(modeOf(modes, 'AutosomalRecessive').status).toBe('Compatible');
-    expect(modeOf(modes, 'AutosomalDominant').status).toBe('RuledOut');
+    expect(modeStatusOf(modeOf(modes, 'AutosomalRecessive'))).toBe('Compatible');
+    expect(modeStatusOf(modeOf(modes, 'AutosomalDominant'))).toBe('RuledOut');
   });
 
   it('rules out recessive when an unaffected parent is homozygous for the disease allele', () => {
     const modes = solve({ marker_evidence: [{ observed_dosages: { F: 2 }, error_rate: 0 }] });
     const ar = modeOf(modes, 'AutosomalRecessive');
-    expect(ar.status).toBe('RuledOut');
+    expect(modeStatusOf(ar)).toBe('RuledOut');
     expect(ar.strictFeasible).toBe(false);
     expect(ar.currentFeasible).toBe(false);
-    expect(Number.isFinite(ar.logLikelihood)).toBe(false);
+    // Exactly impossible, not merely non-finite: a NaN likelihood is the
+    // failure the report normaliser exists to reject, and it would satisfy a
+    // bare isFinite check.
+    expect(ar.logLikelihood).toBe(Number.NEGATIVE_INFINITY);
   });
 
   it('lets a per-call error rate soften the call instead of flipping the model', () => {
@@ -84,12 +88,21 @@ describe('a declared marker as evidence', () => {
     );
     expect(Number.isFinite(withCall.logLikelihood)).toBe(true);
     expect(withCall.logLikelihood).toBeLessThanOrEqual(clean.logLikelihood);
-    expect(withCall.status).toBe('Compatible');
+    expect(modeStatusOf(withCall)).toBe('Compatible');
   });
 
   it('drops a dosage the model cannot hold, and a person who is not in the chart', () => {
-    const modes = solve({ marker_evidence: [{ observed_dosages: { nobody: 2, F: 7 }, error_rate: 0 }] });
-    expect(modeOf(modes, 'AutosomalRecessive').status).toBe('Compatible');
+    // 7 is deliberately outside the type: a stale stored payload can carry it,
+    // and the solver must drop it rather than misread it.
+    const modes = solve({
+      marker_evidence: [
+        {
+          observed_dosages: { nobody: 2, F: 7 } as unknown as Record<string, 0 | 1 | 2>,
+          error_rate: 0,
+        },
+      ],
+    });
+    expect(modeStatusOf(modeOf(modes, 'AutosomalRecessive'))).toBe('Compatible');
   });
 
   it('moves the posteriors, not only the verdict', () => {
@@ -131,7 +144,7 @@ describe('a declared marker as evidence', () => {
     );
     // A heterozygous affected child cannot come from two unaffected parents
     // under a clean recessive reading.
-    expect(Number.isFinite(withCall.logLikelihood)).toBe(false);
-    expect(withCall.status).toBe('RuledOut');
+    expect(withCall.logLikelihood).toBe(Number.NEGATIVE_INFINITY);
+    expect(modeStatusOf(withCall)).toBe('RuledOut');
   });
 });

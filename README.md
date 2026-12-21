@@ -43,6 +43,15 @@ runtime.
 
 Once the app has loaded it works entirely offline; there is no service worker, so reloading while fully offline needs the local server running again.
 
+**Fonts and scientific glyphs.** Public Sans and JetBrains Mono are shipped as self-hosted
+Latin subsets. They omit a few scientific characters (for example superscript A/a, φ, ≥ and ≤).
+The CSS stacks and the SVG export attrs fall back to symbol-capable system families
+(Segoe UI Symbol, Apple Symbols, DejaVu Sans/Mono, Noto Sans/Noto Sans Mono and
+Noto Sans Symbols2), so those glyphs are borrowed from the system instead of rendering as tofu
+where one of those families exists. The source `.ttf`/`.otf` files are not in this repository,
+so the subsets are shipped as-is and cannot be rebuilt here; on a machine with none of these
+fallback families a missing glyph may still show as a box.
+
 ### The Rust/Wasm solver
 
 The solver core is a Rust crate in `solver-core/`. It is the engine the app actually runs; the
@@ -256,15 +265,18 @@ There is deliberately no backend, database, analytics, or remote font/CDN depend
 
 ## Deploy
 
-`.github/workflows/pages.yml` publishes the web app to GitHub Pages on every push to `master`, and
-on demand from the Actions tab. It installs `web/` with `bun install --frozen-lockfile`, runs `bun run build`, uploads
-`web/dist` as the Pages artifact, and deploys it with `actions/deploy-pages`. The app is static, so
-there is no server to configure; enable *Settings → Pages → Build and deployment → Source: GitHub
-Actions* once in the repository.
+`.github/workflows/pages.yml` publishes the web app to GitHub Pages after the CI workflow
+succeeds on `master` (it runs on CI completion, not on the push itself), and on demand from the
+Actions tab; a manual dispatch may deploy any ref. It checks out the commit CI validated,
+installs `web/` with `bun install --frozen-lockfile`, runs `bun run build`, uploads
+`web/dist` as the Pages artifact, and deploys it with `actions/deploy-pages`. The app is static,
+so there is no server to configure; enable *Settings → Pages → Build and deployment → Source:
+GitHub Actions* once in the repository.
 
-The workflow assumes the site is served from the domain root. If it is served from a project
-subpath, set `base` in `web/vite.config.ts` to that subpath before deploying, or the hashed assets
-will be requested from the wrong path.
+The app needs no base path: `web/vite.config.ts` sets Vite's `base` to `'./'`, so the build requests
+its assets relatively and works both at the domain root and under a project subpath such as
+`/genped-wasm/`. It is a single page with no history-API deep links, so relative URLs resolve
+correctly without a per-deployment setting.
 
 ## Model assumptions
 
@@ -296,7 +308,7 @@ The engine is a reference implementation for teaching and analysis, not a clinic
    `modes`, `inference`, `presets`) with `evaluate_pedigree(payload_json)` returning the same report
    JSON. The TypeScript engine stays as the reference implementation, and both are cross-checked
    against the same fixtures.
-2. **Wasm boundary hardening** — done: `Result<JsValue, JsValue>` at every export, panic hook,
+2. **Wasm boundary hardening** — done: `Result<String, JsValue>` from the Wasm export, panic hook,
    config clamping, separate hashed `.wasm` asset, and a graceful fallback banner if the module
    fails to load.
 3. **Broader validation** — done: hand-solved case histories in `docs/validation-cases.md`, the

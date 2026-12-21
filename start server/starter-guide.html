@@ -135,6 +135,19 @@
       }
       .copy:hover { background: var(--accent-soft); }
       .copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      /* Announced by screen readers but not shown: the copy confirmation is
+         otherwise only the button text changing. */
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+      }
       section { margin-bottom: 40px; }
       .cards {
         display: grid;
@@ -338,6 +351,7 @@
           <span>The files live in</span>
           <code class="path" id="folder-path">&hellip;</code>
           <button class="copy" id="copy-path" type="button">Copy path</button>
+          <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
         </div>
         <div class="cards" id="cards">
           <article class="card" data-os="windows">
@@ -415,9 +429,13 @@
       <details class="terminal">
         <summary>Prefer the terminal?</summary>
         <pre><code>cd web
-npm install
-npm run start</code></pre>
-        <p>Or <code>npm run dev</code>, then open the URL Vite prints (by default <code>http://localhost:5173</code>).</p>
+bun install
+bun run dev</code></pre>
+        <p>
+          Then open the URL Vite prints (by default <code>http://localhost:5173</code>).
+          For the production build instead, run <code>bun run build</code> first, then
+          <code>bun run start</code>.
+        </p>
       </details>
 
       <footer>
@@ -454,6 +472,7 @@ npm run start</code></pre>
         })();
         document.getElementById('folder-path').textContent = folderPath;
         const copy = document.getElementById('copy-path');
+        const copyStatus = document.getElementById('copy-status');
         copy.addEventListener('click', async () => {
           try {
             await navigator.clipboard.writeText(folderPath);
@@ -466,8 +485,12 @@ npm run start</code></pre>
             field.remove();
           }
           copy.textContent = 'Copied';
+          // The button text change alone is not announced: say it in the live
+          // region so a screen reader hears the confirmation too.
+          copyStatus.textContent = 'Folder path copied to the clipboard.';
           window.setTimeout(() => {
             copy.textContent = 'Copy path';
+            copyStatus.textContent = '';
           }, 1600);
         });
 

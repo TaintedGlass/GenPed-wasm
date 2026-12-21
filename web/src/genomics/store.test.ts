@@ -1,3 +1,4 @@
+import { at, entry } from '../utils/at';
 import { describe, expect, it, vi } from 'vitest';
 import { applySampleMap, parseGenomicFile } from './import';
 import {
@@ -9,7 +10,7 @@ import {
   runQuery,
 } from './store';
 import type { AppliedImport } from './import';
-import type { GenotypeCall, Marker } from '../types/genomics';
+import { callGenotype, type GenotypeCall, type Marker } from '../types/genomics';
 import { EMPTY_FILTER, type GenomicFilter } from './filters';
 
 const CSV = `rsid,chromosome,position,gene,ref,alt,assembly,A,B,C
@@ -55,11 +56,11 @@ describe('store: dataset and provenance', () => {
   it('summarises each individual with completeness from their own cells', async () => {
     const { store } = await seededStore();
     const { summaries } = await store.load();
-    expect(summaries.p1).toMatchObject({ markers: 4, completeness: 0.75 });
-    expect(summaries.p1.byStatus).toMatchObject({ Called: 3, NotTested: 1 });
-    expect(summaries.p2.byStatus).toMatchObject({ Called: 2, NoCall: 1, Missing: 1 });
-    expect(summaries.p2.completeness).toBe(0.5);
-    expect(summaries.p3.byStatus).toMatchObject({ Called: 4, Missing: 0, NotTested: 0 });
+    expect(entry(summaries, 'p1')).toMatchObject({ markers: 4, completeness: 0.75 });
+    expect(entry(summaries, 'p1').byStatus).toMatchObject({ Called: 3, NotTested: 1 });
+    expect(entry(summaries, 'p2').byStatus).toMatchObject({ Called: 2, NoCall: 1, Missing: 1 });
+    expect(entry(summaries, 'p2').completeness).toBe(0.5);
+    expect(entry(summaries, 'p3').byStatus).toMatchObject({ Called: 4, Missing: 0, NotTested: 0 });
   });
 });
 
@@ -79,7 +80,7 @@ describe('store: queries', () => {
       sortKey: 'markerId',
     });
     expect(page.rows).toHaveLength(2);
-    expect(page.rows[0].marker).toMatchObject({ rsid: 'rs1', gene: 'BRCA1', ref: 'A' });
+    expect(at(page.rows, 0).marker).toMatchObject({ rsid: 'rs1', gene: 'BRCA1', ref: 'A' });
     expect(page.total).toBe(4);
     expect(page.truncated).toBe(false);
   });
@@ -155,11 +156,12 @@ describe('store: queries', () => {
     expect(page.rows).toHaveLength(5);
   });
 
-  it('caps the collect set and says the sort was truncated', async () => {
+  it('caps the calls it returns but still counts every match', async () => {
     const { store } = await seededStore();
     const collected = await store.collect(EMPTY_FILTER, 2);
     expect(collected.calls).toHaveLength(2);
     expect(collected.total).toBe(12);
+    expect(collected.scanned).toBe(12);
   });
 });
 
@@ -168,7 +170,7 @@ describe('store: marker genotype distribution', () => {
     const { store } = await seededStore();
     const page = await runQuery(store, filter({ markerId: 'rs2' }), { limit: 10 });
     expect(page.total).toBe(3);
-    expect(page.rows.map((row) => [row.call.individualId, row.call.genotype, row.call.status])).toEqual([
+    expect(page.rows.map((row) => [row.call.individualId, callGenotype(row.call), row.call.status])).toEqual([
       ['p1', 'CC', 'Called'],
       ['p2', null, 'NoCall'],
       ['p3', 'TT', 'Called'],
@@ -223,7 +225,7 @@ describe('store: replacement and reset', () => {
       sortKey: 'position',
       sortDir: 'desc',
     });
-    expect(descending.calls[0].position).toBe(117548628);
+    expect(at(descending.calls, 0).position).toBe(117548628);
   });
 
   it('reports a window cut short by the collect cap', async () => {
@@ -321,8 +323,8 @@ describe('one workbench per chart', () => {
 
     const mine = await firstPage(a);
     expect(mine.calls).toHaveLength(1);
-    expect(mine.calls[0].genotype).toBe('AA');
-    expect(mine.calls[0].scope).toBe('family-a');
+    expect(callGenotype(at(mine.calls, 0))).toBe('AA');
+    expect(at(mine.calls, 0).scope).toBe('family-a');
     expect((await a.load()).dataset?.name).toBe('a.csv');
 
     expect((await b.load()).dataset?.name).toBe('b.csv');
@@ -336,8 +338,8 @@ describe('one workbench per chart', () => {
     const b = new MemoryGenomicStore('family-b', db);
     await a.replace(applied('rs1', 'AA'), { name: 'a.csv', sampleMap: {} });
     await b.replace(applied('rs1', 'GG'), { name: 'b.csv', sampleMap: {} });
-    expect((await firstPage(a)).calls[0].id).toBe('8:family-a:3:rs1:n1');
-    expect((await firstPage(b)).calls[0].id).toBe('8:family-b:3:rs1:n1');
+    expect(at((await firstPage(a)).calls, 0).id).toBe('8:family-a:3:rs1:n1');
+    expect(at((await firstPage(b)).calls, 0).id).toBe('8:family-b:3:rs1:n1');
     // One database, two rows: neither replaced the other.
     expect(db.calls).toHaveLength(2);
   });
@@ -377,7 +379,7 @@ describe('one workbench per chart', () => {
     expect(adopted.dataset?.name).toBe('old.csv');
     // The adopted dataset is a library record now; the chart keeps the mapping.
     expect(adopted.attachment).toMatchObject({ scope: 'family-a', sampleMap: {} });
-    expect((await firstPage(chart)).calls[0].id).toBe('8:family-a:3:rs1:n1');
+    expect(at((await firstPage(chart)).calls, 0).id).toBe('8:family-a:3:rs1:n1');
     // The legacy bucket is empty afterwards, so it cannot be adopted twice.
     expect(await chart.legacy()).toBeNull();
     expect(await chart.adoptLegacy()).toBe(0);
@@ -500,6 +502,23 @@ describe('dataset library', () => {
     expect((await b.load()).dataset).toBeNull();
     expect((await b.listDatasets()).map((dataset) => dataset.id)).toEqual([id]);
     expect((await b.getDataset(id))?.name).toBe('a.csv');
+  });
+
+  it('reuses one library record when the same import is stored twice', async () => {
+    const db = new MemoryDatabase();
+    const store = new MemoryGenomicStore('family-a', db);
+    const data = applied([['rs1', 'n1']]);
+    const meta = { name: 'same.csv', sampleMap: { S1: 'n1' } };
+
+    const first = await store.replace(data, meta);
+    const second = await store.replace(data, meta);
+
+    // The content fingerprint identifies the dataset, so a re-import replaces
+    // its rows instead of stacking a second copy of the same file.
+    expect(second.dataset?.id).toBe(first.dataset?.id);
+    expect(await store.listDatasets()).toHaveLength(1);
+    expect(db.datasetCalls.get(first.dataset!.id)).toHaveLength(1);
+    expect(db.datasetMarkers.get(first.dataset!.id)).toHaveLength(1);
   });
 
   it('attaches an existing dataset to another chart with its own mapping', async () => {

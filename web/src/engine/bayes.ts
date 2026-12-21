@@ -10,17 +10,28 @@
  * `log10` rather than `log`: the numbers are read by people, and a factor of
  * 10 vs 1000 should be readable at a glance.
  */
-import type { InheritanceMode } from '../types/genetics';
+import type { InheritanceMode, ModeStatus } from '../types/genetics';
 
 export interface ModeLikelihood {
   mode: InheritanceMode;
   /** Natural log of P(data | model), as the solver reported it. */
   logLikelihood: number;
+  /**
+   * The solver's verdict for this model, when the caller has one.
+   *
+   * A ruled-out mode can still carry a finite core-only likelihood (the
+   * number before the phenotype is applied), and a refused peel can carry
+   * `-Infinity` with status `TooComplex`. Without the verdict both would be
+   * ranked as if they had been computed.
+   */
+  status?: ModeStatus;
 }
 
 export interface ModeBayesFactor {
   mode: InheritanceMode;
   logLikelihood: number;
+  /** The solver's verdict, carried through for wording and rendering. */
+  status?: ModeStatus;
   /**
    * log10 of P(data | model) / P(data | best model), so the best model is 0.
    * `null` when this model leaves the data impossible and the best does not:
@@ -29,23 +40,38 @@ export interface ModeBayesFactor {
   log10BF: number | null;
 }
 
+/**
+ * True when a model's likelihood can be compared: it was computed and the
+ * solver did not rule it out. Models with no verdict keep the old behaviour.
+ */
+function isRankable(entry: ModeLikelihood): boolean {
+  if (entry.status === 'RuledOut' || entry.status === 'TooComplex') return false;
+  return Number.isFinite(entry.logLikelihood);
+}
+
 /** log10 Bayes factors, normalised to the best-supported model. */
 export function log10BayesFactors(entries: ModeLikelihood[]): ModeBayesFactor[] {
-  const finite = entries.map((entry) => entry.logLikelihood).filter((value) => Number.isFinite(value));
+  const finite = entries.filter(isRankable).map((entry) => entry.logLikelihood);
   const best = finite.length > 0 ? Math.max(...finite) : Number.NEGATIVE_INFINITY;
 
   return entries.map((entry) => {
-    if (!Number.isFinite(entry.logLikelihood)) {
-      return { mode: entry.mode, logLikelihood: entry.logLikelihood, log10BF: null };
+    const base = {
+      mode: entry.mode,
+      logLikelihood: entry.logLikelihood,
+      ...(entry.status === undefined ? {} : { status: entry.status }),
+    };
+    if (!isRankable(entry)) {
+      // A ruled-out or unevaluated model has no factor; the verdict decides
+      // the wording, not the (possibly finite) core likelihood.
+      return { ...base, log10BF: null };
     }
     if (!Number.isFinite(best)) {
       // Every model is impossible: there is nothing to normalise against.
-      return { mode: entry.mode, logLikelihood: entry.logLikelihood, log10BF: null };
+      return { ...base, log10BF: null };
     }
     // Same log base as the solver's report, so the ratio is a difference.
     return {
-      mode: entry.mode,
-      logLikelihood: entry.logLikelihood,
+      ...base,
       log10BF: (entry.logLikelihood - best) / Math.LN10,
     };
   });
@@ -79,9 +105,12 @@ export function isTied(entries: ModeBayesFactor[], span: number, threshold = 0.5
  * How a Bayes factor is printed. A value inside the printed precision is a
  * tie, and `-0.00` reads as a number that went wrong rather than a number that
  * is zero.
+ *
+ * `status` separates "the model is ruled out" from "the model was never
+ * computed" (a refused peel is `TooComplex`, not impossible).
  */
-export function formatLog10BF(log10BF: number | null): string {
-  if (log10BF === null) return 'ruled out';
+export function formatLog10BF(log10BF: number | null, status?: ModeStatus): string {
+  if (log10BF === null) return status === 'TooComplex' ? 'too complex' : 'ruled out';
   return (Math.abs(log10BF) < 0.005 ? 0 : log10BF).toFixed(2);
 }
 
@@ -93,9 +122,15 @@ export function formatLog10BF(log10BF: number | null): string {
  * beyond) but the printed words stop at "strongly less likely": this app
  * never upgrades a band into a verdict, so no stronger adverb is used no
  * matter how extreme the factor (README's honesty policy).
+ *
+ * `status` keeps an unevaluated model from being called impossible: only a
+ * model the solver actually ruled out gets the "impossible" wording.
  */
-export function describeBayesFactor(log10BF: number | null): string {
-  if (log10BF === null) return 'no likelihood: the observations are impossible under this model';
+export function describeBayesFactor(log10BF: number | null, status?: ModeStatus): string {
+  if (log10BF === null) {
+    if (status === 'TooComplex') return 'too complex to evaluate: no likelihood was computed';
+    return 'no likelihood: the observations are impossible under this model';
+  }
   if (log10BF > -0.05) return 'best supported by the observations';
   const magnitude = Math.abs(log10BF);
   if (magnitude < 0.5) return 'barely less likely than the best model';

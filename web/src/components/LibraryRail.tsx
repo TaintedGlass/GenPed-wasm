@@ -7,6 +7,8 @@ import { familySelector } from '../utils/selector';
 interface Props {
   families: SavedFamily[];
   activeFamilyId: string | null;
+  /** True when the saved-chart store could not be read, so the list is unknown. */
+  unreadable?: boolean;
   onOpen: (family: SavedFamily) => void;
   onRename: (family: SavedFamily) => void;
   onDelete: (family: SavedFamily) => void;
@@ -37,6 +39,7 @@ const MENU_HEIGHT = 118;
 export function LibraryRail({
   families,
   activeFamilyId,
+  unreadable = false,
   onOpen,
   onRename,
   onDelete,
@@ -85,6 +88,25 @@ export function LibraryRail({
     };
   }, [menu]);
 
+  /**
+   * Put focus back on the row after the inline confirm closes. Delete can
+   * remove the row itself, so fall back to the first chart still listed.
+   * The id is stored user data: it goes through `familySelector` so a quote
+   * or bracket in it cannot break the selector and throw out of the restore.
+   */
+  const restoreRowFocus = (familyId: string) => {
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(
+        `.family-row${familySelector(familyId)} .family-open`,
+      );
+      if (row) {
+        row.focus();
+        return;
+      }
+      document.querySelector<HTMLElement>('.family-list .family-open')?.focus();
+    });
+  };
+
   const renderFamily = (family: SavedFamily) => {
     const isActive = family.id === activeFamilyId;
     return (
@@ -110,15 +132,7 @@ export function LibraryRail({
               if (event.key !== 'Escape') return;
               event.stopPropagation();
               setConfirmDelete(null);
-              // The row button is re-rendered after this state change. The id
-              // is stored user data: it goes through `familySelector` so a
-              // quote or bracket in it cannot break the selector and throw
-              // out of the focus restore.
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLElement>(`.family-row${familySelector(family.id)} .family-open`)
-                  ?.focus(),
-              );
+              restoreRowFocus(family.id);
             }}
           >
             <span>Delete “{family.name}”?</span>
@@ -128,11 +142,20 @@ export function LibraryRail({
               onClick={() => {
                 setConfirmDelete(null);
                 onDelete(family);
+                restoreRowFocus(family.id);
               }}
             >
               Delete
             </button>
-            <button type="button" className="text-button" autoFocus onClick={() => setConfirmDelete(null)}>
+            <button
+              type="button"
+              className="text-button"
+              autoFocus
+              onClick={() => {
+                setConfirmDelete(null);
+                restoreRowFocus(family.id);
+              }}
+            >
               Cancel
             </button>
           </div>
@@ -141,6 +164,8 @@ export function LibraryRail({
             <button
               type="button"
               className="family-open"
+              aria-haspopup="menu"
+              aria-expanded={menu?.familyId === family.id}
               onClick={() => onOpen(family)}
               onKeyDown={(event) => {
                 // Shift+F10 / the context-menu key opens the same menu for
@@ -170,12 +195,19 @@ export function LibraryRail({
     <aside className={`library ${families.length === 0 ? 'is-empty' : ''}`} aria-label="Saved charts">
       <div className="library-head">
         <h2>Saved charts</h2>
-        <span>{families.length}</span>
+        <span>{unreadable ? '?' : families.length}</span>
       </div>
 
       {families.length === 0 ? (
-        <p className="library-empty">
-          Nothing saved yet. Edit a chart and choose <strong>Save to charts</strong> to keep it here.
+        <p className="empty-state library-empty">
+          {unreadable ? (
+            'Saved charts could not be read.'
+          ) : (
+            <>
+              Nothing saved yet. Edit a chart and choose <strong>Save to charts</strong> to keep
+              it here.
+            </>
+          )}
         </p>
       ) : (
         <>

@@ -11,6 +11,7 @@ import { analyzePedigree as analyzeWithTypeScript } from '../engine/genetics';
 import type { LeanReport, SolveRequest, WorkerEngine } from '../engine/solver.worker';
 import { MODES, type AnalysisReport, type PedigreeInput } from '../types/genetics';
 import { isUsableReport, normaliseReport, sanitiseInput } from './sanitise';
+import { modeStatusOf } from '../utils/modeStatus';
 
 export type SolverBackend = 'wasm' | 'typescript' | 'loading';
 
@@ -394,7 +395,15 @@ export function evaluatePedigreeAsync(input: PedigreeInput): Promise<SolvedPedig
         }
         postedWorker = target;
         armQueueWait(target, remainingMs);
-        target.postMessage({ id, input });
+        try {
+          target.postMessage({ id, input });
+        } catch (error) {
+          // A throwing post (e.g. DataCloneError) must not leave a zombie
+          // entry: its armed timers would later terminate a healthy worker.
+          pendingSolves.delete(id);
+          clearTimers();
+          reject(error);
+        }
       },
     };
     // Absolute cap from postMessage: the worker may never start this request
@@ -403,7 +412,16 @@ export function evaluatePedigreeAsync(input: PedigreeInput): Promise<SolvedPedig
     // this request is slow, so the whole worker is replaced.
     armQueueWait(worker, WORKER_QUEUE_DEADLINE_MS);
     pendingSolves.set(id, pending);
-    worker.postMessage({ id, input });
+    try {
+      worker.postMessage({ id, input });
+    } catch (error) {
+      // A throwing post (e.g. DataCloneError) rejects this solve and falls
+      // back, but the pending entry and its timers must go too: later they
+      // would terminate a worker that is serving other solves.
+      pendingSolves.delete(id);
+      clearTimers();
+      reject(error);
+    }
   }).catch((error) => {
     // A deadline is not a reason to re-run the same solve on the main thread:
     // that would freeze the page the worker exists to keep responsive.
@@ -446,11 +464,9 @@ function summariseLocally(
             : mode.individuals.find((person) => person.id === targetId);
       return {
         mode: mode.mode,
-        status: mode.status,
-        logLikelihood:
-          typeof mode.logLikelihood === 'number'
-            ? mode.logLikelihood
-            : Number.NEGATIVE_INFINITY,
+        status: modeStatusOf(mode),
+        // Already normalised: the report carries a number, never the wire's null.
+        logLikelihood: mode.logLikelihood,
         carrierRisk: focused ? focused.carrierRisk : null,
       };
     }),

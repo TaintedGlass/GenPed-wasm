@@ -12,6 +12,7 @@ import {
   MAX_IMPORT_BYTES,
   MAX_IMPORT_TEXT_BYTES,
 } from '../utils/importSize';
+import { at } from '../utils/at';
 
 export type ImportFormat = 'auto' | 'csv' | 'tsv' | 'vcf' | 'vcf.gz' | 'plink';
 
@@ -95,7 +96,10 @@ function gzipError(detail = 'it is not a valid gzip stream'): Error {
 /** Little-endian u32: the gzip trailer stores CRC-32 and ISIZE this way. */
 function u32le(bytes: Uint8Array, index: number): number {
   return (
-    (bytes[index] | (bytes[index + 1] << 8) | (bytes[index + 2] << 16) | (bytes[index + 3] << 24)) >>>
+    (at(bytes, index) |
+      (at(bytes, index + 1) << 8) |
+      (at(bytes, index + 2) << 16) |
+      (at(bytes, index + 3) << 24)) >>>
     0
   );
 }
@@ -116,7 +120,7 @@ function crc32Update(crc: number, chunk: Uint8Array): number {
   }
   let value = crc;
   for (let i = 0; i < chunk.length; i += 1) {
-    value = crcTable[(value ^ chunk[i]) & 0xff] ^ (value >>> 8);
+    value = at(crcTable, (value ^ at(chunk, i)) & 0xff) ^ (value >>> 8);
   }
   return value >>> 0;
 }
@@ -130,14 +134,14 @@ function crc32Update(crc: number, chunk: Uint8Array): number {
  * without re-implementing inflate.
  */
 function statedMemberSize(bytes: Uint8Array, offset: number): number | null {
-  if ((bytes[offset + 3] & 0x04) === 0) return null;
-  const xlen = bytes[offset + 10] | (bytes[offset + 11] << 8);
+  if ((at(bytes, offset + 3) & 0x04) === 0) return null;
+  const xlen = at(bytes, offset + 10) | (at(bytes, offset + 11) << 8);
   const end = Math.min(offset + 12 + xlen, bytes.length);
   let i = offset + 12;
   while (i + 4 <= end) {
-    const length = bytes[i + 2] | (bytes[i + 3] << 8);
-    if (bytes[i] === 0x42 && bytes[i + 1] === 0x43 && length === 2 && i + 6 <= end) {
-      return (bytes[i + 4] | (bytes[i + 5] << 8)) + 1;
+    const length = at(bytes, i + 2) | (at(bytes, i + 3) << 8);
+    if (at(bytes, i) === 0x42 && at(bytes, i + 1) === 0x43 && length === 2 && i + 6 <= end) {
+      return (at(bytes, i + 4) | (at(bytes, i + 5) << 8)) + 1;
     }
     i += 4 + length;
   }
@@ -154,6 +158,32 @@ interface DecodedMember {
 }
 
 /**
+ * A pull-based stream over `input` that enqueues views, never copies.
+ *
+ * The gzip reader used to wrap the remaining bytes in a Blob, which copies
+ * them: a concatenated file of M members copied the whole tail once per
+ * member (O(n·M) bytes). The views here share the input buffer, so the decoder
+ * reads the same bytes with no copy at all.
+ */
+function byteStream(input: Uint8Array): ReadableStream<Uint8Array<ArrayBuffer>> {
+  /** Larger than a gzip member, small enough that a view is cheap. */
+  const CHUNK = 64 * 1024;
+  let offset = 0;
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      if (offset >= input.length) {
+        controller.close();
+        return;
+      }
+      const end = Math.min(offset + CHUNK, input.length);
+      // The views are over bytes read from a File, never a SharedArrayBuffer.
+      controller.enqueue(input.subarray(offset, end) as Uint8Array<ArrayBuffer>);
+      offset = end;
+    },
+  });
+}
+
+/**
  * Decode the first gzip member at the start of `input`.
  *
  * The platform decoder reads one member: given a concatenated file it either
@@ -166,9 +196,7 @@ async function decodeMember(
   remaining: number,
   limit: number,
 ): Promise<DecodedMember> {
-  const stream = new Blob([input.slice().buffer as ArrayBuffer])
-    .stream()
-    .pipeThrough(new DecompressionStream('gzip'));
+  const stream = byteStream(input).pipeThrough(new DecompressionStream('gzip'));
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -188,6 +216,8 @@ async function decodeMember(
     }
   } catch (cause) {
     if (cause instanceof RangeError) throw cause;
+    // Release the input views: this member was not fully consumed.
+    void reader.cancel().catch(() => {});
     return { chunks, size, crc: (crc ^ 0xffffffff) >>> 0, error: cause };
   }
   return { chunks, size, crc: (crc ^ 0xffffffff) >>> 0, error: null };
@@ -288,8 +318,27 @@ function looksLikeVcf(text: string): boolean {
   return /^##fileformat=VCF/m.test(text.slice(0, 4096)) || /^#CHROM\t/m.test(text);
 }
 
+/**
+ * The first line that holds anything, without splitting the whole file.
+ *
+ * `text.split(/\r?\n/)` allocated one string per line of a file that can be
+ * 100 MB, just to look at the first one; a CR-only file was one line and then
+ * split on all whitespace. Scan from the first non-blank character to the end
+ * of its line instead, and slice only that line.
+ */
+function firstContentLine(text: string): string {
+  const first = /\S/.exec(text);
+  if (!first) return '';
+  const start = first.index;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i);
+    if (ch === 10 || ch === 13) return text.slice(start, i);
+  }
+  return text.slice(start);
+}
+
 function looksLikePlink(text: string): boolean {
-  const first = text.split(/\r?\n/).find((line) => line.trim() !== '') ?? '';
+  const first = firstContentLine(text);
   const cells = first.split(/\s+/).map((cell) => cell.trim().replace(/^#/, '').toUpperCase());
   return cells.length >= 2 && cells[0] === 'FID' && cells[1] === 'IID';
 }

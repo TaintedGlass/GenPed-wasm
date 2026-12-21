@@ -129,6 +129,30 @@ function readStore(storage: Storage | null): SavedEvidenceConfiguration[] {
 }
 
 /**
+ * Whether the stored payload is stamped with a version this build must not
+ * write over.
+ *
+ * `readStore` deliberately reads a foreign version as no configurations; a
+ * save that then wrote `version: 1` would destroy every entry of that newer
+ * store. A bare array or an unstamped object is the shape this module and its
+ * predecessor write, so those are still safe to rewrite; unreadable JSON is
+ * left to the normal read/write path.
+ */
+function hasForeignVersion(storage: Storage | null): boolean {
+  if (!storage) return false;
+  try {
+    const text = storage.getItem(EVIDENCE_CONFIGURATIONS_STORE_KEY);
+    if (!text) return false;
+    const raw = JSON.parse(text) as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+    const version = (raw as { version?: unknown }).version;
+    return version !== undefined && version !== 1;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Write the store, reporting whether it landed.
  *
  * Returns false when there was nowhere to write or the write failed (quota,
@@ -176,7 +200,9 @@ export function saveEvidenceConfiguration(
   };
   const configurations = readStore(storage);
   configurations.push(configuration);
-  const persisted = writeStore(configurations, storage);
+  // Never overwrite a store of another version: readStore read it as empty, so
+  // writing here would silently drop every configuration it still holds.
+  const persisted = hasForeignVersion(storage) ? false : writeStore(configurations, storage);
   return { configuration, persisted };
 }
 

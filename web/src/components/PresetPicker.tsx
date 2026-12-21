@@ -21,9 +21,16 @@ export function PresetPicker({ activePresetId, onOpen }: Props) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
+  // One close path for the scrim, the keyboard and the items: the menu holds
+  // focus when it opens, so closing it must hand focus back to the trigger.
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
   useMenuKeyboard({
     open,
-    onClose: () => setOpen(false),
+    onClose: close,
     menuRef,
     triggerRef,
   });
@@ -44,7 +51,7 @@ export function PresetPicker({ activePresetId, onOpen }: Props) {
       </button>
       {open && (
         <>
-          <div className="picker-scrim" onClick={() => setOpen(false)} aria-hidden />
+          <div className="picker-scrim" onClick={close} aria-hidden />
           <div ref={menuRef} className="preset-menu" role="menu" aria-labelledby="preset-trigger">
             {PRESETS.map((preset) => (
               <button
@@ -53,11 +60,10 @@ export function PresetPicker({ activePresetId, onOpen }: Props) {
                 role="menuitem"
                 className={`preset-menu-item ${preset.id === activePresetId ? 'is-active' : ''}`}
                 onClick={() => {
-                  setOpen(false);
                   onOpen(preset);
                   // The item unmounts with the menu: without this focus drops
                   // to <body> and the next Tab restarts at the page top.
-                  triggerRef.current?.focus();
+                  close();
                 }}
               >
                 <span className="preset-tag">{preset.tag}</span>

@@ -3,6 +3,7 @@
  * are about what it refuses to say as much as what it says: no labels when
  * redacted, no genotypes when withheld, and limitations always present.
  */
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import { buildSnapshot, methodsText, type SnapshotInput } from './export';
 import type { AnalysisReport, Person, SolverConfig } from '../types/genetics';
@@ -119,15 +120,15 @@ describe('buildSnapshot', () => {
         },
       ],
     });
-    expect(snapshot.evidence[0].perCallRates).toBeNull();
-    expect(snapshot.evidence[1].perCallRates).toEqual({ p1: 0.2 });
+    expect(at(snapshot.evidence, 0).perCallRates).toBeNull();
+    expect(at(snapshot.evidence, 1).perCallRates).toEqual({ p1: 0.2 });
   });
 
   it('keeps the numbers that produced the verdict', () => {
     const snapshot = buildSnapshot(base);
     expect(snapshot.config).toEqual(config);
-    expect(snapshot.models[0].logLikelihood).toBeCloseTo(-4.123457, 6);
-    expect(snapshot.models[1].logLikelihood).toBeNull();
+    expect(at(snapshot.models, 0).logLikelihood).toBeCloseTo(-4.123457, 6);
+    expect(at(snapshot.models, 1).logLikelihood).toBeNull();
     expect(snapshot.evidence[0]?.markerId).toBe('rs334');
     expect(snapshot.evidence[0]?.individuals).toEqual(['p1', 'p2', 'p3']);
     expect(snapshot.evidence[0]?.dropped).toHaveLength(1);
@@ -148,10 +149,10 @@ describe('buildSnapshot', () => {
     const snapshot = buildSnapshot({ ...base, report: inexact });
     // Above 2^53 the double count has lost its low digits: no number is
     // published, and the limitation says why.
-    expect(snapshot.models[0].validAssignments).toBeNull();
+    expect(at(snapshot.models, 0).validAssignments).toBeNull();
     expect(snapshot.limitations.join(' ')).toMatch(/2\^53/);
     // Below the limit the exact count is kept.
-    expect(buildSnapshot(base).models[0].validAssignments).toBe(4);
+    expect(at(buildSnapshot(base).models, 0).validAssignments).toBe(4);
   });
 
   it('pseudonymises labels but keeps the pedigree shape', () => {
@@ -224,7 +225,7 @@ describe('methodsText', () => {
         ...report.modes,
         {
           mode: 'XLinkedDominant',
-          status: 'PossibleWithIncompletePenetranceOrDeNovo',
+          tooComplex: false,
           strictFeasible: false,
           currentFeasible: true,
           conflicts: [],
@@ -236,7 +237,7 @@ describe('methodsText', () => {
         },
         {
           mode: 'YLinked',
-          status: 'TooComplex',
+          tooComplex: true,
           strictFeasible: false,
           currentFeasible: false,
           conflicts: [],
@@ -247,7 +248,7 @@ describe('methodsText', () => {
           individuals: [],
         },
       ],
-    } as unknown as AnalysisReport;
+    } satisfies AnalysisReport;
     const text = methodsText(buildSnapshot({ ...base, report: extended }));
     expect(text).toContain('Possible only with incomplete penetrance');
     expect(text).toContain('XLinkedDominant');

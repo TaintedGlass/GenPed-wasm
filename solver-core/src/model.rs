@@ -94,6 +94,7 @@ pub enum ModeStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Person {
     pub id: String,
     #[serde(default)]
@@ -151,6 +152,7 @@ impl Person {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SolverConfig {
     #[serde(
         default = "default_penetrance",
@@ -383,15 +385,18 @@ where
     Ok(if rates.is_empty() { None } else { Some(rates) })
 }
 
-/// A fractional or non-numeric generation is not a generation; read it as
-/// absent, matching the bridge sanitiser, instead of rejecting the payload.
+/// A fractional, negative or non-numeric generation is not a generation; the
+/// schema declares `minimum: 0`, so read it as absent, matching the bridge
+/// sanitiser, instead of rejecting the payload or carrying a value no
+/// consumer should trust.
 fn deserialize_generation<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     Ok(Option::<serde_json::Value>::deserialize(deserializer)?
         .as_ref()
-        .and_then(json_integer))
+        .and_then(json_integer)
+        .filter(|generation| *generation >= 0))
 }
 
 /// A schema version written as `1.0` is still version 1.
@@ -441,7 +446,7 @@ fn default_allele_freq_q() -> f64 {
 
 /// One declared marker's calls, as the solver reads them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct MarkerEvidence {
     /// For the report and the export; the maths never looks at it.
     #[serde(default)]
@@ -468,7 +473,14 @@ pub struct MarkerEvidence {
     pub likelihoods: Option<std::collections::HashMap<String, Vec<f64>>>,
 }
 
+/// The solver's wire payload.
+///
+/// Unknown fields are refused (`deny_unknown_fields`): a misspelled field
+/// would otherwise be ignored and the evidence it carried silently lost.
+/// Absent fields that document a default (`#[serde(default)]`) stay lenient -
+/// an old payload that never sent them still reads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PedigreeInput {
     #[serde(deserialize_with = "deserialize_schema_version")]
     pub schema_version: i64,
@@ -644,4 +656,105 @@ pub struct AnalysisReport {
 pub struct PersonSummary {
     pub id: String,
     pub label: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No wildcard arm on purpose: a seventh `InheritanceMode` fails to
+    /// compile here, which is the reminder to extend `ALL` (and the web
+    /// preset tables) in the same change.
+    fn is_listed(mode: InheritanceMode) -> bool {
+        match mode {
+            InheritanceMode::AutosomalDominant
+            | InheritanceMode::AutosomalRecessive
+            | InheritanceMode::XLinkedDominant
+            | InheritanceMode::XLinkedRecessive
+            | InheritanceMode::YLinked
+            | InheritanceMode::Mitochondrial => InheritanceMode::ALL.contains(&mode),
+        }
+    }
+
+    #[test]
+    fn all_lists_every_mode_exactly_once() {
+        // `inference` uses `ALL` as the default mode list when the caller
+        // names none, so a forgotten variant is silently never analysed.
+        let mut ids = std::collections::HashSet::new();
+        for mode in InheritanceMode::ALL {
+            assert!(is_listed(mode), "{mode:?} is missing from ALL");
+            assert!(ids.insert(mode.id()), "{} appears twice in ALL", mode.id());
+            // Mode ids cross the Wasm boundary and index the TypeScript
+            // tables, so each listed variant must also round-trip.
+            let json = serde_json::to_string(&mode).expect("a mode serialises");
+            let back: InheritanceMode = serde_json::from_str(&json).expect("a mode deserialises");
+            assert_eq!(back, mode);
+        }
+    }
+
+    #[test]
+    fn a_misspelled_wire_field_is_refused_not_ignored() {
+        // One typo in a stored payload must fail loudly: dropping it would
+        // silently discard the evidence it was meant to carry.
+        let person: Result<Person, _> = serde_json::from_value(serde_json::json!({
+            "id": "A",
+            "labell": "I-1",
+        }));
+        assert!(person.is_err(), "a misspelled person field must be refused");
+
+        let config: Result<SolverConfig, _> =
+            serde_json::from_value(serde_json::json!({ "penetrancee": 0.5 }));
+        assert!(config.is_err(), "a misspelled config field must be refused");
+
+        let marker: Result<MarkerEvidence, _> = serde_json::from_value(serde_json::json!({
+            "observed_dosages": { "A": 1 },
+            "error_rat": 0.01,
+        }));
+        assert!(
+            marker.is_err(),
+            "a misspelled evidence field must be refused"
+        );
+
+        let input: Result<PedigreeInput, _> = serde_json::from_value(serde_json::json!({
+            "schema_version": 1,
+            "persons": [],
+            "config": {},
+            "target_mode": ["YLinked"],
+        }));
+        assert!(
+            input.is_err(),
+            "a misspelled top-level field must be refused"
+        );
+    }
+
+    #[test]
+    fn absent_defaulted_fields_stay_lenient() {
+        // The deny is for unknown names, not for fields an older payload
+        // never sent: everything but `id` has a documented default.
+        let person: Person = serde_json::from_value(serde_json::json!({ "id": "A" }))
+            .expect("a bare person still parses");
+        assert_eq!(person.sex, Sex::Unknown);
+        assert_eq!(person.affected, None);
+        let config: SolverConfig =
+            serde_json::from_value(serde_json::json!({})).expect("an empty config still parses");
+        assert_eq!(config.penetrance, 1.0);
+    }
+
+    #[test]
+    fn a_negative_generation_is_read_as_absent() {
+        // The schema declares `minimum: 0`; a carried negative would lie to
+        // any consumer that trusts it.
+        let person: Person = serde_json::from_value(serde_json::json!({
+            "id": "p1",
+            "generation": -3,
+        }))
+        .expect("a person with a negative generation still parses");
+        assert_eq!(person.generation, None);
+        let person: Person = serde_json::from_value(serde_json::json!({
+            "id": "p1",
+            "generation": 2,
+        }))
+        .expect("a person with a generation parses");
+        assert_eq!(person.generation, Some(2));
+    }
 }

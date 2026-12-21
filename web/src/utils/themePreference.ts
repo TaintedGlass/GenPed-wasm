@@ -11,6 +11,13 @@ import { defaultStorage } from './storage';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ThemeScheme = 'light' | 'dark';
 
+/**
+ * The storage key for the theme preference.
+ *
+ * web/index.html reads this key in its pre-paint theme script, before any
+ * module loads, so the literal there must change together with this constant:
+ * renaming one alone brings back the wrong-theme flash.
+ */
 export const THEME_STORAGE_KEY = 'genped.theme';
 
 export function isThemePreference(value: unknown): value is ThemePreference {

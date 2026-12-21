@@ -7,7 +7,7 @@
  * diseases themselves, and how many of the catalogue's markers the dataset
  * already carries calls for.
  */
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   INHERITANCE_LABEL,
   loadGeneCatalogue,
@@ -67,9 +67,11 @@ export function CatalogueGenes({ genes, rsids, onSelectGene }: Props) {
           Curated catalogue <span className="gx-muted">— no gene in this dataset is catalogued</span>
         </h3>
         <p className="gx-muted gx-small">
-          The catalogue holds genes whose variants are associated with a disease. This dataset
-          names {genes.length} gene{genes.length === 1 ? '' : 's'}, and none of them is one of
-          them. That is not a statement about the family.
+          The catalogue holds genes whose variants are associated with a disease.{' '}
+          {genes.length === 0
+            ? 'This dataset names no genes, so no gene can be in the catalogue.'
+            : `None of this dataset's ${genes.length} gene${genes.length === 1 ? '' : 's'} is in the catalogue.`}{' '}
+          That is not a statement about the family.
         </p>
       </section>
     );
@@ -112,10 +114,13 @@ export function CatalogueGenes({ genes, rsids, onSelectGene }: Props) {
                 )}
               </div>
               <p className="gx-catalogue-modes">
-                {modes.map((mode) => (
-                  <span key={mode} className="gx-chip gx-mode-chip">
-                    {INHERITANCE_LABEL[mode]}
-                  </span>
+                {modes.map((mode, index) => (
+                  <Fragment key={mode}>
+                    {index > 0 && ', '}
+                    <span className="gx-chip gx-mode-chip">
+                      {INHERITANCE_LABEL[mode]}
+                    </span>
+                  </Fragment>
                 ))}
               </p>
               <ul className="gx-catalogue-diseases">

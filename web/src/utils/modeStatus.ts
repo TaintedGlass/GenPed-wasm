@@ -8,6 +8,48 @@
  */
 import type { ModeStatus } from '../types/genetics';
 
+/** The facts a model's verdict is derived from. */
+export interface ModeStatusFacts {
+  tooComplex: boolean;
+  strictFeasible: boolean;
+  currentFeasible: boolean;
+}
+
+/**
+ * The one verdict derivation.
+ *
+ * A report stores the facts, never the verdict, so it cannot claim
+ * "Compatible" while the model is infeasible: every reader derives the same
+ * status from the same flags.
+ */
+export function modeStatusOf(facts: ModeStatusFacts): ModeStatus {
+  if (facts.tooComplex) return 'TooComplex';
+  if (!facts.currentFeasible) return 'RuledOut';
+  return facts.strictFeasible ? 'Compatible' : 'PossibleWithIncompletePenetranceOrDeNovo';
+}
+
+/**
+ * The facts a status implies, for a summary that carries only the verdict.
+ *
+ * `TooComplex` says nothing about feasibility, so the previous flags are kept
+ * and only the complexity is set.
+ */
+export function modeFactsFromStatus(
+  status: ModeStatus,
+  previous: ModeStatusFacts,
+): ModeStatusFacts {
+  switch (status) {
+    case 'Compatible':
+      return { tooComplex: false, strictFeasible: true, currentFeasible: true };
+    case 'RuledOut':
+      return { tooComplex: false, strictFeasible: false, currentFeasible: false };
+    case 'PossibleWithIncompletePenetranceOrDeNovo':
+      return { tooComplex: false, strictFeasible: false, currentFeasible: true };
+    case 'TooComplex':
+      return { ...previous, tooComplex: true };
+  }
+}
+
 /** The chip label. */
 export function modeStatusLabel(status: ModeStatus): string {
   switch (status) {

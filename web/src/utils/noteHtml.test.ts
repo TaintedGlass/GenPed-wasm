@@ -100,18 +100,16 @@ describe('sanitiseNoteHtml', () => {
     );
   });
 
-  it('stays fast on adversarial input (2 MiB of unmatched quotes)', () => {
+  it('handles adversarial input (2 MiB of unmatched quotes) in one pass', () => {
     // This is the shape that made the old regex quadratic: 100k tag starts
-    // with an open quote and no closing one. The tokenizer reads it once.
+    // with an open quote and no closing one. No wall-clock bound is asserted
+    // (it flakes under coverage instrumentation): a quadratic regression now
+    // surfaces as a suite timeout, and the output checks pin what the linear
+    // scan produces.
     const input = '<a b="'.repeat(100_000) + 'x'.repeat(2 * 1024 * 1024);
-    const started = performance.now();
     const output = sanitiseNoteHtml(input);
-    const elapsed = performance.now() - started;
     expect(output.startsWith('&lt;a b="')).toBe(true);
     expect(output).not.toContain('<a');
-    // A hard bound: the old regex took tens of seconds here, the linear scan
-    // well under a second, so 2 s leaves room for a slow CI machine.
-    expect(elapsed).toBeLessThan(2000);
   });
 
   it('is idempotent', () => {

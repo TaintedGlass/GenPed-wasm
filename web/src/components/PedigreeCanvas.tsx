@@ -1,9 +1,13 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type RefObject,
 } from 'react';
@@ -14,11 +18,13 @@ import {
   fitSheet,
   isConsanguineous,
   roman,
+  rowY,
   type Point,
   type Rect,
 } from '../engine/layout';
 import { coupleKey, type CoupleEdge } from '../engine/relationships';
 import { MAX_ZOOM, clampZoom } from '../engine/zoom';
+import { at } from '../utils/at';
 import { useThemeColors, type ThemeColors } from '../theme';
 import { IconSearch, IconZoomIn, IconZoomOut } from './icons';
 
@@ -77,26 +83,37 @@ function labelGraphemes(text: string): string[] {
 }
 
 function labelWidth(grapheme: string): number {
-  if (/\p{Extended_Pictographic}/u.test(grapheme)) return 2;
-  if (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/u.test(grapheme)) {
+  // A combining mark has no width of its own: it decorates a base character.
+  // Measuring the whole cluster as 0 made `e` + U+0301 (and every decomposed
+  // accented name) weightless, so the label was never truncated and its
+  // invisible hit rect collapsed to the 24px floor under a full-width label.
+  // Measure the base characters instead; a cluster that is only marks stays 0.
+  const base = grapheme.replace(/\p{Mark}/gu, '');
+  if (base === '') return 0;
+  if (/\p{Extended_Pictographic}/u.test(base)) return 2;
+  if (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/u.test(base)) {
     return 2;
   }
-  if (/\p{Mark}/u.test(grapheme)) return 0;
   return 1;
+}
+
+/** Estimated label width in the same Latin-character units as the slot budget. */
+function labelDisplayWidth(text: string): number {
+  return labelGraphemes(text).reduce((sum, grapheme) => sum + labelWidth(grapheme), 0);
 }
 
 function truncateLabel(label: string, budget: number): string {
   const parts = labelGraphemes(label);
   let used = 0;
   for (let index = 0; index < parts.length; index += 1) {
-    const width = labelWidth(parts[index]);
+    const width = labelWidth(at(parts, index));
     if (used + width > budget) {
-      if (index === 0) return `${parts[0]}…`;
+      if (index === 0) return `${at(parts, 0)}…`;
       let cut = index;
       let kept = used;
       while (cut > 1 && kept + 1 > budget) {
         cut -= 1;
-        kept -= labelWidth(parts[cut]);
+        kept -= labelWidth(at(parts, cut));
       }
       return `${parts.slice(0, cut).join('')}…`;
     }
@@ -149,11 +166,15 @@ function keyMarks(colors: ThemeColors) {
   ] as const;
 }
 
-export function PedigreeKey() {
+export function PedigreeKey({ placeholder = false }: { placeholder?: boolean }) {
   const COLORS = useThemeColors();
   const KEY_MARKS = keyMarks(COLORS);
   return (
-    <ul className="ped-key" aria-label="Pedigree key">
+    <ul
+      className={`ped-key ${placeholder ? 'is-placeholder' : ''}`}
+      aria-label={placeholder ? undefined : 'Pedigree key'}
+      aria-hidden={placeholder || undefined}
+    >
       {KEY_MARKS.map((mark) => (
         <li key={mark.id}>
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -194,6 +215,252 @@ export function PedigreeKey() {
     </ul>
   );
 }
+
+interface PedigreeNodeProps {
+  person: Person;
+  position: Point;
+  colors: ThemeColors;
+  selected: boolean;
+  roving: boolean;
+  evidenceRole?: string;
+  conflicting: boolean;
+  overlay: MarkerOverlay['byIndividual'][string] | null;
+  markerId: string | null;
+  twinZygosity: string | null;
+  twinLabel: string | null;
+  labelText: string;
+  labelFontSize: number;
+  labelOpacity: number;
+  registerRef: (element: SVGGElement | null) => void;
+  onPointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
+  onClick: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
+  onKeyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void;
+}
+
+/**
+ * One person's node, memoized.
+ *
+ * A pan changes the viewBox and a drag changes one person's position, so
+ * reconciling every node's subtree on each pointer frame is pure waste. Every
+ * prop is a primitive or a stable identity (the person and position objects,
+ * the theme colours, the per-node ref callback and the event handlers), so
+ * `memo` skips every node the gesture did not touch.
+ */
+const PedigreeNode = memo(function PedigreeNode({
+  person,
+  position,
+  colors,
+  selected,
+  roving,
+  evidenceRole,
+  conflicting,
+  overlay,
+  markerId,
+  twinZygosity,
+  twinLabel,
+  labelText,
+  labelFontSize,
+  labelOpacity,
+  registerRef,
+  onPointerDown,
+  onClick,
+  onKeyDown,
+}: PedigreeNodeProps) {
+  const affected = person.affected === true;
+  const unknownPhenotype = person.affected === null;
+  // Shaded = affected, open = unaffected, dashed outline = phenotype not
+  // recorded, open with a centre dot = known carrier. The dot cannot be
+  // used for "unknown" because it already means carrier, which is why
+  // unknown is a dashed outline and not a fourth fill.
+  const fill = affected ? colors.ink : colors.paper;
+  const twinText = twinZygosity
+    ? twinZygosity === 'TW'
+      ? `, twin of ${twinLabel}`
+      : `, ${twinZygosity} twin of ${twinLabel}`
+    : '';
+  const markerText = markerId !== null
+    ? `, ${markerId}: ${
+        overlay
+          ? overlay.genotype
+            ? `genotype ${overlay.genotype.split('').join('/')}`
+            : CALL_STATUS_LABEL[overlay.status]
+          : 'no record'
+      }`
+    : '';
+  // The label font is counter-scaled with the chart, so the hit rect follows
+  // the same factor as the drawn text.
+  const labelHitWidth = Math.max(
+    24,
+    labelDisplayWidth(labelText) * 6.4 * (labelFontSize / 12),
+  );
+
+  return (
+    <g
+      transform={`translate(${position.x} ${position.y})`}
+      className={`ped-node ${evidenceRole ? 'has-evidence-role' : ''} ${selected ? 'is-target' : ''}`}
+      data-evidence-role={evidenceRole}
+      role="button"
+      tabIndex={roving ? 0 : -1}
+      ref={registerRef}
+      aria-label={`${person.label}, ${person.sex}, ${phenotypeLabel(person)}${
+        person.obligate_carrier ? ', known carrier' : ''
+      }${person.deceased ? ', deceased' : ''}${twinText}${markerText}`}
+      aria-pressed={selected}
+      onPointerDown={(event) => onPointerDown(event, person.id)}
+      onClick={(event) => onClick(event, person.id)}
+      onKeyDown={(event) => onKeyDown(event, person.id)}
+    >
+      <title>
+        {person.label} · {person.sex.toLowerCase()} · {phenotypeLabel(person)}
+        {person.deceased ? ' · deceased' : ''}
+        {twinText}
+        {markerId !== null
+          ? ` · ${markerId}: ${
+              overlay ? (overlay.genotype ?? CALL_STATUS_LABEL[overlay.status]) : 'no record'
+            }`
+          : ''}
+      </title>
+      {conflicting && (
+        <g data-export="exclude" pointerEvents="none">
+          <circle r={NODE_HALF + 8} fill="none" stroke={colors.alert} strokeWidth={2.2} />
+          <circle cx={NODE_HALF + 4} cy={-NODE_HALF - 4} r={8.5} fill={colors.alert} />
+          <text
+            x={NODE_HALF + 4}
+            y={-NODE_HALF - 0.8}
+            textAnchor="middle"
+            fontSize={11}
+            fontWeight={700}
+            fill={colors.onAlert}
+          >
+            !
+          </text>
+        </g>
+      )}
+      {selected && (
+        <circle
+          r={NODE_HALF + 13}
+          fill="none"
+          stroke={colors.accent}
+          strokeWidth={2}
+          data-export="exclude"
+          pointerEvents="none"
+        />
+      )}
+      {shapeFor(person, fill, colors)}
+      {twinZygosity && (
+        <g pointerEvents="none">
+          <rect
+            x={NODE_HALF - 8}
+            y={-NODE_HALF - 18}
+            width={26}
+            height={15}
+            rx={4}
+            fill={colors.paper}
+            stroke={colors.ink}
+            strokeWidth={1}
+          />
+          <text
+            x={NODE_HALF + 5}
+            y={-NODE_HALF - 6}
+            textAnchor="middle"
+            fontSize={11}
+            fontWeight={600}
+            fill={colors.ink}
+          >
+            {twinZygosity}
+          </text>
+        </g>
+      )}
+      {unknownPhenotype && (
+        <text
+          x={0}
+          y={4}
+          textAnchor="middle"
+          fontSize={11}
+          fill={colors.muted}
+          pointerEvents="none"
+        >
+          ?
+        </text>
+      )}
+      {person.obligate_carrier && !affected && (
+        <circle cx={0} cy={0} r={4.6} fill={colors.ink} pointerEvents="none" />
+      )}
+      {person.deceased && (
+        <line
+          x1={-NODE_HALF - 2}
+          y1={NODE_HALF + 2}
+          x2={NODE_HALF + 2}
+          y2={-NODE_HALF - 2}
+          stroke={colors.ink}
+          strokeWidth={1.7}
+          pointerEvents="none"
+        />
+      )}
+      {selected && (
+        <g pointerEvents="none">
+          <line x1={-52} y1={-44} x2={-27} y2={-19} stroke={colors.accent} strokeWidth={1.8} />
+          <path d="M-27 -19 L-38 -22 L-30 -30 Z" fill={colors.accent} />
+        </g>
+      )}
+      {/*
+        The name is the obvious click target, but the text itself is not
+        hittable: an invisible rect limited to the label's own width makes the
+        label part of the node's hit area without stealing a neighbour's.
+      */}
+      {labelText ? (
+        <rect
+          x={-labelHitWidth / 2}
+          y={32}
+          width={labelHitWidth}
+          height={18}
+          fill="none"
+          pointerEvents="all"
+          data-export="exclude"
+        />
+      ) : null}
+      <text
+        x={0}
+        y={45}
+        textAnchor="middle"
+        fontSize={labelFontSize}
+        fontFamily="var(--sans, ui-sans-serif, system-ui, 'Segoe UI Symbol', 'Apple Symbols', 'Public Sans', 'DejaVu Sans', 'Noto Sans', sans-serif)"
+        fill={colors.inkSoft}
+        opacity={labelOpacity}
+        pointerEvents="none"
+      >
+        {labelText}
+      </text>
+      {markerId !== null && (
+        <g pointerEvents="none" data-export="include">
+          <rect
+            x={-27}
+            y={51}
+            width={54}
+            height={15}
+            rx={4}
+            className={`overlay-pill overlay-${overlay ? overlay.status : 'Absent'}`}
+          />
+          <text
+            x={0}
+            y={62}
+            textAnchor="middle"
+            fontSize={11}
+            fontWeight={600}
+            fontFamily="var(--sans, ui-sans-serif, system-ui, 'Segoe UI Symbol', 'Apple Symbols', 'Public Sans', 'DejaVu Sans', 'Noto Sans', sans-serif)"
+            fill={colors.ink}
+          >
+            {overlay
+              ? overlay.genotype
+                ? overlay.genotype.split('').join('/')
+                : CALL_STATUS_CODE[overlay.status]
+              : 'n/r'}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+});
 
 export function PedigreeCanvas({
   persons,
@@ -401,6 +668,24 @@ export function PedigreeCanvas({
     return [...map.values()];
   }, [persons, extraCouples]);
 
+  /**
+   * Which unions are consanguineous, one pass per chart change.
+   *
+   * `isConsanguineous` walks both partners' ancestor graphs and allocates two
+   * sets per call. Computed in the render body it ran for every couple on every
+   * pan and drag frame; the key is the same unordered pair key the couple map
+   * is built on.
+   */
+  const consanguineousCouples = useMemo(() => {
+    const keys = new Set<string>();
+    for (const { mother, father } of couples) {
+      if (isConsanguineous(persons, mother.id, father.id)) {
+        keys.add(coupleKey(mother.id, father.id));
+      }
+    }
+    return keys;
+  }, [couples, persons]);
+
   const singleParents = useMemo(() => {
     const byId = new Map(persons.map((p) => [p.id, p]));
     return persons
@@ -416,18 +701,19 @@ export function PedigreeCanvas({
   // The sheet the chart sits on. Finite by design: only the grow controls make
   // it bigger, so a dragged node can never wander into an unbounded void and
   // disappear behind the shell.
-  const contentFit = useMemo(() => {
-    const points = persons
-      .map((p) => positions[p.id])
-      .filter((p): p is Point => Boolean(p));
-    return fitSheet(points);
-  }, [persons, positions]);
-
+  //
   // Frozen: the sheet lives in the chart, not in this component's render, so
   // the paper cannot chase the node that is being dragged. `null` means the
   // chart has never been resized — we capture the first fit as a guard, then
-  // wait for the outside effect to commit the real sheet.
-  const [frozenFit] = useState(() => contentFit);
+  // wait for the outside effect to commit the real sheet. Computed in the
+  // state initializer: only the mount-time value is ever consumed, so
+  // recomputing it on every drag frame was wasted work.
+  const [frozenFit] = useState(() => {
+    const points = persons
+      .map((p) => layoutPositions[p.id])
+      .filter((p): p is Point => Boolean(p));
+    return fitSheet(points);
+  });
   const box = sheet ?? frozenFit;
 
   /** Keeps a node, its label and its carrier dot inside the sheet. */
@@ -499,15 +785,12 @@ export function PedigreeCanvas({
     return fit > 0 && fit < MIN_RENDER_SCALE ? MIN_RENDER_SCALE / fit : 1;
   };
 
-  // Any deviation from the captured opening view keeps the controls on
-  // screen, in both directions: zooming out past the opening factor must not
-  // hide the buttons needed to come back. The percentage is relative to the
-  // opening factor, so 100% is the opening view wherever the floor put it.
+  // The percentage is relative to the captured opening factor, so 100% is the
+  // opening view wherever the readable floor put it. The controls stay on
+  // screen even at the opening view: hiding them until the view had already
+  // changed left keyboard users no way to zoom at all (the wheel and a
+  // zoom-mode click were the only other entries).
   const openingFactor = defaultFactorRef.current;
-  const zoomed =
-    openingFactor !== null &&
-    (Math.abs(zoom - openingFactor) > 0.001 * Math.max(1, openingFactor) ||
-      !atSheetCenter(center));
   const zoomPercent = Math.round((zoom / (openingFactor ?? 1)) * 100);
 
   /**
@@ -554,24 +837,33 @@ export function PedigreeCanvas({
         rows.push([]);
         rowY = entry.point.y;
       }
-      rows[rows.length - 1].push({ id: entry.id, x: entry.point.x });
+      at(rows, rows.length - 1).push({ id: entry.id, x: entry.point.x });
     }
     for (const row of rows) {
       row.sort((a, b) => a.x - b.x);
       for (let index = 0; index < row.length; index += 1) {
-        const left = index > 0 ? Math.abs(row[index].x - row[index - 1].x) : Infinity;
+        const node = at(row, index);
+        const left = index > 0 ? Math.abs(node.x - at(row, index - 1).x) : Infinity;
         const right =
-          index < row.length - 1 ? Math.abs(row[index + 1].x - row[index].x) : Infinity;
+          index < row.length - 1 ? Math.abs(at(row, index + 1).x - node.x) : Infinity;
         const gap = Math.min(left, right);
-        const width = Number.isFinite(gap) ? gap : 184;
+        // A label is centred on its node, so half of it must fit between the
+        // node and the paper edge: a lone node near an edge otherwise gets the
+        // full 184-unit slot and draws its label off the sheet, contradicting
+        // the inset's "never clip" promise.
+        const edge = Math.max(
+          0,
+          Math.min(node.x - box.x, box.x + box.width - node.x),
+        );
+        const width = Math.min(Number.isFinite(gap) ? gap : 184, edge * 2);
         slots.set(
-          row[index].id,
+          node.id,
           Math.max(6, Math.floor((width - 12) / (6.4 * labelFontScale))),
         );
       }
     }
     return slots;
-  }, [labelFontScale, persons, layoutPositions]);
+  }, [labelFontScale, persons, layoutPositions, box]);
 
   /**
    * Capture the opening factor once per chart identity, from the *settled*
@@ -762,6 +1054,12 @@ export function PedigreeCanvas({
     };
     pan.current.timer = setTimeout(() => {
       if (!pan.current) return;
+      // A node drag that already passed its own threshold owns the gesture;
+      // a slow drag must not turn into a pan under the pointer.
+      if (drag.current?.moved) {
+        pan.current = null;
+        return;
+      }
       pan.current.active = true;
       setPanning(true);
     }, LONG_PRESS_MS);
@@ -816,21 +1114,26 @@ export function PedigreeCanvas({
   };
 
   // The wheel belongs to the chart, not the page, whenever the pointer is
-  // over it. A native listener is needed to stop the page scrolling.
+  // over it. A native listener is needed to stop the page scrolling. The
+  // handler is kept in a ref and the listener is attached once: re-subscribing
+  // on every render churned the DOM for a callback that only reads refs and
+  // the latest render's closure.
+  const wheelHandler = useRef<(event: WheelEvent) => void>(() => {});
+  wheelHandler.current = (event) => {
+    event.preventDefault();
+    // A zoom mid-gesture would move the viewBox under a drag or pan whose
+    // start coordinates are still in the old transform, snapping the node.
+    if (drag.current || pan.current) return;
+    const factor = Math.exp(-event.deltaY * 0.0016);
+    zoomAtClientFactor(event.clientX, event.clientY, factor);
+  };
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      // A zoom mid-gesture would move the viewBox under a drag or pan whose
-      // start coordinates are still in the old transform, snapping the node.
-      if (drag.current || pan.current) return;
-      const factor = Math.exp(-event.deltaY * 0.0016);
-      zoomAtClientFactor(event.clientX, event.clientY, factor);
-    };
+    const onWheel = (event: WheelEvent) => wheelHandler.current(event);
     svg.addEventListener('wheel', onWheel, { passive: false });
     return () => svg.removeEventListener('wheel', onWheel);
-  });
+  }, [svgRef]);
 
   // A long-press still pending when the canvas unmounts must not fire into a
   // component that is gone: it would set state on an unmounted tree. Pointer
@@ -842,6 +1145,19 @@ export function PedigreeCanvas({
     },
     [],
   );
+
+  // The zoom-mode prompt promises "Esc to cancel". The shell cancels the
+  // toolbar-driven (external) mode, but the chart's own internal zoom mode has
+  // no other Escape handler, so keyboard users were stuck in it.
+  useEffect(() => {
+    if (!zoomMode || externalZoomMode !== undefined) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setInternalZoomMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomMode, externalZoomMode]);
 
   const changeZoom = (factor: number) => {
     const next = clampZoom(zoomRef.current * factor);
@@ -970,6 +1286,14 @@ export function PedigreeCanvas({
     const dy = local.y - drag.current.startY;
     if (Math.hypot(dx, dy) > 3) drag.current.moved = true;
     if (drag.current.moved) {
+      // The node drag owns the gesture from its own 3px threshold, so a
+      // pending long-press must not activate a pan mid-drag. (The 8px check
+      // above only covers the case where the pan is still waiting.)
+      if (pan.current && !pan.current.active) {
+        if (pan.current.timer) clearTimeout(pan.current.timer);
+        pan.current = null;
+        setPanning(false);
+      }
       const next = clampPoint({
         x: drag.current.originX + dx,
         y: drag.current.originY + dy,
@@ -1057,6 +1381,97 @@ export function PedigreeCanvas({
     endGesture();
   };
 
+  const handleNodeClick = (event: ReactMouseEvent<SVGGElement>, id: string) => {
+    event.stopPropagation();
+    if (zoomMode) {
+      zoomAtClient(event.clientX, event.clientY);
+      return;
+    }
+    // A pointer gesture already selected the node. Clicks with detail 0 come
+    // from assistive tech or scripts and have no pointer gesture behind them,
+    // so the flag must not swallow them.
+    if (handledByPointer.current) {
+      handledByPointer.current = false;
+      if (event.detail > 0) return;
+    }
+    // Pointer select (FIX-C 6): the selection becomes the roving stop; a
+    // keyboard `focusId` from earlier is stale now.
+    setFocusId(null);
+    onSelect(id);
+  };
+
+  const handleNodeKeyDown = (event: ReactKeyboardEvent<SVGGElement>, id: string) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (zoomMode) {
+        // Enter completes a zoom on the focused node: without this, keyboard
+        // users could enter zoom mode but never zoom.
+        const point = positions[id];
+        if (point) zoomAtPoint(point);
+        return;
+      }
+      onSelect(id);
+    }
+    const directions: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const direction = directions[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    if (!event.shiftKey) {
+      moveNodeFocus(id, direction[0], direction[1]);
+      return;
+    }
+    const position = positions[id];
+    if (!position) return;
+    const step = 24;
+    const next = clampPoint({
+      x: position.x + direction[0] * step,
+      y: position.y + direction[1] * step,
+    });
+    onMove(id, next.x, next.y);
+  };
+
+  /**
+   * The node events are routed through a ref so the memoized node can receive
+   * one stable callback per event: an inline closure would be a new prop on
+   * every canvas render and would defeat `memo` during pans.
+   */
+  const nodeEvents = useRef<{
+    pointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
+    click: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
+    keyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void;
+  }>({
+    pointerDown: () => {},
+    click: () => {},
+    keyDown: () => {},
+  });
+  // Written in a layout effect, not during render: a render that React
+  // discards must not leave event handlers pointing at state the user never
+  // saw. The effect runs after every commit, before any event can fire.
+  useLayoutEffect(() => {
+    nodeEvents.current = {
+      pointerDown: handlePointerDown,
+      click: handleNodeClick,
+      keyDown: handleNodeKeyDown,
+    };
+  });
+  const onNodePointerDown = useCallback(
+    (event: PointerEvent<SVGGElement>, id: string) => nodeEvents.current.pointerDown(event, id),
+    [],
+  );
+  const onNodeClick = useCallback(
+    (event: ReactMouseEvent<SVGGElement>, id: string) => nodeEvents.current.click(event, id),
+    [],
+  );
+  const onNodeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<SVGGElement>, id: string) => nodeEvents.current.keyDown(event, id),
+    [],
+  );
+
   return (
     <>
       <svg
@@ -1118,10 +1533,10 @@ export function PedigreeCanvas({
           <g key={`gen-${gen}`}>
             <text
               x={box.x + 26}
-              y={92 + gen * 152 - 40}
+              y={rowY(gen) - 40}
               fill={COLORS.muted}
               fontSize={11}
-              letterSpacing="0.06em"
+              style={{ letterSpacing: 'var(--track-label, 0.02em)' }}
               fontFamily="var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Noto Sans Mono', monospace)"
             >
               {roman(gen + 1)}
@@ -1129,8 +1544,8 @@ export function PedigreeCanvas({
             <line
               x1={box.x + 52}
               x2={box.x + 66}
-              y1={92 + gen * 152 - 44}
-              y2={92 + gen * 152 - 44}
+              y1={rowY(gen) - 44}
+              y2={rowY(gen) - 44}
               stroke={COLORS.grid}
               strokeWidth={1}
             />
@@ -1143,7 +1558,7 @@ export function PedigreeCanvas({
           const a = positions[mother.id];
           const b = positions[father.id];
           if (!a || !b) return null;
-          const consanguineous = isConsanguineous(persons, mother.id, father.id);
+          const consanguineous = consanguineousCouples.has(coupleKey(mother.id, father.id));
           const midX = (a.x + b.x) / 2;
           const unionY = Math.max(a.y, b.y);
           // A polyline keeps the union readable when partners sit on different
@@ -1183,8 +1598,8 @@ export function PedigreeCanvas({
               )}
               <line x1={midX} x2={midX} y1={unionY} y2={busY} stroke={COLORS.line} strokeWidth={1.4} />
               <line
-                x1={Math.min(midX, childPoints[0].point.x)}
-                x2={Math.max(midX, childPoints[childPoints.length - 1].point.x)}
+                x1={Math.min(midX, at(childPoints, 0).point.x)}
+                x2={Math.max(midX, at(childPoints, childPoints.length - 1).point.x)}
                 y1={busY}
                 y2={busY}
                 stroke={COLORS.line}
@@ -1223,247 +1638,40 @@ export function PedigreeCanvas({
         {persons.map((person) => {
           const position = positions[person.id];
           if (!position) return null;
-          const affected = person.affected === true;
-          const unknownPhenotype = person.affected === null;
-          // Shaded = affected, open = unaffected, dashed outline = phenotype not
-          // recorded, open with a centre dot = known carrier. The dot cannot be
-          // used for "unknown" because it already means carrier, which is why
-          // unknown is a dashed outline and not a fourth fill.
-          const fill = affected ? COLORS.ink : COLORS.paper;
-          const isSelected = selectedId === person.id;
-          const overlay = markerOverlay ? (markerOverlay.byIndividual[person.id] ?? null) : null;
-          const evidenceRole = evidenceRoles[person.id];
-          const isConflicting = conflictSet.has(person.id);
           // A badge only when the link is mutual: a dangling or one-sided link
           // is a data problem the inspector and the solver warnings report.
-          const twin = person.twin_id ? personById.get(person.twin_id) : undefined;
+          const twin = person.twin ? personById.get(person.twin.id) : undefined;
           const twinZygosity =
-            twin && twin.twin_id === person.id ? (person.twin_zygosity ?? 'TW') : null;
-          const twinText = twinZygosity
-            ? twinZygosity === 'TW'
-              ? `, twin of ${twin?.label}`
-              : `, ${twinZygosity} twin of ${twin?.label}`
-            : '';
+            twin && twin.twin?.id === person.id ? person.twin?.zygosity ?? 'TW' : null;
           const labelSlot = labelSlots.get(person.id) ?? 24;
-          const labelText = truncateLabel(person.label, labelSlot);
-
           return (
-            <g
+            <PedigreeNode
               key={person.id}
-              transform={`translate(${position.x} ${position.y})`}
-              className={`ped-node ${evidenceRole ? 'has-evidence-role' : ''} ${isSelected ? 'is-target' : ''}`}
-              data-evidence-role={evidenceRole}
-              role="button"
-              tabIndex={person.id === rovingId ? 0 : -1}
-              ref={nodeRef(person.id)}
-              aria-label={`${person.label}, ${person.sex}, ${phenotypeLabel(person)}${
-                person.obligate_carrier ? ', known carrier' : ''
-              }${person.deceased ? ', deceased' : ''}${twinText}${
-                markerOverlay
-                  ? `, ${markerOverlay.markerId}: ${
-                      overlay
-                        ? overlay.genotype
-                          ? `genotype ${overlay.genotype.split('').join('/')}`
-                          : CALL_STATUS_LABEL[overlay.status]
-                        : 'no record'
-                    }`
-                  : ''
-              }`}
-              aria-pressed={isSelected}
-              onPointerDown={(event) => handlePointerDown(event, person.id)}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (zoomMode) {
-                  zoomAtClient(event.clientX, event.clientY);
-                  return;
-                }
-                // A pointer gesture already selected the node. Clicks with
-                // detail 0 come from assistive tech or scripts and have no
-                // pointer gesture behind them, so the flag must not swallow
-                // them.
-                if (handledByPointer.current) {
-                  handledByPointer.current = false;
-                  if (event.detail > 0) return;
-                }
-                // Pointer select (FIX-C 6): the selection becomes the roving
-                // stop; a keyboard `focusId` from earlier is stale now.
-                setFocusId(null);
-                onSelect(person.id);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  onSelect(person.id);
-                }
-                const directions: Record<string, [number, number]> = {
-                  ArrowLeft: [-1, 0],
-                  ArrowRight: [1, 0],
-                  ArrowUp: [0, -1],
-                  ArrowDown: [0, 1],
-                };
-                const direction = directions[event.key];
-                if (!direction) return;
-                event.preventDefault();
-                if (!event.shiftKey) {
-                  moveNodeFocus(person.id, direction[0], direction[1]);
-                  return;
-                }
-                const step = 24;
-                const next = clampPoint({
-                  x: position.x + direction[0] * step,
-                  y: position.y + direction[1] * step,
-                });
-                onMove(person.id, next.x, next.y);
-              }}
-            >
-              <title>
-                {person.label} · {person.sex.toLowerCase()} · {phenotypeLabel(person)}
-                {person.deceased ? ' · deceased' : ''}
-                {twinText}
-                {markerOverlay
-                  ? ` · ${markerOverlay.markerId}: ${
-                      overlay
-                        ? (overlay.genotype ?? CALL_STATUS_LABEL[overlay.status])
-                        : 'no record'
-                    }`
-                  : ''}
-              </title>
-              {isConflicting && (
-                <g data-export="exclude" pointerEvents="none">
-                  <circle r={NODE_HALF + 8} fill="none" stroke={COLORS.alert} strokeWidth={2.2} />
-                  <circle cx={NODE_HALF + 4} cy={-NODE_HALF - 4} r={8.5} fill={COLORS.alert} />
-                  <text
-                    x={NODE_HALF + 4}
-                    y={-NODE_HALF - 0.8}
-                    textAnchor="middle"
-                    fontSize={11}
-                    fontWeight={700}
-                    fill={COLORS.onAlert}
-                  >
-                    !
-                  </text>
-                </g>
-              )}
-              {isSelected && (
-                <circle
-                  r={NODE_HALF + 13}
-                  fill="none"
-                  stroke={COLORS.accent}
-                  strokeWidth={2}
-                  data-export="exclude"
-                  pointerEvents="none"
-                />
-              )}
-              {shapeFor(person, fill, COLORS)}
-              {twinZygosity && (
-                <g pointerEvents="none">
-                  <rect
-                    x={NODE_HALF - 8}
-                    y={-NODE_HALF - 18}
-                    width={26}
-                    height={15}
-                    rx={4}
-                    fill={COLORS.paper}
-                    stroke={COLORS.ink}
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={NODE_HALF + 5}
-                    y={-NODE_HALF - 6}
-                    textAnchor="middle"
-                    fontSize={11}
-                    fontWeight={600}
-                    fill={COLORS.ink}
-                  >
-                    {twinZygosity}
-                  </text>
-                </g>
-              )}
-              {unknownPhenotype && (
-                <text
-                  x={0}
-                  y={4}
-                  textAnchor="middle"
-                  fontSize={11}
-                  fill={COLORS.muted}
-                  pointerEvents="none"
-                >
-                  ?
-                </text>
-              )}
-              {person.obligate_carrier && !affected && (
-                <circle cx={0} cy={0} r={4.6} fill={COLORS.ink} pointerEvents="none" />
-              )}
-              {person.deceased && (
-                <line
-                  x1={-NODE_HALF - 2}
-                  y1={NODE_HALF + 2}
-                  x2={NODE_HALF + 2}
-                  y2={-NODE_HALF - 2}
-                  stroke={COLORS.ink}
-                  strokeWidth={1.7}
-                  pointerEvents="none"
-                />
-              )}
-              {isSelected && (
-                <g pointerEvents="none">
-                  <line
-                    x1={-52}
-                    y1={-44}
-                    x2={-27}
-                    y2={-19}
-                    stroke={COLORS.accent}
-                    strokeWidth={1.8}
-                  />
-                  <path d="M-27 -19 L-38 -22 L-30 -30 Z" fill={COLORS.accent} />
-                </g>
-              )}
-              <text
-                x={0}
-                y={45}
-                textAnchor="middle"
-                fontSize={labelFontSize}
-                fontFamily="var(--sans, ui-sans-serif, system-ui, 'Public Sans', 'DejaVu Sans', 'Noto Sans', sans-serif)"
-                fill={COLORS.inkSoft}
-                opacity={labelOpacity}
-                pointerEvents="none"
-              >
-                {labelText}
-              </text>
-              {markerOverlay && (
-                <g pointerEvents="none" data-export="include">
-                  <rect
-                    x={-27}
-                    y={51}
-                    width={54}
-                    height={15}
-                    rx={4}
-                    className={`overlay-pill overlay-${overlay ? overlay.status : 'Absent'}`}
-                  />
-                  <text
-                    x={0}
-                    y={62}
-                    textAnchor="middle"
-                    fontSize={11}
-                    fontWeight={600}
-                    fontFamily="var(--sans, ui-sans-serif, system-ui, 'Public Sans', 'DejaVu Sans', 'Noto Sans', sans-serif)"
-                    fill={COLORS.ink}
-                  >
-                    {overlay
-                      ? overlay.genotype
-                        ? overlay.genotype.split('').join('/')
-                        : CALL_STATUS_CODE[overlay.status]
-                      : 'n/r'}
-                  </text>
-                </g>
-              )}
-            </g>
+              person={person}
+              position={position}
+              colors={COLORS}
+              selected={selectedId === person.id}
+              roving={person.id === rovingId}
+              evidenceRole={evidenceRoles[person.id]}
+              conflicting={conflictSet.has(person.id)}
+              overlay={markerOverlay ? (markerOverlay.byIndividual[person.id] ?? null) : null}
+              markerId={markerOverlay ? markerOverlay.markerId : null}
+              twinZygosity={twinZygosity}
+              twinLabel={twin?.label ?? null}
+              labelText={truncateLabel(person.label, labelSlot)}
+              labelFontSize={labelFontSize}
+              labelOpacity={labelOpacity}
+              registerRef={nodeRef(person.id)}
+              onPointerDown={onNodePointerDown}
+              onClick={onNodeClick}
+              onKeyDown={onNodeKeyDown}
+            />
           );
         })}
       </g>
     </svg>
 
-      {persons.length > 0 && zoomed && (
+      {persons.length > 0 && (
         <div className="zoom-controls" role="group" aria-label="Zoom controls">
           <button
             type="button"
@@ -1502,7 +1710,7 @@ export function PedigreeCanvas({
         <div className="zoom-mode-overlay" role="status" aria-live="polite">
           <div className="zoom-mode-prompt">
             <IconSearch width={16} height={16} />
-            <p>Click anywhere on the chart to zoom in</p>
+            <p>Click anywhere on the chart to zoom in, or press Enter on a person</p>
             <span>Esc to cancel</span>
           </div>
         </div>

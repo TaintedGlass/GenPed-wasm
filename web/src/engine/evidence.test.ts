@@ -19,6 +19,7 @@ import {
 } from './evidence';
 import { genotypesFor, sexOfGenotype } from './genetics';
 import { DEFAULT_CONFIG, type InheritanceMode, type Person, type SolverConfig } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 function p(
   id: string,
@@ -152,8 +153,8 @@ describe('evidence in the solver', () => {
     ];
     const before = run(persons);
     const after = run(persons, {}, null);
-    expect(after.modes.map((m) => [m.mode, m.status, m.logLikelihood])).toEqual(
-      before.modes.map((m) => [m.mode, m.status, m.logLikelihood]),
+    expect(after.modes.map((m) => [m.mode, modeStatusOf(m), m.logLikelihood])).toEqual(
+      before.modes.map((m) => [m.mode, modeStatusOf(m), m.logLikelihood]),
     );
   });
 
@@ -169,7 +170,7 @@ describe('evidence in the solver', () => {
     const withCall = run(persons, {}, [evidenceFor({ C: 1 })]);
     const ad = withCall.modes.find((m) => m.mode === 'AutosomalDominant')!;
     expect(ad.strictFeasible).toBe(false);
-    expect(ad.status).toBe('RuledOut');
+    expect(modeStatusOf(ad)).toBe('RuledOut');
   });
 
   it('fixes the genotype of a person whose phenotype was never recorded', () => {

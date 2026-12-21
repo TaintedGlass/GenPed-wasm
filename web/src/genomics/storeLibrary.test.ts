@@ -7,6 +7,7 @@
  * browser database.
  */
 import { describe, expect, it } from 'vitest';
+import { at } from '../utils/at';
 import { applySampleMap, parseGenomicFile } from './import';
 import { LEGACY_SCOPE, MemoryDatabase, MemoryGenomicStore, runQuery } from './store';
 import { EMPTY_FILTER } from './filters';
@@ -38,7 +39,7 @@ describe('store: the dataset library', () => {
     const chartA = await chart(db, 'chart-a');
     const chartB = new MemoryGenomicStore('chart-b', db);
 
-    const [record] = await chartA.listDatasets();
+    const record = at(await chartA.listDatasets(), 0);
     expect(record).toBeDefined();
     expect(await chartA.getDataset(record.id)).toMatchObject({ name: 'fixture.csv' });
     expect(await chartB.getDataset('nope')).toBeNull();
@@ -64,7 +65,7 @@ describe('store: the dataset library', () => {
   it('keeps one row per call when two samples map to one person', async () => {
     const db = new MemoryDatabase();
     const chartA = await chart(db, 'chart-a');
-    const [record] = await chartA.listDatasets();
+    const record = at(await chartA.listDatasets(), 0);
     const chartB = new MemoryGenomicStore('chart-b', db);
     await chartB.attachDataset(record.id, { A: 'bob', B: 'bob' });
 
@@ -80,7 +81,7 @@ describe('store: the dataset library', () => {
     const db = new MemoryDatabase();
     const chartA = await chart(db, 'chart-a');
     const chartB = new MemoryGenomicStore('chart-b', db);
-    const [record] = await chartA.listDatasets();
+    const record = at(await chartA.listDatasets(), 0);
     await chartB.attachDataset(record.id, { A: 'bob', B: 'eve' });
 
     // A still holds it, so B clearing its rows must not delete the library.

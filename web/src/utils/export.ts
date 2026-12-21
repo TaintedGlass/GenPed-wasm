@@ -1,4 +1,4 @@
-import type { Person, SolverConfig } from '../types/genetics';
+import type { CouplePair, Person, SolverConfig, TwinLink } from '../types/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
 import {
   canBePartners,
@@ -9,6 +9,7 @@ import {
 } from '../engine/relationships';
 import { personCapRefusal } from './families';
 import { resolveColors } from '../theme';
+import { at } from './at';
 
 function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
@@ -23,7 +24,16 @@ function downloadBlob(filename: string, blob: Blob): void {
 
 /** A filename that survives a file system, from whatever the user typed. */
 export function slug(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'pedigree';
+  // Unicode letters and digits are kept: an ASCII-only class collapsed every
+  // Chinese, Arabic or Cyrillic title to "pedigree", so they all collided.
+  const cleaned = name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/(^-|-$)/g, '');
+  // Filesystems cap one name component at 255 bytes; 80 characters leaves
+  // room for the extension and for multi-byte letters. Count code points so
+  // a cut never splits a surrogate pair.
+  return Array.from(cleaned).slice(0, 80).join('').replace(/-$/, '') || 'pedigree';
 }
 
 export function downloadText(filename: string, text: string, type: string): void {
@@ -72,7 +82,7 @@ export function inlineComputedPaint(
     const target = clone[index] as Element & { style?: CSSStyleDeclaration };
     if (!target.style) continue;
     for (const property of PAINT_PROPERTIES) {
-      const value = read(source[index], property);
+      const value = read(at(source, index), property);
       if (value) target.style.setProperty(property, value);
     }
   }
@@ -104,9 +114,13 @@ function cleanClone(svg: SVGSVGElement): SVGSVGElement {
   });
   const viewBox = clone.getAttribute('viewBox');
   if (viewBox) {
-    const [, , width, height] = viewBox.split(/\s+/).map(Number);
-    clone.setAttribute('width', String(Math.round(width)));
-    clone.setAttribute('height', String(Math.round(height)));
+    const parts = viewBox.split(/\s+/).map(Number);
+    const width = parts[2];
+    const height = parts[3];
+    if (width !== undefined && height !== undefined) {
+      clone.setAttribute('width', String(Math.round(width)));
+      clone.setAttribute('height', String(Math.round(height)));
+    }
   }
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
@@ -122,19 +136,27 @@ function cleanClone(svg: SVGSVGElement): SVGSVGElement {
  * pedigree.
  */
 function chartBox(svg: SVGSVGElement): { x: number; y: number; width: number; height: number } {
-  const raw = svg.getAttribute('data-chart-box');
-  if (raw) {
-    const parts = raw.split(/\s+/).map(Number);
-    if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
-      return { x: parts[0], y: parts[1], width: parts[2], height: parts[3] };
-    }
+  // SVG allows comma as well as whitespace between viewBox numbers.
+  const box = (raw: string | null): number[] | null => {
+    if (!raw) return null;
+    const parts = raw.trim().split(/[\s,]+/).map(Number);
+    return parts.length === 4 && parts.every((n) => Number.isFinite(n)) ? parts : null;
+  };
+  const declared = box(svg.getAttribute('data-chart-box'));
+  if (declared) {
+    return {
+      x: at(declared, 0),
+      y: at(declared, 1),
+      width: at(declared, 2),
+      height: at(declared, 3),
+    };
   }
-  const viewBox = (svg.getAttribute('viewBox') ?? '0 0 600 400').split(/\s+/).map(Number);
+  const [x, y, width, height] = box(svg.getAttribute('viewBox')) ?? [0, 0, 600, 400];
   return {
-    x: viewBox[0] || 0,
-    y: viewBox[1] || 0,
-    width: viewBox[2] || 600,
-    height: viewBox[3] || 400,
+    x: x || 0,
+    y: y || 0,
+    width: width || 600,
+    height: height || 400,
   };
 }
 
@@ -151,44 +173,66 @@ export function exportSvg(svg: SVGSVGElement, name = 'genped-pedigree'): void {
   downloadText(`${name}.svg`, serializeSvg(svg), 'image/svg+xml');
 }
 
+/**
+ * Largest canvas a PNG export may allocate, in pixels.
+ *
+ * A fixed 2x scale is four bytes per drawing unit squared: a 6000x4000-unit
+ * chart would ask for a 12000x8000 canvas (about 384 MB) and could exhaust a
+ * phone. The scale shrinks for huge charts instead of failing outright.
+ */
+const MAX_PNG_PIXELS = 16_000_000;
+
 export async function exportPng(svg: SVGSVGElement, name = 'genped-pedigree'): Promise<void> {
   const clone = cleanClone(svg);
   const box = chartBox(svg);
   const width = box.width;
   const height = box.height;
-  const scale = 2;
+  const scale = Math.min(2, Math.sqrt(MAX_PNG_PIXELS / Math.max(1, width * height)));
   clone.setAttribute('viewBox', `${box.x} ${box.y} ${width} ${height}`);
   clone.setAttribute('width', String(width));
   clone.setAttribute('height', String(height));
   const source = `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
-  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+  // A blob URL, unlike a percent-encoded data URL, does not keep a second
+  // encoded copy of the whole SVG in memory, and it can be revoked afterwards.
+  const url = URL.createObjectURL(new Blob([source], { type: 'image/svg+xml' }));
 
-  await new Promise<void>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      const context = canvas.getContext('2d');
-      if (!context) {
-        reject(new Error('Canvas is unavailable in this browser.'));
-        return;
-      }
-      context.fillStyle = resolveColors().paper;
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob((blob) => {
-        if (!blob) {
-          reject(new Error('PNG encoding failed.'));
-          return;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        // An error thrown in this handler (a tainted canvas, a failed
+        // toBlob) would otherwise escape to the window and leave the
+        // returned promise pending forever.
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(width * scale));
+          canvas.height = Math.max(1, Math.round(height * scale));
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('Canvas is unavailable in this browser.'));
+            return;
+          }
+          context.fillStyle = resolveColors().paper;
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              reject(new Error('PNG encoding failed.'));
+              return;
+            }
+            downloadBlob(`${name}.png`, blob);
+            resolve();
+          }, 'image/png');
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error('The chart could not be rasterised.'));
         }
-        downloadBlob(`${name}.png`, blob);
-        resolve();
-      }, 'image/png');
-    };
-    image.onerror = () => reject(new Error('The chart could not be rasterised.'));
-    image.src = url;
-  });
+      };
+      image.onerror = () => reject(new Error('The chart could not be rasterised.'));
+      image.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**
@@ -204,6 +248,11 @@ function structureProblem(persons: Person[]): string | null {
   const byId = new Map(persons.map((person) => [person.id, person]));
   for (const person of persons) {
     for (const parentId of [person.mother_id, person.father_id]) {
+      // `''` is not "no parent": the importer refuses it, so the exporter
+      // must not write a stored chart that carries it.
+      if (parentId === '') {
+        return `"${person.label}" has an empty parent id; a parent must be null or a non-empty id.`;
+      }
       if (parentId && !byId.has(parentId)) {
         return `"${person.label}" references missing parent "${parentId}".`;
       }
@@ -307,7 +356,7 @@ export function pedRoundTripLosses(
       `${count(generations, 'explicit generation is', 'explicit generations are')} lost; rows are read back in pedigree order.`,
     );
   }
-  const twins = persons.filter((person) => person.twin_id).length;
+  const twins = persons.filter((person) => person.twin).length;
   if (twins) {
     losses.push(`${count(twins, 'twin link is', 'twin links are')} lost (PED has no twin columns).`);
   }
@@ -383,10 +432,16 @@ export function pedText(persons: Person[], familyId = 'FAM'): string {
 }
 
 export function exportPed(persons: Person[], familyId = 'FAM'): void {
+  // The same gate the JSON writer applies: a caller other than App must not
+  // get a table whose ids were silently rewritten (or whose rows collapsed
+  // as duplicates) and which reimports as a different pedigree.
+  const blockers = pedigreeExportBlockers(persons);
+  if (blockers.length) throw new Error(blockers.join(' '));
   downloadText(`${familyId.toLowerCase()}-pedigree.ped`, pedText(persons, familyId), 'text/plain');
 }
 
-export type CouplePair = [string, string];
+// Re-exported from the shared types so the two declarations cannot drift.
+export type { CouplePair };
 
 export interface PedigreeFile {
   schema_version: number;
@@ -403,7 +458,16 @@ export function toPedigreeFile(
 ): PedigreeFile {
   const blockers = pedigreeExportBlockers(persons);
   if (blockers.length) throw new Error(blockers.join(' '));
-  const ids = new Set(persons.map((p) => p.id));
+  const byId = new Map(persons.map((p) => [p.id, p]));
+  // A pair a shared child already implies is a couple on import without an
+  // explicit line; writing it as explicit would contradict the field's
+  // documented meaning (explicit links not implied by a shared child).
+  const implied = new Set<string>();
+  for (const person of persons) {
+    if (person.mother_id && person.father_id) {
+      implied.add(coupleKey(person.mother_id, person.father_id));
+    }
+  }
   const seen = new Set<string>();
   const linked: CouplePair[] = [];
   for (const key of couples) {
@@ -412,9 +476,14 @@ export function toPedigreeFile(
     const pair = coupleFromKey(key);
     if (!pair) continue;
     const [a, b] = pair;
-    if (!a || !b || a === b || !ids.has(a) || !ids.has(b)) continue;
+    if (!a || !b || a === b || !byId.has(a) || !byId.has(b)) continue;
+    // The reader refuses a couple that cannot reproduce; writing one would
+    // make this "round-tripping" file unimportable.
+    const personA = byId.get(a);
+    const personB = byId.get(b);
+    if (!personA || !personB || !canBePartners(personA.sex, personB.sex)) continue;
     const normalized = coupleKey(a, b);
-    if (seen.has(normalized)) continue;
+    if (seen.has(normalized) || implied.has(normalized)) continue;
     seen.add(normalized);
     const sorted = coupleFromKey(normalized);
     if (sorted) linked.push(sorted);
@@ -426,8 +495,6 @@ export function toPedigreeFile(
       mother_id: p.mother_id ?? null,
       father_id: p.father_id ?? null,
       // JSON carries the twin link; the PED table below cannot.
-      twin_id: p.twin_id ?? null,
-      twin_zygosity: p.twin_zygosity ?? null,
     })),
     config,
     couples: linked,
@@ -569,6 +636,18 @@ export function parsePedigreeFile(text: string): PedigreeFile {
         `Person "${generationLabel}" has an invalid generation ${String(rawGeneration)}; it must be a whole number between 0 and ${personCount}.`,
       );
     }
+    const readTwin = (): { twin: TwinLink } | null => {
+      const stored = person as Person & { twin_id?: unknown; twin_zygosity?: unknown };
+      const twinId =
+        typeof stored.twin?.id === 'string' && stored.twin.id
+          ? stored.twin.id
+          : typeof stored.twin_id === 'string' && stored.twin_id
+            ? stored.twin_id
+            : null;
+      if (twinId === null) return null;
+      const zygosity = stored.twin?.zygosity ?? stored.twin_zygosity;
+      return { twin: { id: twinId, zygosity: zygosity === 'MZ' ? 'MZ' : 'DZ' } };
+    };
     return {
       id: p.id,
       label: typeof p.label === 'string' ? p.label : p.id,
@@ -580,11 +659,10 @@ export function parsePedigreeFile(text: string): PedigreeFile {
       mother_id: parentId(p.mother_id, 'mother_id'),
       father_id: parentId(p.father_id, 'father_id'),
       generation: rawGeneration ?? null,
-      // A half-link or an unknown zygosity is no twin link; the solver would
-      // warn about it anyway, and a null keeps old files readable.
-      twin_id: typeof p.twin_id === 'string' && p.twin_id ? p.twin_id : null,
-      twin_zygosity:
-        p.twin_zygosity === 'MZ' || p.twin_zygosity === 'DZ' ? p.twin_zygosity : null,
+      // The nested link, or the flat pair older files wrote. A recorded id
+      // with no zygosity reads as DZ, which is how the solver treated it; a
+      // zygosity with no id names no pair.
+      ...(readTwin() ?? {}),
     };
   });
   const byId = new Map(persons.map((p) => [p.id, p]));

@@ -11,13 +11,15 @@
  */
 import {
   emptyStatusCounts,
-  type CallStatus,
+  hasObservation,
+  type DistributiveOmit,
   type GenotypeCall,
   type ImportStats,
   type Marker,
 } from '../types/genomics';
 import { normaliseChromosome } from './filters';
 import { countWord, plural } from '../utils/plural';
+import { at } from '../utils/at';
 
 export interface ParsedImport {
   markers: Marker[];
@@ -27,7 +29,7 @@ export interface ParsedImport {
    * genotype, but not which chart workbench the import belongs to. The store
    * stamps the scope when it persists them.
    */
-  calls: (Omit<GenotypeCall, 'individualId' | 'id' | 'scope'> & { sample: string })[];
+  calls: (DistributiveOmit<GenotypeCall, 'individualId' | 'id' | 'scope'> & { sample: string })[];
   /** Sample labels present in the file, in file order. */
   samples: string[];
   warnings: string[];
@@ -83,6 +85,18 @@ export const MAX_IMPORT_SAMPLES = 100_000;
  * alone would still allow billions of calls. 20× the documented 100k-call use.
  */
 export const MAX_IMPORT_CALLS = 2_000_000;
+/**
+ * Fields in one record. Rows and samples alone do not bound a record: a file
+ * with no newline is one record holding every delimiter, and a wide header can
+ * put millions of cells on one line before any row cap fires. Twice the sample
+ * cap leaves room for the canonical columns beside the samples.
+ */
+const MAX_IMPORT_FIELDS = MAX_IMPORT_SAMPLES * 2 + 16;
+
+/** The record cap for one parse: a narrowed sample budget narrows it too. */
+function fieldLimit(limits: ImportLimits): number {
+  return Math.min(MAX_IMPORT_FIELDS, Math.max(32, limits.samples * 2 + 16));
+}
 
 /** Per-row warnings kept verbatim; the rest become one counted line. */
 const ROW_WARNING_SAMPLE = 50;
@@ -133,6 +147,10 @@ function tooManySamples(limit = MAX_IMPORT_SAMPLES): string {
 
 function tooManyCalls(limit = MAX_IMPORT_CALLS): string {
   return `The file holds more than ${limit.toLocaleString()} calls. Split it or import a smaller region.`;
+}
+
+function tooManyFields(limit: number): string {
+  return `A record holds more than ${limit.toLocaleString()} fields. This is not a genomic table; import a smaller, well-formed file.`;
 }
 
 /**
@@ -239,6 +257,10 @@ export function detectDelimiter(text: string): '\t' | ',' {
   let tabs = 0;
   let commas = 0;
   let inQuotes = false;
+  // Mirrors the splitter: a quote opens a field only at its start (after
+  // optional whitespace), and `""` inside quotes is an escaped quote, not two
+  // toggles. A stray quote mid-field is data in both readers.
+  let fieldStart = true;
   let start = 0;
   let sampled = 0;
   while (start < text.length && sampled < 2) {
@@ -246,15 +268,33 @@ export function detectDelimiter(text: string): '\t' | ',' {
     const end = newline === -1 ? text.length : newline;
     const line = text.slice(start, end);
     start = newline === -1 ? text.length : newline + 1;
-    if (!line.trim() || line.startsWith('#')) continue;
+    if (!inQuotes && (!line.trim() || line.startsWith('#'))) continue;
+    // A record cannot span lines outside quotes, so each new line starts a
+    // field; inside quotes the field continues.
+    if (!inQuotes) fieldStart = true;
     let lineTabs = 0;
     let lineCommas = 0;
     for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i];
-      if (ch === '"') inQuotes = !inQuotes;
-      else if (inQuotes) continue;
-      else if (ch === '\t') lineTabs += 1;
-      else if (ch === ',') lineCommas += 1;
+      const ch = at(line, i);
+      if (inQuotes) {
+        if (ch === '"') {
+          if (line[i + 1] === '"') i += 1;
+          else inQuotes = false;
+        }
+        continue;
+      }
+      if (ch === '"' && fieldStart) {
+        inQuotes = true;
+        fieldStart = false;
+      } else if (ch === '\t') {
+        lineTabs += 1;
+        fieldStart = true;
+      } else if (ch === ',') {
+        lineCommas += 1;
+        fieldStart = true;
+      } else if (!/\s/.test(ch)) {
+        fieldStart = false;
+      }
     }
     tabs += lineTabs;
     commas += lineCommas;
@@ -276,18 +316,35 @@ export function splitRecords(
   text: string,
   delimiter: string,
   maxRecords = Number.POSITIVE_INFINITY,
-): { records: string[][]; unterminatedQuote: boolean; truncated: boolean } {
+  maxFields = MAX_IMPORT_FIELDS,
+): {
+  records: string[][];
+  /** Source line each record started on, parallel to `records`. */
+  recordLines: number[];
+  unterminatedQuote: boolean;
+  truncated: boolean;
+  /** A record held more than `maxFields` fields; parsing stopped there. */
+  oversized: boolean;
+} {
   const records: string[][] = [];
+  const recordLines: number[] = [];
   let record: string[] = [];
   let field = '';
   let fieldQuoted = false;
   let inQuotes = false;
   let comment = false;
   let truncated = false;
+  let oversized = false;
+  let lineNo = 1;
+  let recordLine = 1;
   const pushField = () => {
     // A quoted field is data as written: trimming it would eat a deliberate
     // leading space that the exporter quoted to preserve.
-    record.push(fieldQuoted ? field : field.trim());
+    if (record.length >= maxFields) {
+      oversized = true;
+    } else {
+      record.push(fieldQuoted ? field : field.trim());
+    }
     field = '';
     fieldQuoted = false;
   };
@@ -297,12 +354,15 @@ export function splitRecords(
     // or quote in it could not swallow the file) and is dropped here; an
     // unquoted line in the data would otherwise vanish silently. The exporter
     // quotes a cell that starts with `#`, so a real `#p1` row survives.
-    if (!comment) records.push(record);
+    if (!comment) {
+      records.push(record);
+      recordLines.push(recordLine);
+    }
     record = [];
     comment = false;
   };
   let i = 0;
-  while (i < text.length) {
+  while (i < text.length && !oversized) {
     const ch = text[i];
     if (inQuotes) {
       if (ch === '"') {
@@ -314,6 +374,7 @@ export function splitRecords(
           i += 1;
         }
       } else {
+        if (ch === '\n') lineNo += 1;
         field += ch;
         i += 1;
       }
@@ -338,6 +399,8 @@ export function splitRecords(
       if (text[i + 1] === '\n') i += 1;
       pushRecord();
       i += 1;
+      lineNo += 1;
+      recordLine = lineNo;
       if (records.length > maxRecords) {
         truncated = true;
         break;
@@ -345,6 +408,8 @@ export function splitRecords(
     } else if (ch === '\n') {
       pushRecord();
       i += 1;
+      lineNo += 1;
+      recordLine = lineNo;
       if (records.length > maxRecords) {
         truncated = true;
         break;
@@ -354,8 +419,8 @@ export function splitRecords(
       i += 1;
     }
   }
-  if (!truncated && (field !== '' || record.length > 0 || comment)) pushRecord();
-  return { records, unterminatedQuote: inQuotes, truncated };
+  if (!truncated && !oversized && (field !== '' || record.length > 0 || comment)) pushRecord();
+  return { records, recordLines, unterminatedQuote: inQuotes, truncated, oversized };
 }
 
 /**
@@ -372,7 +437,9 @@ export function unescapeFormulaGuard(value: string): string {
   // written one longer on export, so exactly one comes off.
   const match = /^(\s*)('+)([=+@|%-])/.exec(value);
   if (!match) return value;
-  return `${match[1]}${match[2].slice(1)}${value.slice(match[0].length - 1)}`;
+  const [whole, leading, guards] = match;
+  if (whole === undefined || leading === undefined || guards === undefined) return value;
+  return `${leading}${guards.slice(1)}${value.slice(whole.length - 1)}`;
 }
 
 function nullable(value: string | undefined): string | null {
@@ -506,12 +573,43 @@ export function normaliseGenotype(
   return { genotype: null, phased: false };
 }
 
-interface CellResolution {
-  genotype: string | null;
-  status: CallStatus;
-  phased: boolean;
-  /** The token named no readable genotype, so the caller can count it. */
-  unrecognised: boolean;
+/**
+ * What one cell resolved to.
+ *
+ * The same discriminated union as `GenotypeCall`: an observed cell carries its
+ * genotype and phase flag, a cell with no observation carries neither, so a
+ * status and a genotype cannot contradict each other.
+ */
+type CellResolution =
+  | { status: 'Called' | 'LowQuality'; genotype: string; phased: boolean; unrecognised: boolean }
+  | { status: 'NoCall' | 'NotTested' | 'Missing'; unrecognised: boolean };
+
+/** The fields every parsed call carries besides what its status decides. */
+interface CallIdentity {
+  markerId: string;
+  sample: string;
+  quality: number | null;
+  chromosome: string;
+  position: number;
+  gene: string | null;
+}
+
+/**
+ * Build one parsed call from a resolution.
+ *
+ * The only place a resolution becomes a stored call, so a non-observed cell
+ * can never be stored with a genotype or a phase flag.
+ */
+function parsedCall(identity: CallIdentity, resolution: CellResolution): ParsedImport['calls'][number] {
+  if (resolution.status === 'Called' || resolution.status === 'LowQuality') {
+    return {
+      ...identity,
+      status: resolution.status,
+      genotype: resolution.genotype,
+      phased: resolution.phased,
+    };
+  }
+  return { ...identity, status: resolution.status };
 }
 
 /** Resolve one genotype cell, honouring the distinct missing states. */
@@ -525,18 +623,18 @@ export function resolveCell(
   const token = unescapeFormulaGuard((raw ?? '').trim());
   const lower = token.toLowerCase();
 
-  if (NOCALL_TOKENS.has(lower)) return { genotype: null, status: 'NoCall', phased: false, unrecognised: false };
-  if (NOT_TESTED_TOKENS.has(lower)) return { genotype: null, status: 'NotTested', phased: false, unrecognised: false };
-  if (MISSING_TOKENS.has(lower)) return { genotype: null, status: 'Missing', phased: false, unrecognised: false };
+  if (NOCALL_TOKENS.has(lower)) return { status: 'NoCall', unrecognised: false };
+  if (NOT_TESTED_TOKENS.has(lower)) return { status: 'NotTested', unrecognised: false };
+  if (MISSING_TOKENS.has(lower)) return { status: 'Missing', unrecognised: false };
 
   const normalised = normaliseGenotype(token, ref, alt);
   if (!normalised.genotype) {
-    return { genotype: null, status: 'Missing', phased: false, unrecognised: true };
+    return { status: 'Missing', unrecognised: true };
   }
   const lowQuality = quality !== null && quality !== undefined && quality < qualityFloor;
   return {
-    genotype: normalised.genotype,
     status: lowQuality ? 'LowQuality' : 'Called',
+    genotype: normalised.genotype,
     phased: normalised.phased,
     unrecognised: false,
   };
@@ -584,6 +682,26 @@ function sameVariantIdentity(a: Marker, b: Marker): boolean {
     (a.ref ?? '').toUpperCase() === (b.ref ?? '').toUpperCase() &&
     (a.alt ?? '').toUpperCase() === (b.alt ?? '').toUpperCase()
   );
+}
+
+/** The place alone: what a row stating no allele can still be matched on. */
+function coordinateKey(marker: Marker): string {
+  return `${marker.chromosome}\u0000${marker.position}`;
+}
+
+/**
+ * True when `b` repeats `a`'s place and every allele it does state agrees.
+ *
+ * A blank REF/ALT cell states nothing, so it is never a disagreement; two
+ * stated alleles must match exactly. Used to read a repeat row that leaves the
+ * alleles blank against the marker already stored, instead of minting a second
+ * marker (with no alleles) whose numeric genotype cannot be resolved.
+ */
+function sameVariantOrUnstated(a: Marker, b: Marker): boolean {
+  if (a.chromosome !== b.chromosome || a.position !== b.position) return false;
+  const agrees = (x: string | null, y: string | null) =>
+    x === null || y === null || x.toUpperCase() === y.toUpperCase();
+  return agrees(a.ref, b.ref) && agrees(a.alt, b.alt);
 }
 
 /**
@@ -669,12 +787,12 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   let headerIndex = -1;
 
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
+    const line = at(lines, i);
     if (line.startsWith('##reference=')) statedAssembly = line.slice('##reference='.length).trim();
     if (line.startsWith('##assembly=')) statedAssembly = line.slice('##assembly='.length).trim();
     if (line.startsWith('##contig=<') && !statedAssembly) {
-      const match = /assembly=([^,>]+)/.exec(line);
-      if (match) statedAssembly = match[1];
+      const contigAssembly = /assembly=([^,>]+)/.exec(line)?.[1];
+      if (contigAssembly) statedAssembly = contigAssembly;
     }
     if (line.startsWith('#CHROM')) {
       headerIndex = i;
@@ -683,7 +801,15 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   }
   if (headerIndex === -1) return { ok: false, error: 'This VCF has no #CHROM header line.' };
 
-  const header = lines[headerIndex].replace(/^#/, '').split('\t').map((cell) => cell.trim());
+  const fieldCap = fieldLimit(limits);
+  const header = at(lines, headerIndex)
+    .replace(/^#/, '')
+    .split('\t', fieldCap + 1)
+    .map((cell) => cell.trim());
+  // Counted before deduplicating: a header repeating one name costs a column
+  // per repeat, and a header with millions of cells must be refused before the
+  // sample list is materialised.
+  if (header.length > fieldCap) return { ok: false, error: tooManyFields(fieldCap) };
   // Keep the `#` on the first cell: it is what the source says, and the mapping
   // layer matches headers verbatim.
   const sourceHeader = ['#CHROM', ...header.slice(1)];
@@ -703,7 +829,7 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   if (samples.length !== sampleColumns.length) {
     const duplicateColumns = sampleColumns.length - samples.length;
     warnings.push(
-      `${plural(duplicateColumns, 'duplicate or unnamed sample column')} ${duplicateColumns === 1 ? 'was' : 'were'} read once.`,
+      `${plural(duplicateColumns, 'duplicate or unnamed sample column')} ${duplicateColumns === 1 ? 'was' : 'were'} collapsed into one sample.`,
     );
   }
 
@@ -713,7 +839,9 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   // Every variant kept so far, by identity: the collision scan below is then
   // one Set lookup instead of rescanning every prior marker per row.
   const seenVariants = new Set<string>();
-  const seenCalls = new Set<string>();
+  // One call per marker/sample pair, but a repeated sample column may still
+  // carry a real genotype after a missing one: the first non-missing wins.
+  const callIndexByKey = new Map<string, number>();
   let duplicates = 0;
   let disambiguated = 0;
   let unrepresentedAlleles = 0;
@@ -721,7 +849,7 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   const rowNotes = rowWarnings();
 
   for (let i = headerIndex + 1; i < lines.length; i += 1) {
-    const line = lines[i];
+    const line = at(lines, i);
     if (line.startsWith('#CHROM')) {
       // A second header means concatenated VCFs: the records after it carry
       // their own sample columns, and reading them against the first header
@@ -732,7 +860,8 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
       };
     }
     if (!line.trim() || line.startsWith('#')) continue;
-    const cells = line.split('\t');
+    const cells = line.split('\t', fieldCap + 1);
+    if (cells.length > fieldCap) return { ok: false, error: tooManyFields(fieldCap) };
     if (cells.length < 8) {
       rowNotes.add(`Line ${i + 1} has ${cells.length} columns; skipped.`);
       continue;
@@ -746,7 +875,11 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
         `Line ${i + 1} has ${cells.length} columns but the header names ${expectedCells}; the extra ${countWord(extraCells, 'cell')} ${extraCells === 1 ? 'was' : 'were'} ignored.`,
       );
     }
-    const chromosome = normaliseChromosome(unescapeFormulaGuard(cells[0]));
+    const chromosome = normaliseChromosome(unescapeFormulaGuard(at(cells, 0)));
+    if (!chromosome) {
+      rowNotes.add(`Line ${i + 1} has no chromosome; skipped.`);
+      continue;
+    }
     const position = parsePosition(cells[1]);
     if (position === null) {
       rowNotes.add(`Line ${i + 1} has a position of "${cells[1]}"; skipped.`);
@@ -754,11 +887,12 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
     }
     const ref = allele(cells[3]);
     const altField = allele(cells[4]);
-    const alt = altField ? altField.split(',')[0].trim() : null;
+    const alt = altField ? at(altField.split(','), 0).trim() : null;
     const info = cells[7] ?? '';
     const geneMatch = /(?:^|;)GENE(?:INFO)?=([^;]+)/.exec(info);
-    const gene = geneMatch
-      ? geneMatch[1]
+    const geneCapture = geneMatch?.[1];
+    const gene = geneCapture
+      ? geneCapture
           .split(/[:,|]/)
           .map((value) => value.trim())
           .filter((value) => value && !/^\d+$/.test(value))[0] ?? null
@@ -818,27 +952,20 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
       const rawGt = values[gtIndex];
       const quality = parseQuality(values[format.indexOf('GQ')]);
       const key = pairKey(marker.id, sample);
-      if (seenCalls.has(key)) {
-        duplicates += 1;
-        continue;
-      }
-      seenCalls.add(key);
       const phased = Boolean(rawGt && rawGt.includes('|'));
       const alleles = rawGt ? rawGt.split(/[/|]/) : [];
 
       let resolution: CellResolution;
       if (!rawGt || alleles.length === 0 || alleles.every((allele) => allele === '.')) {
         resolution = {
-          genotype: null,
           status: alleles.length > 0 ? 'NoCall' : 'Missing',
-          phased,
           unrecognised: false,
         };
       } else if (alleles.some((allele) => allele === '.')) {
-        resolution = { genotype: null, status: 'Missing', phased, unrecognised: false };
+        resolution = { status: 'Missing', unrecognised: false };
       } else if (alleles.length > 2) {
         // The store is diploid: a tri-allelic GT cannot be kept honestly.
-        resolution = { genotype: null, status: 'Missing', phased, unrecognised: true };
+        resolution = { status: 'Missing', unrecognised: true };
       } else {
         const resolved = alleles.map((allele) => {
           if (allele === '0') return ref;
@@ -851,7 +978,7 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
           return null;
         });
         if (resolved.some((allele) => allele === null)) {
-          resolution = { genotype: null, status: 'Missing', phased, unrecognised: true };
+          resolution = { status: 'Missing', unrecognised: true };
         } else {
           // The store is diploid. A haploid GT (`1`, `0`) names one allele, not
           // one character: doubling it here matches normaliseGenotype, and a
@@ -860,13 +987,15 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
           // for the type system.
           const alleleNames = resolved.filter((allele): allele is string => allele !== null);
           const pair =
-            alleleNames.length === 1 ? [alleleNames[0], alleleNames[0]] : alleleNames;
+            alleleNames.length === 1
+              ? [at(alleleNames, 0), at(alleleNames, 0)]
+              : alleleNames;
           const genotype = canonicalGenotype(pair);
           const flagFailed = filterField !== '' && filterField !== 'PASS' && filterField !== '.';
           const lowQuality = flagFailed || (quality !== null && quality < qualityFloor);
           resolution = {
-            genotype,
             status: lowQuality ? 'LowQuality' : 'Called',
+            genotype,
             phased,
             unrecognised: false,
           };
@@ -874,18 +1003,36 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
       }
 
       if (resolution.unrecognised) unrecognisedVcf += 1;
+      const existingIndex = callIndexByKey.get(key);
+      if (existingIndex !== undefined) {
+        const existing = at(calls, existingIndex);
+        // A repeated sample column: keep one call, but let a later real
+        // genotype replace a missing one (the table path does the same).
+        if (!hasObservation(existing.status) && hasObservation(resolution.status)) {
+          calls[existingIndex] = parsedCall(
+            {
+              markerId: existing.markerId,
+              sample: existing.sample,
+              quality,
+              chromosome: existing.chromosome,
+              position: existing.position,
+              gene: existing.gene,
+            },
+            resolution,
+          );
+        } else {
+          duplicates += 1;
+        }
+        continue;
+      }
       if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
-      calls.push({
-        markerId: marker.id,
-        sample,
-        genotype: resolution.genotype,
-        status: resolution.status,
-        phased: resolution.phased,
-        quality,
-        chromosome,
-        position,
-        gene,
-      });
+      callIndexByKey.set(key, calls.length);
+      calls.push(
+        parsedCall(
+          { markerId: marker.id, sample, quality, chromosome, position, gene },
+          resolution,
+        ),
+      );
     }
   }
 
@@ -918,27 +1065,72 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   return outcome;
 }
 
+/**
+ * A leading `#` line that is really the header, with the text after it.
+ *
+ * Only the first non-blank line is considered, and only when its first cell
+ * names a known header field (`#CHROM` -> chromosome): a prose comment is left
+ * to the splitter. A quoted line is already kept by the splitter, so it is not
+ * handled here.
+ */
+function leadingCommentHeader(
+  text: string,
+  delimiter: string,
+): { cells: string[]; line: number; rest: string } | null {
+  let start = 0;
+  let lineNo = 1;
+  while (start < text.length) {
+    const newline = text.indexOf('\n', start);
+    const end = newline === -1 ? text.length : newline;
+    const line = text.slice(start, end).replace(/\r$/, '');
+    if (line.trim() !== '') {
+      if (!line.startsWith('#') || line.startsWith('##')) return null;
+      if (line.trimStart().startsWith('"')) return null;
+      const cells = line.split(delimiter);
+      if (canonicalHeader(cells[0] ?? '') === null) return null;
+      return {
+        cells,
+        line: lineNo,
+        rest: text.slice(newline === -1 ? text.length : newline + 1),
+      };
+    }
+    start = newline === -1 ? text.length : newline + 1;
+    lineNo += 1;
+  }
+  return null;
+}
+
 function parseTable(text: string, options: ImportOptions): ParseOutcome {
   const qualityFloor = options.qualityFloor ?? DEFAULT_QUALITY_FLOOR;
   const limits = limitsOf(options);
   const delimiter = options.delimiter ?? detectDelimiter(text);
-  const { records, unterminatedQuote, truncated } = splitRecords(
-    text,
+  // `splitRecords` drops an unquoted `#` line as a comment. That is right for
+  // prose, but a comma-separated `#CHROM,POS,...` header is a real header (VCF
+  // detection needs a tab), so put it back before splitting the rest.
+  const rescued = leadingCommentHeader(text, delimiter);
+  const { records, recordLines, unterminatedQuote, truncated, oversized } = splitRecords(
+    rescued ? rescued.rest : text,
     delimiter,
     limits.rows,
+    fieldLimit(limits),
   );
+  if (oversized) return { ok: false, error: tooManyFields(fieldLimit(limits)) };
+  if (rescued) {
+    records.unshift(rescued.cells);
+    recordLines.unshift(rescued.line);
+  }
   if (truncated || records.length > limits.rows) {
     return { ok: false, error: tooManyRows(limits.rows) };
   }
   // Comments are already gone: `splitRecords` drops an unquoted `#` line and
   // keeps a quoted one, so a data row beginning with `#` is not mistaken for
-  // prose here.
+  // prose here. The one exception is the rescued header above.
   const headerIndex = records.findIndex((record) =>
     record.some((cell) => cell.trim() !== ''),
   );
   if (headerIndex === -1) return { ok: false, error: 'The file is empty.' };
 
-  const header = records[headerIndex];
+  const header = at(records, headerIndex);
   const fields: Record<string, number> = {};
   const sampleColumns: { label: string; index: number }[] = [];
   const duplicateFields = new Set<string>();
@@ -970,6 +1162,8 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   }
 
   const longFormat = fields.sample !== undefined && fields.genotype !== undefined;
+  const sampleField = fields.sample;
+  const genotypeField = fields.genotype;
   if (!longFormat && sampleColumns.length === 0) {
     return { ok: false, error: 'No per-individual genotype columns were found.' };
   }
@@ -1007,6 +1201,9 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   // leaves the rsID/marker cell blank, or writes the alleles in another case.
   // Identity is the variant, not its label.
   const markerByVariant = new Map<string, Marker>();
+  // Marker ids at each chromosome/position, so a row that states no allele can
+  // still be read against the one variant stored there.
+  const markerIdsByCoordinate = new Map<string, string[]>();
   // Where each stored marker sits in `markers`, so a merged annotation can
   // replace it without rescanning the array.
   const markerIndexById = new Map<string, number>();
@@ -1033,7 +1230,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   const seenSamples = new Set(samples);
   if (!longFormat && samples.length !== sampleColumns.length) {
     warnings.push(
-      `${plural(sampleColumns.length - samples.length, 'duplicate sample column name')} ${sampleColumns.length - samples.length === 1 ? 'was' : 'were'} read once.`,
+      `${plural(sampleColumns.length - samples.length, 'duplicate sample column name')} ${sampleColumns.length - samples.length === 1 ? 'was' : 'were'} collapsed into one sample.`,
     );
   }
   let statedAssembly: string | null = null;
@@ -1043,7 +1240,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   const rowNotes = rowWarnings();
 
   for (let i = headerIndex + 1; i < records.length; i += 1) {
-    const cells = records[i];
+    const cells = at(records, i);
     if (cells.every((cell) => cell.trim() === '')) {
       continue;
     }
@@ -1052,7 +1249,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
     );
     const position = parsePosition(cells[fields.position]);
     if (!chromosome || position === null) {
-      rowNotes.add(`Line ${i + 1} has no usable chromosome/position; skipped.`);
+      rowNotes.add(`Line ${recordLines[i] ?? i + 1} has no usable chromosome/position; skipped.`);
       continue;
     }
     const ref = fields.ref !== undefined ? allele(cells[fields.ref]) : null;
@@ -1071,29 +1268,43 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
     });
     let storedMarker = markerById.get(marker.id);
     if (storedMarker && !sameVariantIdentity(storedMarker, marker)) {
-      const sameVariant = markerByVariant.get(variantKey(marker));
-      if (sameVariant) {
-        // The id names another variant, but this variant is already stored
-        // under a different id: read the row against the stored marker.
-        storedMarker = sameVariant;
+      if (sameVariantOrUnstated(storedMarker, marker)) {
+        // The id repeats a stored marker but leaves REF/ALT blank: a blank
+        // cell states nothing, so read the row against the stored alleles
+        // rather than minting a second marker that cannot resolve `0/1`.
       } else {
-        // A split multi-allelic site reuses one ID for several records.
-        // Dropping the later ones would lose their calls, so keep every
-        // record under a coordinate-qualified id instead, as the VCF path
-        // does.
-        const base = marker.id;
-        let candidate = `${base}:${marker.chromosome}:${marker.position}:${marker.ref ?? '?'}>${marker.alt ?? '?'}`;
-        let suffix = 2;
-        while (markerById.has(candidate)) {
-          candidate = `${base}:${marker.chromosome}:${marker.position}:${marker.ref ?? '?'}>${marker.alt ?? '?'}#${suffix}`;
-          suffix += 1;
+        const sameVariant = markerByVariant.get(variantKey(marker));
+        if (sameVariant) {
+          // The id names another variant, but this variant is already stored
+          // under a different id: read the row against the stored marker.
+          storedMarker = sameVariant;
+        } else {
+          // A split multi-allelic site reuses one ID for several records.
+          // Dropping the later ones would lose their calls, so keep every
+          // record under a coordinate-qualified id instead, as the VCF path
+          // does.
+          const base = marker.id;
+          let candidate = `${base}:${marker.chromosome}:${marker.position}:${marker.ref ?? '?'}>${marker.alt ?? '?'}`;
+          let suffix = 2;
+          while (markerById.has(candidate)) {
+            candidate = `${base}:${marker.chromosome}:${marker.position}:${marker.ref ?? '?'}>${marker.alt ?? '?'}#${suffix}`;
+            suffix += 1;
+          }
+          marker = { ...marker, id: candidate };
+          disambiguated += 1;
+          storedMarker = undefined;
         }
-        marker = { ...marker, id: candidate };
-        disambiguated += 1;
-        storedMarker = undefined;
       }
     } else if (!storedMarker) {
       storedMarker = markerByVariant.get(variantKey(marker));
+      if (!storedMarker && marker.ref === null && marker.alt === null) {
+        // No id and no alleles: if one variant is stored at this place, the
+        // row can only describe it.
+        const atCoordinate = markerIdsByCoordinate.get(coordinateKey(marker));
+        if (atCoordinate && atCoordinate.length === 1) {
+          storedMarker = markerById.get(at(atCoordinate, 0));
+        }
+      }
     }
     if (storedMarker) {
       if (
@@ -1104,7 +1315,7 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
         // Assembly is the coordinate space, not annotation: the same numbers
         // under GRCh37 and GRCh38 are not the same place.
         rowNotes.add(
-          `Line ${i + 1} repeats marker ${storedMarker.id} with a different assembly (${storedMarker.assembly} vs ${marker.assembly}); skipped.`,
+          `Line ${recordLines[i] ?? i + 1} repeats marker ${storedMarker.id} with a different assembly (${storedMarker.assembly} vs ${marker.assembly}); skipped.`,
         );
         continue;
       }
@@ -1114,13 +1325,17 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       const merged = mergeAnnotation(storedMarker, marker);
       if (merged.conflicts.length > 0) {
         rowNotes.add(
-          `Line ${i + 1} repeats marker ${storedMarker.id} with a different ${merged.conflicts.join('/')} annotation; the first was kept.`,
+          `Line ${recordLines[i] ?? i + 1} repeats marker ${storedMarker.id} with a different ${merged.conflicts.join('/')} annotation; the first was kept.`,
         );
       }
       if (merged.marker !== storedMarker) {
         markerById.set(merged.marker.id, merged.marker);
         markerByVariant.set(variantKey(merged.marker), merged.marker);
-        markers[markerIndexById.get(merged.marker.id)!] = merged.marker;
+        const markerIndex = markerIndexById.get(merged.marker.id);
+        if (markerIndex === undefined) {
+          throw new Error(`Marker ${merged.marker.id} has no stored index`);
+        }
+        markers[markerIndex] = merged.marker;
         // A kept repeat stating an assembly is as good a default as a first
         // row: later rows without one must agree with this marker.
         if (statedAssembly === null && merged.marker.assembly !== null) {
@@ -1137,13 +1352,16 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       markerIndexById.set(marker.id, markers.length);
       markerById.set(marker.id, marker);
       markerByVariant.set(variantKey(marker), marker);
+      const atCoordinate = markerIdsByCoordinate.get(coordinateKey(marker));
+      if (atCoordinate) atCoordinate.push(marker.id);
+      else markerIdsByCoordinate.set(coordinateKey(marker), [marker.id]);
       markers.push(marker);
     }
 
     if (longFormat) {
-      const sample = nullable(cells[fields.sample]) ?? '';
+      const sample = sampleField === undefined ? '' : (nullable(at(cells, sampleField)) ?? '');
       if (!sample) {
-        rowNotes.add(`Line ${i + 1} has no individual identifier; skipped.`);
+        rowNotes.add(`Line ${recordLines[i] ?? i + 1} has no individual identifier; skipped.`);
         continue;
       }
       if (!seenSamples.has(sample)) {
@@ -1154,9 +1372,9 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
         }
       }
       const key = pairKey(marker.id, sample);
-      const quality = fields.quality !== undefined ? parseQuality(cells[fields.quality]) : null;
+      const quality = fields.quality !== undefined ? parseQuality(at(cells, fields.quality)) : null;
       const resolution = resolveCell(
-        cells[fields.genotype],
+        genotypeField === undefined ? undefined : at(cells, genotypeField),
         marker.ref,
         marker.alt,
         quality,
@@ -1164,97 +1382,124 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       );
       const statusToken =
         fields.status !== undefined
-          ? unescapeFormulaGuard((cells[fields.status] ?? '').trim()).toLowerCase()
+          ? unescapeFormulaGuard((at(cells, fields.status) ?? '').trim()).toLowerCase()
           : '';
-      let callGenotype = resolution.genotype;
-      let callStatus = resolution.status;
+      // A status column can override or downgrade the cell, but the outcome is
+      // still one resolution: the stored call never pairs a status with a
+      // genotype it cannot carry.
+      let stored: CellResolution = resolution;
       if (statusToken === 'nocall' || statusToken === 'no call' || statusToken === 'nc') {
-        callGenotype = null;
-        callStatus = 'NoCall';
+        stored = { status: 'NoCall', unrecognised: resolution.unrecognised };
       } else if (['nottested', 'not tested', 'nt', 'untested'].includes(statusToken)) {
         // The view export writes `NotTested` with an empty genotype. Without
         // this branch the empty cell would re-import as `Missing`, and the
         // README promises the two states stay distinct.
-        callGenotype = null;
-        callStatus = 'NotTested';
+        stored = { status: 'NotTested', unrecognised: resolution.unrecognised };
       } else if (
         statusToken &&
         !['pass', 'passed', 'ok', 'called', '.', 'true', '1', 'missing', 'unknown', 'not tested', 'nt', 'untested'].includes(statusToken) &&
-        callGenotype
+        (resolution.status === 'Called' || resolution.status === 'LowQuality')
       ) {
         // Any other explicit status (fail, low quality, …) is a doubtful call,
         // but a passing word must never downgrade a good genotype.
-        callStatus = 'LowQuality';
+        stored = { ...resolution, status: 'LowQuality' };
       }
       const existingIndex = callIndexByKey.get(key);
       if (existingIndex !== undefined) {
-        const existing = calls[existingIndex];
-        if (existing.genotype === null && callGenotype !== null) {
+        const existing = at(calls, existingIndex);
+        if (!hasObservation(existing.status) && hasObservation(stored.status)) {
           // The first row carried no observed genotype; the repeat does.
-          calls[existingIndex] = {
-            ...existing,
-            genotype: callGenotype,
-            status: callStatus,
-            phased: resolution.phased,
-            quality,
-          };
+          calls[existingIndex] = parsedCall(
+            {
+              markerId: existing.markerId,
+              sample: existing.sample,
+              quality,
+              chromosome: existing.chromosome,
+              position: existing.position,
+              gene: existing.gene,
+            },
+            stored,
+          );
         } else {
           duplicates += 1;
         }
+        // Counted even though the call was not stored: the cell was still
+        // unreadable, and the summary must not hide it as a mere duplicate.
+        if (resolution.unrecognised) unrecognised += 1;
         continue;
       }
       if (resolution.unrecognised) unrecognised += 1;
       if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
       callIndexByKey.set(key, calls.length);
-      calls.push({
-        markerId: marker.id,
-        sample,
-        genotype: callGenotype,
-        status: callStatus,
-        phased: resolution.phased,
-        quality,
-        chromosome: marker.chromosome,
-        position: marker.position,
-        gene: marker.gene,
-      });
+      calls.push(
+        parsedCall(
+          {
+            markerId: marker.id,
+            sample,
+            quality,
+            chromosome: marker.chromosome,
+            position: marker.position,
+            gene: marker.gene,
+          },
+          stored,
+        ),
+      );
       continue;
     }
 
     for (const column of sampleColumns) {
       const key = pairKey(marker.id, column.label);
-      const resolution = resolveCell(cells[column.index], ref, alt, null, qualityFloor);
+      // The stored marker's alleles win: a repeat row may leave REF/ALT blank
+      // while its numeric genotype still refers to the variant already stored.
+      const resolution = resolveCell(
+        at(cells, column.index),
+        marker.ref,
+        marker.alt,
+        null,
+        qualityFloor,
+      );
       const existingIndex = callIndexByKey.get(key);
       if (existingIndex !== undefined) {
-        const existing = calls[existingIndex];
+        const existing = at(calls, existingIndex);
         // A repeated marker row may carry the real genotypes after a row whose
         // cells were blank (stored as Missing): merge per sample instead of
         // discarding the repeat before its cells are read.
-        if (existing.genotype === null && resolution.genotype !== null) {
-          calls[existingIndex] = {
-            ...existing,
-            genotype: resolution.genotype,
-            status: resolution.status,
-            phased: resolution.phased,
-          };
+        if (!hasObservation(existing.status) && hasObservation(resolution.status)) {
+          calls[existingIndex] = parsedCall(
+            {
+              markerId: existing.markerId,
+              sample: existing.sample,
+              quality: null,
+              chromosome: existing.chromosome,
+              position: existing.position,
+              gene: existing.gene,
+            },
+            resolution,
+          );
         } else {
           duplicates += 1;
         }
+        if (resolution.unrecognised) unrecognised += 1;
         continue;
       }
       if (resolution.unrecognised) unrecognised += 1;
       if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
       callIndexByKey.set(key, calls.length);
-      calls.push({
-        markerId: marker.id,
-        sample: column.label,
-        genotype: resolution.genotype,
-        status: resolution.status,
-        phased: resolution.phased,
-        quality: null,
-        chromosome,
-        position,
-        gene,
-      });
+      calls.push(
+        parsedCall(
+          {
+            markerId: marker.id,
+            sample: column.label,
+            quality: null,
+            // The marker's fields, not the repeated row's: a row that repeats a
+            // stored marker with a different gene must not re-attribute its calls.
+            chromosome: marker.chromosome,
+            position: marker.position,
+            gene: marker.gene,
+          },
+          resolution,
+        ),
+      );
     }
   }
 
@@ -1319,10 +1564,27 @@ export function parseGenomicFile(text: string, options: ImportOptions = {}): Par
   return parseTable(body, options);
 }
 
+/**
+ * A mapped call that remembers the source sample label it survived from.
+ *
+ * `applySampleMap` keeps one call per marker and person, so when two samples
+ * map to one person, the surviving call can come from a different sample for
+ * different markers. The store keys its library rows by this label, never by
+ * inverting the map per person.
+ */
+export type AppliedCall = GenotypeCall & {
+  /**
+   * The source sample label. Optional: calls written before it was kept, and
+   * hand-built ones, have only their person id, and readers fall back to the
+   * attachment's map for those.
+   */
+  sample?: string;
+};
+
 export interface AppliedImport {
   markers: Marker[];
   /** Scoped by the store on the way in; `scope` is a placeholder until then. */
-  calls: GenotypeCall[];
+  calls: AppliedCall[];
   warnings: string[];
   individuals: string[];
   chromosomeCounts: { chromosome: string; count: number }[];
@@ -1343,7 +1605,7 @@ export function applySampleMap(
   sampleMap: Record<string, string>,
 ): { applied: AppliedImport; warnings: string[] } {
   const warnings = [...parsed.warnings];
-  const calls: GenotypeCall[] = [];
+  const calls: AppliedCall[] = [];
   const dropped = new Set<string>();
   const individuals = new Set<string>();
   const seenCallIds = new Set<string>();
@@ -1368,21 +1630,28 @@ export function applySampleMap(
       continue;
     }
     seenCallIds.add(callId);
-    calls.push({
+    // The stored call keeps the sample label it survived from, and its
+    // genotype and phase flag only when the source observed one.
+    const identity = {
       // Placeholder scope: the store rewrites the id and stamps the chart
       // workbench when it persists the import.
       id: callId,
       scope: '',
       markerId: call.markerId,
       individualId,
-      genotype: call.genotype,
-      status: call.status,
-      phased: call.phased,
+      // Kept per call, not per person: the call that survived the dedupe above
+      // is the only authority on which sample this genotype came from.
+      sample: call.sample,
       quality: call.quality,
       chromosome: call.chromosome,
       position: call.position,
       gene: call.gene,
-    });
+    };
+    calls.push(
+      call.status === 'Called' || call.status === 'LowQuality'
+        ? { ...identity, status: call.status, genotype: call.genotype, phased: call.phased }
+        : { ...identity, status: call.status },
+    );
   }
 
   if (dropped.size > 0) {

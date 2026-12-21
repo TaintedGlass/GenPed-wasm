@@ -1,7 +1,8 @@
 
 /* The person-scoped marker table, folded away inside the inspector. */
 .inspector-genomic > summary {
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
@@ -24,7 +25,7 @@
 
 .workspace-nav {
   display: flex;
-  gap: 2px;
+  gap: var(--sp-1);
   align-items: stretch;
   padding: 0 24px;
   border-bottom: 1px solid var(--line);
@@ -39,7 +40,8 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
   color: var(--muted);
   padding: 8px 12px;
@@ -66,7 +68,8 @@
 }
 
 .workspace-tab-note {
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   font-weight: 400;
   color: var(--muted);
 }
@@ -122,6 +125,20 @@
   padding-bottom: 24px;
 }
 
+/* The workspace column already spaces its blocks with a 16px gap: a paragraph's
+   UA 13px margins would make every text-to-control step 29px. */
+.gx-workspace > p {
+  margin: 0;
+}
+
+/* The same for the other gap-spaced columns in this file. The library's
+   current-dataset line is excluded: it draws its own top rule and margin. */
+.gx-panel > p,
+.gx-dialog > p,
+.gx-library-body > p:not(.gx-library-current) {
+  margin: 0;
+}
+
 .gx-workspace-head {
   display: flex;
   align-items: flex-start;
@@ -133,6 +150,7 @@
 .gx-workspace-head h2 {
   margin: 0 0 4px;
   font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
   font-weight: 500;
   letter-spacing: var(--track);
 }
@@ -142,8 +160,8 @@
 .gx-workspace-head .gx-muted {
   margin: 4px 0 0;
   max-width: 74ch;
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .gx-workspace-actions {
@@ -160,7 +178,8 @@
 }
 
 .gx-source {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   max-width: 190px;
   overflow: hidden;
@@ -176,20 +195,23 @@
 }
 
 .gx-summary dt {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
 .gx-summary dd {
   margin: 4px 0 0;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .gx-breadcrumb {
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--muted);
   display: flex;
   flex-wrap: wrap;
@@ -210,7 +232,8 @@
 
 .gx-genome h3 {
   margin: 0 0 8px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
 }
 
@@ -233,9 +256,10 @@
   background: none;
   border: 1px solid transparent;
   border-radius: var(--r-xs);
-  padding: 2px 4px;
+  padding: var(--sp-1);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   cursor: pointer;
   text-align: left;
 }
@@ -266,7 +290,7 @@
 
 .gx-chrom-bar {
   height: 7px;
-  border-radius: 2px;
+  border-radius: var(--r-xs);
   background: var(--accent-line);
   display: block;
 }
@@ -278,7 +302,8 @@
 .gx-chrom-count {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 /* ---------- Filters ---------- */
@@ -302,7 +327,8 @@
 }
 
 .gx-field > span {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -310,7 +336,8 @@
 .gx-field input,
 .gx-field select {
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   padding: 4px 8px;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
@@ -358,13 +385,38 @@
   max-height: 46vh;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: var(--paper);
+  background-color: var(--paper);
+  /* Scroll shadows: the opaque pair is attached to the content (local), so it
+     rides over the fade at each end and the tint appears only while more table
+     waits that way. A phone table is wider than its box, and a scrollbar alone
+     is not an affordance at rest. */
+  background-image:
+    linear-gradient(to right, var(--paper) 60%, transparent),
+    linear-gradient(to left, var(--paper) 60%, transparent),
+    linear-gradient(to right, color-mix(in srgb, var(--shadow-ink) 18%, transparent), transparent),
+    linear-gradient(to left, color-mix(in srgb, var(--shadow-ink) 18%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 40px 100%, 40px 100%, 24px 100%, 24px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* At desktop widths the marker table follows one page scroll: the workspace
+   scroller is the only vertical scrollbar, and the sticky table head pins to
+   it instead of a 46vh nested box. Narrower viewports keep the bounded grid
+   (the wide table still scrolls sideways inside it). */
+@media (min-width: 1321px) {
+  .gx-marker-scroll {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 .gx-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .gx-table th,
@@ -381,24 +433,20 @@
   z-index: var(--z-table-head);
   background: var(--panel-deep);
   border-bottom: 1px solid var(--line-strong);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
   letter-spacing: var(--track-label);
   color: var(--muted);
   white-space: nowrap;
 }
 
-.gx-table tbody tr {
+.gx-marker-table tbody tr {
   cursor: pointer;
 }
 
 .gx-table tbody tr:hover {
   background: var(--panel);
-}
-
-.gx-table tbody tr:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
 }
 
 .gx-table tbody tr.is-selected {
@@ -415,7 +463,8 @@
   background: none;
   border: 0;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: inherit;
   padding: 0;
@@ -439,7 +488,8 @@
 
 .gx-mono {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-nowrap {
@@ -453,7 +503,8 @@
 .gx-marker-alias {
   display: block;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -463,7 +514,8 @@
 
 .gx-row-note {
   display: block;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -476,7 +528,8 @@
 }
 
 .gx-count {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   display: flex;
@@ -503,7 +556,8 @@
   padding: 2px 4px 2px 2px;
   border: 1px solid var(--line);
   background: var(--panel);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-family: var(--mono);
 }
 
@@ -514,11 +568,11 @@
   min-width: 13px;
   height: 13px;
   border-radius: var(--r-xs);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-family: var(--mono);
   border: 1px solid currentColor;
-  line-height: 1;
+  line-height: var(--lh-xs);
 }
 
 .gx-status-Called {
@@ -564,14 +618,16 @@
   align-items: center;
   gap: var(--sp-2);
   flex-wrap: wrap;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   padding: 8px 0;
 }
 
 .gx-legend-title {
   letter-spacing: var(--track-label);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -580,7 +636,7 @@
   align-items: center;
   gap: var(--sp-1);
   border-radius: var(--r-xs);
-  padding: 2px 4px 2px 2px;
+  padding: 2px 4px;
   border: 1px solid transparent;
   color: var(--ink-soft);
 }
@@ -608,6 +664,7 @@
 .gx-marker-head h3 {
   margin: 0;
   font-size: var(--fs-md);
+  line-height: var(--lh-md);
   font-family: var(--mono);
 }
 
@@ -618,7 +675,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-marker-people li {
@@ -650,7 +708,8 @@
   border: 1px solid var(--accent-line);
   border-radius: var(--r-sm);
   background: var(--accent-soft);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-overlay-title strong {
@@ -736,6 +795,7 @@
 .gx-dialog-head h2 {
   margin: 0;
   font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
   font-weight: 600;
 }
 
@@ -749,13 +809,10 @@
 
 .gx-file {
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   min-height: 32px;
   color: transparent;
-}
-
-.gx-file::file-selector-button {
-  color: var(--ink-soft);
 }
 
 .gx-mapping-list {
@@ -775,7 +832,8 @@
 
 .gx-mapping-head {
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -793,16 +851,18 @@
 
 .gx-sample {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .gx-mapping-list select {
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   min-height: 32px;
-  padding: 2px 4px;
+  padding: var(--sp-1);
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
@@ -821,7 +881,8 @@
   border-radius: var(--r-xs);
   padding: 8px 12px;
   background: var(--panel);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .gx-report.is-bad {
@@ -855,7 +916,8 @@
   gap: var(--sp-2);
   padding: var(--sp-2);
   border-top: 2px solid var(--line);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   min-width: 0;
 }
@@ -878,7 +940,8 @@
 
 .gx-step-num {
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   color: var(--muted);
 }
 
@@ -889,13 +952,21 @@
 .gx-wizard-body {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  min-height: 260px;
+  gap: var(--sp-2);
+  /* One pinned body height for all four steps, sized to the tallest step so
+     advancing never jumps the dialog. The evidence wizard follows the same
+     pinned-body, footer-actions policy; its smaller body keeps 220px.
+     The body scrolls instead of painting over the footer: a tall step (the
+     dropzone at 390) keeps its full content, the actions stay on the floor. */
+  min-height: 390px;
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
 
 .gx-wizard-body h3 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
 }
 
@@ -912,7 +983,7 @@
 .gx-format-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-1);
   text-align: left;
   border: 1px solid var(--line-control);
   background: var(--paper);
@@ -933,14 +1004,15 @@
 }
 
 .gx-format-card strong {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
 }
 
 .gx-format-card span {
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
   color: var(--muted);
-  line-height: 1.35;
+  line-height: var(--lh-2xs);
 }
 
 .gx-file-row {
@@ -952,7 +1024,8 @@
 
 .gx-file-name {
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   color: var(--muted);
 }
 
@@ -964,7 +1037,8 @@
 
 .gx-header-chip {
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   padding: 0 var(--sp-1);
@@ -981,7 +1055,9 @@
 
 .gx-field-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  /* 210px lets the 760px wizard show the eight fields in three columns
+     instead of four rows, keeping the tallest step inside the pinned body. */
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: var(--sp-2) var(--sp-4);
 }
 
@@ -993,15 +1069,17 @@
 }
 
 .gx-field-row label {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
 .gx-field-row select,
 .gx-config-name input {
   font: inherit;
-  font-size: 0.75rem;
-  padding: 3px 5px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  padding: var(--sp-1) var(--sp-2);
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
@@ -1020,7 +1098,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  font-size: 0.75rem;
+  min-height: 24px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-sample-fieldset {
@@ -1089,7 +1169,8 @@
 
 .gx-config-name {
   flex: 1;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1099,7 +1180,8 @@ input.gx-config-name {
   min-height: 32px;
   padding: 2px 4px;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
@@ -1113,7 +1195,10 @@ input.gx-config-name {
 
 .gx-counts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* 140px keeps a seven-figure mono count ("1,234,567" plus card padding)
+     inside its track; below that the grid drops to fewer columns instead of
+     painting the number over its neighbour at 320px. */
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: var(--sp-2);
 }
 
@@ -1133,11 +1218,13 @@ input.gx-config-name {
 .gx-counts .gx-count strong {
   display: block;
   font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
   font-weight: 600;
 }
 
 .gx-counts .gx-count span {
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   color: var(--muted);
   letter-spacing: var(--track);
 }
@@ -1153,30 +1240,30 @@ input.gx-config-name {
 .gx-wizard-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--sp-2);
-  margin-top: auto;
+  flex-wrap: wrap;
+  margin-top: 0;
   border-top: 1px solid var(--line);
-  padding-top: 10px;
-}
-
-.gx-wizard-body {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
+  padding-top: var(--sp-2);
 }
 
 .gx-wizard-body > section {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  gap: var(--sp-2);
 }
 
-.gx-wizard-actions .gx-wizard-next {
+/* The action is the last item in every step, so it keeps the trailing edge
+   even when the bar wraps and the primary lands on its own line. */
+.gx-wizard-actions > :last-child {
   margin-left: auto;
 }
 
 .gx-wizard-summary {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   margin-right: auto;
 }
@@ -1194,28 +1281,6 @@ input.gx-config-name {
   text-align: left;
 }
 
-/* Definition-list form of the evidence readout (dt/dd pairs). The div form
-   below is a panel of stacked blocks, not a grid: keep this scoped to a dl so
-   it cannot lay the panel out in columns. */
-dl.gx-evidence {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px 16px;
-  margin: 0;
-  font-size: 0.75rem;
-}
-
-.gx-evidence dt {
-  font-size: 0.75rem;
-  letter-spacing: var(--track-label);
-  color: var(--muted);
-}
-
-.gx-evidence dd {
-  margin: 4px 0 0;
-  color: var(--ink-soft);
-}
-
 /* ---------- Small text, states ---------- */
 
 .gx-muted {
@@ -1223,11 +1288,13 @@ dl.gx-evidence {
 }
 
 .gx-small {
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .gx-note {
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
   background: var(--panel);
   border-left: 2px solid var(--line-strong);
@@ -1237,7 +1304,8 @@ dl.gx-evidence {
 
 .gx-scope-note {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1247,7 +1315,8 @@ dl.gx-evidence {
 
 .gx-error {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--alert);
   border-left: 2px solid var(--alert);
   padding-left: 8px;
@@ -1268,7 +1337,8 @@ dl.gx-evidence {
 
 .gx-empty-hint {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1283,7 +1353,8 @@ dl.gx-evidence {
 .gx-observed-tag {
   display: inline-block;
   margin-left: 4px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
   border: 1px solid var(--line);
@@ -1293,9 +1364,20 @@ dl.gx-evidence {
 
 .gx-subhead {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
   letter-spacing: var(--track);
+}
+
+/* One level down from a 13px section head, a sub-block head is a 12px tracked
+   label in the softer ink: h2 (17) > h3 (13) > h4 (12) now reads as a descent
+   instead of four lines at one size. */
+h4.gx-subhead {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--ink-soft);
 }
 
 .gx-segregation {
@@ -1308,12 +1390,16 @@ dl.gx-evidence {
 .gx-segregation h4 {
   margin: 0 0 4px;
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--ink-soft);
 }
 
 .gx-warnings summary {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--warn-deep);
   cursor: pointer;
 }
@@ -1321,15 +1407,19 @@ dl.gx-evidence {
 .gx-warnings ul {
   margin: 8px 0 0;
   padding-left: 16px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
 /* ---------- Responsive ---------- */
 
-@media (max-width: 1120px) {
+/* Only the band where the shell still has two columns: below 841 styles.css
+   switches it to one column with a single-column area template, so a
+   two-column override there would strand the main column in the rail track. */
+@media (min-width: 841px) and (max-width: 1120px) {
   .shell.is-wide {
-    grid-template-columns: 208px minmax(0, 1fr);
+    grid-template-columns: var(--rail-w) minmax(0, 1fr);
   }
 
   .gx-filters {
@@ -1338,10 +1428,6 @@ dl.gx-evidence {
 }
 
 @media (max-width: 780px) {
-  .shell.is-wide {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .workspace-nav {
     padding: 0 12px;
   }
@@ -1363,14 +1449,19 @@ dl.gx-evidence {
   margin-top: 12px;
   padding: var(--sp-3);
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  /* It always sits 12px inside the 8px segregation card: 4px is the nested
+     corner (max(4px, 8px - 12px)), not a second card radius. */
+  border-radius: var(--r-xs);
   background: var(--panel);
 }
 
 .gx-evidence h5 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--muted);
 }
 
 .gx-evidence p,
@@ -1380,7 +1471,8 @@ dl.gx-evidence {
 
 .gx-details {
   margin-top: 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-details summary {
@@ -1403,7 +1495,8 @@ dl.gx-evidence {
   border: 1px solid var(--accent-line);
   border-radius: var(--r-sm);
   background: var(--accent-soft);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
@@ -1433,14 +1526,16 @@ dl.gx-evidence {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-evidence-toggle {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
@@ -1477,6 +1572,11 @@ dl.gx-evidence {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--panel);
+  /* One gap spaces the head, the prose and the table; the paragraphs below
+     drop their UA margins instead of stacking on top of it. */
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
 }
 
 .gx-drilldown-head {
@@ -1487,9 +1587,22 @@ dl.gx-evidence {
 }
 
 .gx-drilldown h4 {
-  margin: 0 0 8px;
-  font-size: 0.8125rem;
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--ink-soft);
+}
+
+.gx-drilldown p {
+  margin: 0;
+}
+
+/* 12px of padding inside an 8px card leaves a 4px inner corner
+   (max(4px, 8px - 12px)), as the radius scale documents. */
+.gx-drilldown .gx-table-scroll {
+  border-radius: var(--r-xs);
 }
 
 /* ---------- Model support chart ---------- */
@@ -1508,14 +1621,16 @@ dl.gx-evidence {
 
 .gx-bayes-head h3 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
   color: var(--ink);
 }
 
 .gx-bayes-axis {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1534,15 +1649,19 @@ dl.gx-evidence {
   gap: 4px 12px;
   padding: var(--sp-2);
   border-top: 1px solid var(--line);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  transition: transform 120ms var(--ease), background 120ms var(--ease);
 }
 
 .gx-bayes-row:last-child {
   border-bottom: 1px solid var(--line);
 }
 
+/* Hover is a passing read, selection is the kept one: the hover wash is the
+   neutral panel, the selected row the accent tint the marker table uses. */
 .gx-bayes-row.is-selected {
-  background: var(--panel);
+  background: var(--accent-soft);
 }
 
 .gx-bayes-name {
@@ -1596,14 +1715,22 @@ dl.gx-evidence {
   margin: 0;
   padding: 8px 12px;
   border-left: 2px solid var(--line-strong);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
+/* The row is already 13px: the value keeps the row size (no smaller step) and
+   reads in ink, because it is the number the row exists for. */
 .gx-bayes-value {
   text-align: right;
-  font-size: 0.75rem;
-  color: var(--ink-soft);
+  color: var(--ink);
+}
+
+/* The leader's figure is the one number that matters: the same accent as its
+   mark and fill, so the eye lands on it before the ruled-out rows. */
+.gx-bayes-row.is-leader .gx-bayes-value {
+  color: var(--accent);
 }
 
 .gx-bayes-reading {
@@ -1625,6 +1752,16 @@ dl.gx-evidence {
   }
 }
 
+@media (max-width: 460px) {
+  /* Side by side, the axis caption squeezes the title into three lines; on a
+     phone the caption takes its own line under the title. */
+  .gx-bayes-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-1);
+  }
+}
+
 /* Every check or catalogue disclosure wears the same quiet panel chrome and
    the same 32px summary target, so the Genomics stack reads as one system. */
 .gx-qc,
@@ -1643,7 +1780,8 @@ dl.gx-evidence {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
 }
 
@@ -1664,8 +1802,8 @@ dl.gx-evidence {
   content: '+';
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 0.875rem;
-  line-height: 1;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--muted);
 }
 
@@ -1680,7 +1818,8 @@ dl.gx-evidence {
 
 .gx-qc-flag {
   font-weight: 600;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   letter-spacing: var(--track-label);
   padding: 2px 4px;
   border-left: 3px solid var(--warn);
@@ -1692,25 +1831,31 @@ dl.gx-evidence {
 .gx-qc-warnings {
   margin: 0;
   padding-left: 16px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-qc-warnings li {
   margin-bottom: 4px;
 }
 
+/* The check panel is a flex column with an 8px gap: the UA paragraph margins
+   would add 13px on top of every step. */
+.gx-qc p {
+  margin: 0;
+}
+
 .gx-table caption {
   caption-side: top;
   text-align: left;
   padding: 4px 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
-.gx-qc .gx-table-scroll {
-  max-width: 780px;
-}
-
+/* The panel is the width of its workspace: the marker table above runs the
+   full column, and a QC table capped narrower left a third of the panel empty. */
 .gx-qc-table {
   width: 100%;
 }
@@ -1731,7 +1876,8 @@ dl.gx-evidence {
 
 .gx-catalogue-head {
   margin: 0 0 8px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
 }
 
@@ -1740,7 +1886,8 @@ dl.gx-evidence {
   grid-template-columns: max-content 1fr;
   gap: 4px 12px;
   margin: 0 0 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-catalogue-list dt {
@@ -1827,17 +1974,21 @@ dl.gx-evidence {
 
 .gx-checks-head h3 {
   margin: 0;
-  font-size: var(--fs-lg);
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
 }
 
+/* The picker is a real control beside the app's buttons, not the one UA-styled
+   thing left in the dialog: small-button fill, edge, radius and type. */
 .gx-file::file-selector-button {
   margin-right: 8px;
-  padding: 4px 8px;
+  padding: 8px 12px;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
-  background: var(--panel);
+  background: var(--paper);
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   cursor: pointer;
@@ -1852,7 +2003,10 @@ dl.gx-evidence {
 @media (pointer: coarse) {
   .gx-workspace button,
   .gx-workspace select,
-  .gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+  .gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  .gx-dialog button,
+  .gx-dialog select,
+  .gx-dialog input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
     min-height: 44px;
   }
 }
@@ -1893,8 +2047,27 @@ dl.gx-evidence {
 
 .gx-library-head h3 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
+}
+
+/* On a phone the hint under a section head takes its own line: sharing the
+   row squeezes the heading into two lines beside it. The +/- mark keeps the
+   first line with the heading (order 0) while the hint moves below (order 1). */
+@media (max-width: 460px) {
+  .gx-checks-head,
+  .gx-library-head {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+  }
+
+  .gx-checks-head > .gx-muted,
+  .gx-library-head > .gx-fold-hint {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
 
 .gx-library-empty {
@@ -1927,7 +2100,8 @@ dl.gx-evidence {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .gx-library-meta strong {
@@ -1935,7 +2109,8 @@ dl.gx-evidence {
 }
 
 .gx-library-meta .gx-muted {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .gx-library-actions {
@@ -1967,8 +2142,8 @@ dl.gx-evidence {
   justify-content: space-between;
   gap: var(--sp-3);
   flex-wrap: wrap;
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
   border-top: 1px solid var(--line);
 }
 
@@ -1984,7 +2159,7 @@ dl.gx-evidence {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: 8px 10px;
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   background: var(--panel);
@@ -1998,7 +2173,8 @@ dl.gx-evidence {
   margin: 8px 0 0;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
@@ -2006,14 +2182,20 @@ dl.gx-evidence {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
   border-top: 1px solid var(--line);
 }
 
 .gx-attach h4 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+/* The attach column owns its 8px rhythm; UA paragraph margins would double it. */
+.gx-attach p {
+  margin: 0;
 }
 
 .gx-attach .gx-mapping-list {
@@ -2111,7 +2293,8 @@ dl.gx-evidence {
   .gx-inheritance td::before {
     content: attr(data-label);
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   .gx-inheritance td.is-numeric {
@@ -2122,11 +2305,18 @@ dl.gx-evidence {
     padding-bottom: 6px;
     margin-bottom: 4px;
     border-bottom: 1px solid var(--line);
-    font-size: 0.875rem;
+    font-size: var(--fs-md);
+    line-height: var(--lh-md);
   }
 
   .gx-inheritance td:first-child::before {
     display: none;
+  }
+
+  /* The first cell has no label, so its content spans both tracks instead of
+     sitting in the 38% label column. */
+  .gx-inheritance td:first-child > * {
+    grid-column: 1 / -1;
   }
 }
 
@@ -2137,7 +2327,11 @@ dl.gx-evidence {
   border: 0;
   padding: 0;
   background: none;
-  font: inherit;
+  /* Not `font: inherit`: the shorthand also resets weight, which silently
+     flattened the 600 the marker id and person name are set in. */
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
   color: var(--ink);
   text-align: left;
   text-decoration: underline;
@@ -2177,8 +2371,8 @@ dl.gx-evidence {
 .gx-library > summary.gx-library-head::after {
   content: '+';
   font-family: var(--mono);
-  font-size: 0.875rem;
-  line-height: 1;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--muted);
 }
 
@@ -2205,7 +2399,7 @@ dl.gx-evidence {
   }
 
   .gx-bayes-track {
-    border: 1px solid CanvasText;
+    outline: 1px solid CanvasText;
   }
 
   .gx-bayes-fill,

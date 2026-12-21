@@ -37,6 +37,35 @@ export interface EvidenceValidation {
 }
 
 /**
+ * Chart labels for the people in one chart scope.
+ *
+ * Validation runs inside the evidence wizard, which hands this module calls,
+ * not people. The workspace that renders the wizard registers its chart's
+ * labels here, keyed by the scope every call carries, so a warning can name a
+ * person the way the chart does instead of leaking a store id. Nothing
+ * registered (a test, a detached reader) falls back to the id: never wrong,
+ * only less friendly.
+ */
+const personLabelsByScope = new Map<string, ReadonlyMap<string, string>>();
+
+/** Register one chart's person labels. */
+export function registerPersonLabels(
+  scope: string,
+  labels: ReadonlyMap<string, string>,
+): void {
+  personLabelsByScope.set(scope, labels);
+}
+
+/** Drop one chart's person labels when its workspace unmounts. */
+export function unregisterPersonLabels(scope: string): void {
+  personLabelsByScope.delete(scope);
+}
+
+function labelFor(scope: string, id: string): string {
+  return personLabelsByScope.get(scope)?.get(id) ?? id;
+}
+
+/**
  * Read a draft against the calls loaded for its marker.
  *
  * `rows` is expected to be the calls for `draft.markerId`; rows for another
@@ -81,8 +110,9 @@ export function validateEvidenceDraft(
 
   const warnings = [...table.warnings];
   if (noUsableCall.length > 0) {
+    const scope = markerRows[0]?.call.scope ?? '';
     warnings.push(
-      `${noUsableCall.join(', ')} ${
+      `${noUsableCall.map((id) => labelFor(scope, id)).join(', ')} ${
         noUsableCall.length === 1 ? 'has' : 'have'
       } a record for ${draft.markerId} but no usable call.`,
     );

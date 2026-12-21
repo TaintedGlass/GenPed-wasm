@@ -25,24 +25,43 @@
  */
 import type { Person, Sex } from '../types/genetics';
 import { canBePartners } from '../engine/relationships';
+import { at } from './at';
 
 export interface QuickAddResult {
   persons: Person[];
   warnings: string[];
 }
 
+const MALE_SEX = /^(m|male|man|boy|1)$/i;
+const FEMALE_SEX = /^(f|female|woman|girl|2)$/i;
+const UNKNOWN_SEX = /^(u|unk|unknown|\?)$/i;
+
 function parseSex(token: string | undefined): Sex {
   if (!token) return 'Unknown';
-  if (/^(m|male|man|boy|1)$/i.test(token)) return 'Male';
-  if (/^(f|female|woman|girl|2)$/i.test(token)) return 'Female';
+  if (MALE_SEX.test(token)) return 'Male';
+  if (FEMALE_SEX.test(token)) return 'Female';
   return 'Unknown';
 }
 
+/** Whether a present token is an understood sex spelling, so a typo can warn. */
+function knownSex(token: string): boolean {
+  return MALE_SEX.test(token) || FEMALE_SEX.test(token) || UNKNOWN_SEX.test(token);
+}
+
+const AFFECTED_PHENOTYPE = /^(a|aff|affected|1|yes|y)$/i;
+const UNAFFECTED_PHENOTYPE = /^(u|unaff|unaffected|0|no|n)$/i;
+const UNRECORDED_PHENOTYPE = /^\?$/;
+
 function parsePhenotype(token: string | undefined): boolean | null {
   if (!token) return null;
-  if (/^(a|aff|affected|1|yes|y)$/i.test(token)) return true;
-  if (/^(u|unaff|unaffected|0|no|n)$/i.test(token)) return false;
+  if (AFFECTED_PHENOTYPE.test(token)) return true;
+  if (UNAFFECTED_PHENOTYPE.test(token)) return false;
   return null;
+}
+
+/** Whether a present token is an understood phenotype spelling, so a typo can warn. */
+function knownPhenotype(token: string): boolean {
+  return AFFECTED_PHENOTYPE.test(token) || UNAFFECTED_PHENOTYPE.test(token) || UNRECORDED_PHENOTYPE.test(token);
 }
 
 function parseCarrier(token: string | undefined): boolean {
@@ -84,9 +103,9 @@ function nextId(taken: Set<string>): string {
 function splitParents(line: string): [head: string, parents: string] {
   const after = line.search(/:(?=\s|$)/);
   const before = line.search(/\s:/);
-  const at = after >= 0 ? after : before >= 0 ? before + 1 : -1;
-  if (at < 0) return [line, ''];
-  return [line.slice(0, at), line.slice(at + 1)];
+  const separator = after >= 0 ? after : before >= 0 ? before + 1 : -1;
+  if (separator < 0) return [line, ''];
+  return [line.slice(0, separator), line.slice(separator + 1)];
 }
 
 export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult {
@@ -102,44 +121,60 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
   for (const person of existing) register(person);
 
   const lines = text
-    .split(/\r?\n/)
+    // Every line ending ped.ts accepts: a bare CR (classic Mac) would
+    // otherwise merge rows and drop everyone after the first.
+    .split(/\r\n|\r|\n/)
     .flatMap((line, lineIndex) =>
       line.split(';').map((segment) => ({ text: segment.trim(), line: lineIndex + 1 })),
     )
     .filter((entry) => entry.text && !entry.text.startsWith('#'));
 
   for (const { text: line, line: lineNumber } of lines) {
-    const at = `Line ${lineNumber}`;
+    const where = `Line ${lineNumber}`;
     const [headPart, parentPart] = splitParents(line);
     const tokens = headPart.trim().split(/\s+/).filter(Boolean);
     const label = tokens[0];
     if (!label) {
-      warnings.push(`${at}: no name; line skipped.`);
+      warnings.push(`${where}: no name; line skipped.`);
       continue;
     }
 
-    const sex = parseSex(tokens[1]);
-    if (!tokens[1]) warnings.push(`${at}: "${label}" has no sex; read as unknown.`);
-    const affected = parsePhenotype(tokens[2]);
+    const sexToken = tokens[1];
+    const sex = parseSex(sexToken);
+    if (!sexToken) warnings.push(`${where}: "${label}" has no sex; read as unknown.`);
+    // An unrecognised token must not pass as a deliberate "unknown": a typo
+    // (`X`) or a word in the wrong slot (`carrier`) would otherwise change the
+    // person with no trace.
+    else if (!knownSex(sexToken)) {
+      warnings.push(`${where}: "${sexToken}" is not a sex (use M, F or U); "${label}" read as unknown.`);
+    }
+    const phenotypeToken = tokens[2];
+    const affected = parsePhenotype(phenotypeToken);
+    // A carrier keyword in this slot is a modifier, not a bad phenotype.
+    if (phenotypeToken && !knownPhenotype(phenotypeToken) && !parseCarrier(phenotypeToken)) {
+      warnings.push(
+        `${where}: "${phenotypeToken}" is not a phenotype (use A, U or ?); "${label}" left as not recorded.`,
+      );
+    }
     // The carrier flag may follow the phenotype (`I-2 F affected carrier`) or
-    // stand in its place (`I-2 F carrier`), so every token after the sex is
+    // stand in its place (`I-2 F carrier`), so every token after the label is
     // checked: reading only the fourth token silently dropped the flag when
-    // the phenotype was omitted.
-    const carrier = tokens.slice(2).some((token) => parseCarrier(token));
+    // the phenotype was omitted, and a flag in the sex slot was lost too.
+    const carrier = tokens.slice(1).some((token) => parseCarrier(token));
 
     const parents: Person[] = [];
     for (const name of parentPart.split(/[,\s]+/).filter(Boolean)) {
       const matches = byLabel.get(name.toLowerCase()) ?? [];
       if (matches.length === 0) {
-        warnings.push(`${at}: no person named "${name}" to link as a parent.`);
+        warnings.push(`${where}: no person named "${name}" to link as a parent.`);
       } else if (matches.length > 1) {
-        warnings.push(`${at}: "${name}" names ${matches.length} people; the parent link was left out.`);
-      } else if (!parents.includes(matches[0])) {
-        parents.push(matches[0]);
+        warnings.push(`${where}: "${name}" names ${matches.length} people; the parent link was left out.`);
+      } else if (!parents.includes(at(matches, 0))) {
+        parents.push(at(matches, 0));
       }
     }
     if (parents.length > 2) {
-      warnings.push(`${at}: more than two parents; the extra ones were left out.`);
+      warnings.push(`${where}: more than two parents; the extra ones were left out.`);
       parents.length = 2;
     }
 
@@ -148,10 +183,10 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
     // role, inventing a mother who is a man (or a father who is a woman). The
     // second link is dropped with a warning, like an unknown or ambiguous
     // name, rather than silently recorded as a fact the solver has to refute.
-    if (parents.length === 2 && !canBePartners(parents[0].sex, parents[1].sex)) {
-      const same = parents[0].sex === 'Male' ? 'men' : 'women';
+    if (parents.length === 2 && !canBePartners(at(parents, 0).sex, at(parents, 1).sex)) {
+      const same = at(parents, 0).sex === 'Male' ? 'men' : 'women';
       warnings.push(
-        `${at}: ${parents[0].label} and ${parents[1].label} are two ${same}; two ${same} cannot be parents, so the second link was left out.`,
+        `${where}: ${at(parents, 0).label} and ${at(parents, 1).label} are two ${same}; two ${same} cannot be parents, so the second link was left out.`,
       );
       parents.length = 1;
     }
@@ -173,7 +208,7 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
     }
 
     if ((byLabel.get(label.toLowerCase())?.length ?? 0) > 0) {
-      warnings.push(`${at}: "${label}" already exists, so the label is now ambiguous.`);
+      warnings.push(`${where}: "${label}" already exists, so the label is now ambiguous.`);
     }
     const person: Person = {
       id: nextId(taken),
@@ -186,8 +221,6 @@ export function parseQuickAdd(text: string, existing: Person[]): QuickAddResult 
       father_id: fatherId,
       generation: null,
       // Quick add has no twin shorthand: a twin is linked in the inspector.
-      twin_id: null,
-      twin_zygosity: null,
     };
     persons.push(person);
     register(person);

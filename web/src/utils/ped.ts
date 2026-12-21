@@ -15,6 +15,7 @@ import {
 } from '../engine/relationships';
 import type { Person, Sex } from '../types/genetics';
 import { personCapRefusal } from './families';
+import { at } from './at';
 
 export interface PedImport {
   persons: Person[];
@@ -84,7 +85,12 @@ export function parsePed(text: string): PedImport {
         `Line ${index + 1} has ${cells.length} columns; a PED row needs at least six (family, individual, father, mother, sex, phenotype).`,
       );
     }
-    const [family, id, father, mother, sexCode, phenotypeCode] = cells;
+    const family = at(cells, 0);
+    const id = at(cells, 1);
+    const father = at(cells, 2);
+    const mother = at(cells, 3);
+    const sexCode = at(cells, 4);
+    const phenotypeCode = at(cells, 5);
     if (familyId === null) familyId = family;
     else if (family !== familyId) {
       throw new Error(

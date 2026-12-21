@@ -8,9 +8,10 @@
  * browser.
  */
 import 'fake-indexeddb/auto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { at, entry } from '../utils/at';
 import { applySampleMap, parseGenomicFile } from './import';
-import { IndexedDbGenomicStore, runQuery } from './store';
+import { IndexedDbGenomicStore, LEGACY_SCOPE, runQuery } from './store';
 import { EMPTY_FILTER } from './filters';
 
 const CSV = `rsid,chromosome,position,gene,ref,alt,assembly,A,B
@@ -28,12 +29,18 @@ async function applied() {
 
 let store: IndexedDbGenomicStore;
 
-beforeAll(() => {
+// Each test starts from the same imported fixture: the earlier suite shared one
+// mutable store, so a test that ran alone or shuffled saw no data.
+beforeEach(async () => {
   store = new IndexedDbGenomicStore(SCOPE);
+  await store.replace(await applied(), {
+    name: 'fixture.csv',
+    sampleMap: { A: 's1', B: 's2' },
+  });
 });
 
-afterAll(async () => {
-  // Remove the chart's rows and library record so a rerun starts clean.
+afterEach(async () => {
+  // Remove the chart's rows and library record so the next test starts clean.
   await store.clear();
 });
 
@@ -53,19 +60,28 @@ describe('the IndexedDB store', () => {
     await expect(fresh.detachDataset()).resolves.toBeUndefined();
   });
 
-  it('imports and reads back a dataset', async () => {
-    const loaded = await store.replace(await applied(), {
-      name: 'fixture.csv',
-      sampleMap: { A: 's1', B: 's2' },
-    });
+  it('reads back the imported dataset', async () => {
+    const loaded = await store.load();
     expect(loaded.dataset).toMatchObject({ name: 'fixture.csv', markerCount: 3 });
     expect(loaded.attachment?.sampleMap).toEqual({ A: 's1', B: 's2' });
-    expect(loaded.summaries.s1.markers).toBe(3);
+    expect(entry(loaded.summaries, 's1').markers).toBe(3);
 
     const reread = await store.load();
     expect(reread.dataset?.id).toBe(loaded.dataset?.id);
     expect(await store.listDatasets()).toHaveLength(1);
     expect(await store.getDataset(loaded.dataset!.id)).toMatchObject({ name: 'fixture.csv' });
+  });
+
+  it('reuses one library record when the same import is stored twice', async () => {
+    const first = await store.load();
+    const second = await store.replace(await applied(), {
+      name: 'fixture.csv',
+      sampleMap: { A: 's1', B: 's2' },
+    });
+    // The content fingerprint identifies the dataset, so a re-import replaces
+    // its rows instead of stacking a second copy of the same file.
+    expect(second.dataset?.id).toBe(first.dataset?.id);
+    expect(await store.listDatasets()).toHaveLength(1);
   });
 
   it('windows, filters and collects through the cursor', async () => {
@@ -122,7 +138,7 @@ describe('the IndexedDB store', () => {
   });
 
   it('keeps the library record when the chart detaches', async () => {
-    const [record] = await store.listDatasets();
+    const record = at(await store.listDatasets(), 0);
     await store.detachDataset();
     expect((await store.load()).dataset).toBeNull();
     expect(await store.getDataset(record.id)).not.toBeNull();
@@ -133,8 +149,18 @@ describe('the IndexedDB store', () => {
     expect((await runQuery(store, EMPTY_FILTER, { limit: 50 })).total).toBe(6);
   });
 
-  it('has nothing to offer from the legacy bucket once adopted', async () => {
-    // The legacy bucket is empty in this database: the offer is honest about it.
+  it('offers a legacy dataset and its call count, then nothing once cleared', async () => {
+    const legacyStore = new IndexedDbGenomicStore(LEGACY_SCOPE);
+    await legacyStore.clear();
+    await legacyStore.replace(await applied(), {
+      name: 'old.csv',
+      sampleMap: { A: 's1', B: 's2' },
+    });
+
+    // The positive branch of the offer: the adopt UI reads both fields.
+    expect(await store.legacy()).toMatchObject({ dataset: { name: 'old.csv' }, calls: 6 });
+
+    await legacyStore.clear();
     expect(await store.legacy()).toBeNull();
   });
 });

@@ -6,6 +6,7 @@
  * search: typing a name lists a jump for every person on the chart.
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { at } from '../utils/at';
 
 export interface PaletteCommand {
   id: string;
@@ -39,22 +40,22 @@ const WORD_BREAK = /[\s\-_/·:.,()]/;
  */
 function subsequenceScore(query: string, text: string): number | null {
   if (!query) return 0;
-  let at = 0;
+  let cursor = 0;
   let previous = -2;
   let first = -1;
   let score = 0;
   for (const char of query) {
-    const found = text.indexOf(char, at);
+    const found = text.indexOf(char, cursor);
     if (found === -1) return null;
     if (first === -1) first = found;
     score += found === previous + 1 ? 8 : 1;
-    if (found === 0 || WORD_BREAK.test(text[found - 1])) score += 6;
+    if (found === 0 || WORD_BREAK.test(at(text, found - 1))) score += 6;
     previous = found;
-    at = found + 1;
+    cursor = found + 1;
   }
   // A match that starts the field or a word is the one the eye reads first.
   if (first === 0) score += 12;
-  else if (WORD_BREAK.test(text[first - 1])) score += 8;
+  else if (WORD_BREAK.test(at(text, first - 1))) score += 8;
   // A short field that holds the whole query is a better answer than a long
   // one that merely contains it.
   score -= Math.min(8, Math.floor((text.length - query.length) / 8));
@@ -198,9 +199,9 @@ export function CommandPalette({ open, commands, onClose }: Props) {
           {filtered.length === 0 && (
             <li role="presentation" className="empty-note">Nothing matches “{query}”.</li>
           )}
-          {filtered.map((command, at) => (
+          {filtered.map((command, rank) => (
             <Fragment key={command.id}>
-              {(at === 0 || filtered[at - 1].group !== command.group) && (
+              {(rank === 0 || at(filtered, rank - 1).group !== command.group) && (
                 // A group caption is not an option: keep it out of the listbox's
                 // option set so the active index and the count stay honest.
                 <li className="command-group" role="presentation" aria-hidden="true">
@@ -208,12 +209,12 @@ export function CommandPalette({ open, commands, onClose }: Props) {
                 </li>
               )}
               <li
-                id={`command-option-${at}`}
+                id={`command-option-${rank}`}
                 role="option"
-                aria-selected={at === index}
-                data-active={at === index}
-                className={`command-option ${at === index ? 'is-active' : ''}`}
-                onMouseEnter={() => setIndex(at)}
+                aria-selected={rank === index}
+                data-active={rank === index}
+                className={`command-option ${rank === index ? 'is-active' : ''}`}
+                onMouseEnter={() => setIndex(rank)}
                 onClick={() => run(command)}
               >
                 <span className="command-label">{command.label}</span>

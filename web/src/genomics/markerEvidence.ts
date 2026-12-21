@@ -7,8 +7,10 @@
  * genotype carrying alleles the marker does not list — contributes nothing
  * rather than a guess, and says so in `warnings`.
  */
-import type { CallRow, Marker } from '../types/genomics';
+import { isObservedCall, type CallRow, type Marker } from '../types/genomics';
+import type { DiseaseDosage } from '../types/genetics';
 import { plural } from '../utils/plural';
+import { at } from '../utils/at';
 
 /** Which allele the user has declared disease-associated. */
 export type DiseaseAllele = 'REF' | 'ALT';
@@ -29,7 +31,7 @@ export interface MarkerEvidenceRequest {
 
 export interface DosageTable {
   /** Person id → copies of the declared disease allele (0, 1 or 2). */
-  observed_dosages: Record<string, number>;
+  observed_dosages: Record<string, DiseaseDosage>;
   evidence_error_rate: number;
   /**
    * How many calls were NOT read as evidence. Kept as a number because
@@ -50,7 +52,7 @@ export interface DosageTable {
  */
 function emptyTable(): DosageTable {
   return {
-    observed_dosages: Object.create(null) as Record<string, number>,
+    observed_dosages: Object.create(null) as Record<string, DiseaseDosage>,
     evidence_error_rate: 0,
     unusable: 0,
     warnings: [],
@@ -110,13 +112,15 @@ export function allelesOf(
   // therefore reads as one allele that matches nothing and the call is dropped,
   // never miscounted. Widen this if an indel table ever has to be read as
   // evidence: pair the token against ref and alt before splitting.
-  if (parts.length === 1 && parts[0].length === 2) {
+  if (parts.length === 1 && at(parts, 0).length === 2) {
     const reference = ref?.toUpperCase() ?? '';
     const alternate = alt?.toUpperCase() ?? '';
     const known = (allele: string) =>
       /^[ACGTN]$/.test(allele) ||
       (allele !== '' && (allele === reference || allele === alternate));
-    const [first, second] = parts[0];
+    const token = at(parts, 0);
+    const first = at(token, 0);
+    const second = at(token, 1);
     if (known(first) && known(second)) return [first, second];
   }
   return parts;
@@ -126,7 +130,12 @@ export function allelesOf(
  * Copies of `allele` in a genotype string, or null when the genotype carries an
  * allele the marker does not list (a different variant, or a misaligned build).
  */
-function copiesOf(genotype: string, allele: string, ref: string, alt: string): number | null {
+function copiesOf(
+  genotype: string,
+  allele: string,
+  ref: string,
+  alt: string,
+): DiseaseDosage | null {
   const alleles = allelesOf(genotype, ref, alt);
   if (alleles === null) return null;
   let copies = 0;
@@ -138,7 +147,9 @@ function copiesOf(genotype: string, allele: string, ref: string, alt: string): n
     if (base === ref || base === alt) continue;
     return null;
   }
-  return copies;
+  // The one validation of the value every consumer downstream trusts: a
+  // diploid genotype carries at most two copies, anything else is no call.
+  return copies === 0 || copies === 1 || copies === 2 ? copies : null;
 }
 
 /**
@@ -186,14 +197,14 @@ export function observeDosages(
   const diseaseAllele = request.diseaseAllele === 'ALT' ? alt : ref;
   // A null prototype: a person id such as "constructor" must not look like a
   // key that is already present.
-  const observed: Record<string, number> = Object.create(null);
+  const observed: Record<string, DiseaseDosage> = Object.create(null);
   const floor = normaliseMinQuality(request.minQuality);
   let belowFloor = 0;
   let unusable = 0;
 
   for (const row of rows) {
     const { call } = row;
-    if (call.status !== 'Called' || !call.genotype) {
+    if (!isObservedCall(call) || call.status !== 'Called') {
       unusable += 1;
       warnings.push(
         `${row.marker?.rsid ?? call.markerId}: ${call.status} call for ${call.individualId} carries no evidence.`,

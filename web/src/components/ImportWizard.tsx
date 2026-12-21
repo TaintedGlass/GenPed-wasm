@@ -7,10 +7,12 @@
  * before anything is stored, and a sample is only imported once it has been
  * matched to a person.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { GenomicsApi, ImportReport } from '../genomics/useGenomics';
 import type { ParsedImport } from '../genomics/import';
-import { personTakenBy, suggestSampleMap } from '../genomics/import';
+import { hasObservation } from '../types/genomics';
+import { suggestSampleMap } from '../genomics/import';
+import { at } from '../utils/at';
 import {
   FORMAT_OPTIONS,
   readImportFile,
@@ -36,7 +38,7 @@ import {
   saveImportConfiguration,
   type SavedImportConfiguration,
 } from '../genomics/configurations';
-import { takeImportIntent, type ImportTemplate } from './importIntent';
+import { takeImportIntent, type ImportIntent, type ImportTemplate } from './importIntent';
 import { IconX } from './icons';
 import { lockBodyScroll, useDialogFocus } from '../utils/dialogFocus';
 import { plural } from '../utils/plural';
@@ -52,7 +54,17 @@ type FormatChoice = ImportFormat | 'custom';
 type MappingField = Exclude<keyof ColumnMapping, 'samples' | 'samplesMapped'>;
 type Layout = 'wide' | 'long';
 
-const STEP_LABELS = ['Source', 'Columns', 'Validate', 'Import'] as const;
+const STEP_LABELS = ['Source', 'Columns', 'Check', 'Import'] as const;
+
+/** A detected source described to the user: the internal `kind` stays internal. */
+const SOURCE_KIND_LABELS: Record<ReadImportFileResult['kind'], string> = {
+  vcf: 'VCF',
+  table: 'delimited table',
+  plink: 'PLINK .raw',
+};
+
+/** Sample rows step 4 mounts at once; the rest are added on request. */
+const SAMPLE_PAGE = 100;
 
 const FIELDS: { key: MappingField; label: string; required?: boolean }[] = [
   { key: 'chromosome', label: 'Chromosome', required: true },
@@ -190,12 +202,76 @@ function applyTemplate(
   return { mapping, layout: 'long' };
 }
 
+/**
+ * Drop the fields and sample columns a mapping names that `header` does not
+ * have, and respell the ones it does to the header's exact text.
+ *
+ * A saved configuration is a claim about meaning, not about this file: once
+ * one of its columns is absent, leaving it set renders a blank select while
+ * the mapping behind it still counts as mapped. What was dropped is returned
+ * so the wizard can say which columns went.
+ */
+function reconcileMapping(
+  mapping: ColumnMapping,
+  header: string[],
+): { mapping: ColumnMapping; dropped: string[] } {
+  // The select options are the header text verbatim, so a case-insensitive
+  // match must also rewrite the saved spelling to the current one.
+  const byKey = new Map<string, string>();
+  for (const column of header) {
+    const key = headerKey(column);
+    if (!byKey.has(key)) byKey.set(key, column);
+  }
+  const next: ColumnMapping = { ...mapping, samples: copySamples(mapping.samples) };
+  const dropped: string[] = [];
+  for (const field of FIELDS) {
+    const value = next[field.key];
+    if (value === null) continue;
+    const current = byKey.get(headerKey(value));
+    if (current === undefined) {
+      dropped.push(value);
+      next[field.key] = null;
+    } else {
+      next[field.key] = current;
+    }
+  }
+  for (const column of Object.keys(next.samples)) {
+    const current = byKey.get(headerKey(column));
+    if (current === undefined) {
+      dropped.push(column);
+      delete next.samples[column];
+    } else if (current !== column) {
+      const label = next.samples[column];
+      delete next.samples[column];
+      if (label !== undefined) next.samples[current] = label;
+    }
+  }
+  return { mapping: next, dropped };
+}
+
+/** Name the saved columns this file does not have, without listing forever. */
+function droppedColumnsMessage(dropped: string[]): string {
+  const listed = dropped.slice(0, 8);
+  const rest = dropped.length - listed.length;
+  return `Not in this file, so cleared from the saved mapping: ${listed.join(', ')}${
+    rest > 0 ? ` and ${rest} more` : ''
+  }.`;
+}
+
 export function ImportWizard({ api, open, onClose }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const committed = useRef(false);
-  /** The latest file read; older in-flight reads must not write. */
+  /**
+   * The latest wizard action (read, deferred check or commit): an older one
+   * still in flight must not write into a wizard that was reset or reopened.
+   */
   const readSeq = useRef(0);
+  /** The opening's one-shot intent, kept across StrictMode's double effect. */
+  const intentRef = useRef<ImportIntent | null | undefined>(undefined);
+  /** This render's chart: a run started for another chart is stale even before its effect runs. */
+  const scopeNow = useRef(api.scope);
+  scopeNow.current = api.scope;
 
   const [step, setStep] = useState<Step>(1);
   const [formatChoice, setFormatChoice] = useState<FormatChoice>('auto');
@@ -224,6 +300,10 @@ export function ImportWizard({ api, open, onClose }: Props) {
   const [samplesEdited, setSamplesEdited] = useState(false);
   /** How many sample rows were guessed from the first people (demo path). */
   const [guessedCount, setGuessedCount] = useState(0);
+  /** How many sample rows step 4 has mounted (the list grows on request). */
+  const [visibleSampleCount, setVisibleSampleCount] = useState(SAMPLE_PAGE);
+  /** Something worth saying that is not an error (dropped saved columns). */
+  const [notice, setNotice] = useState<string | null>(null);
 
   const refreshConfigurations = () => setConfigurations(loadImportConfigurations());
 
@@ -253,6 +333,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setGuessedCount(0);
     setReport(null);
     setError(null);
+    setNotice(null);
     setBusy(false);
     setLayout('wide');
     // Only a scope switch resets: `open` is read, not a trigger.
@@ -262,12 +343,22 @@ export function ImportWizard({ api, open, onClose }: Props) {
   // Each opening starts a fresh wizard. A pending parse is picked up where it
   // is, so "Explore sample data" can hand over an already-read table.
   useEffect(() => {
-    if (!open) return;
-    const intent = takeImportIntent();
+    // Anything started for another opening is stale now: a late read, check
+    // or commit must not write into this one.
+    readSeq.current += 1;
+    if (!open) {
+      // The next opening takes a fresh intent. The ref only spans one opening:
+      // StrictMode runs this effect twice, and the second run must not lose it.
+      intentRef.current = undefined;
+      return;
+    }
+    if (intentRef.current === undefined) intentRef.current = takeImportIntent();
+    const intent = intentRef.current;
     committed.current = false;
     prefillFirstPeople.current = intent?.mapSamplesToFirstPeople ?? false;
     setError(null);
     setReport(null);
+    setNotice(null);
     setBusy(false);
     setSource(null);
     setSuggestion(null);
@@ -344,12 +435,13 @@ export function ImportWizard({ api, open, onClose }: Props) {
       let next = 0;
       for (const sample of samples) {
         if (suggested[sample]) continue;
-        while (next < api.persons.length && taken.has(api.persons[next].id)) next += 1;
+        while (next < api.persons.length && taken.has(at(api.persons, next).id)) next += 1;
         if (next >= api.persons.length) break;
         // suggestSampleMap returns a null-prototype map, but go through the
         // helper anyway: the write stays safe whatever the map's provenance.
-        suggested = withSampleMapping(suggested, sample, api.persons[next].id);
-        taken.add(api.persons[next].id);
+        const personId = at(api.persons, next).id;
+        suggested = withSampleMapping(suggested, sample, personId);
+        taken.add(personId);
         guessed += 1;
       }
     }
@@ -393,7 +485,52 @@ export function ImportWizard({ api, open, onClose }: Props) {
   }, [open]);
   useDialogFocus(open, dialogRef, close);
 
+  // What step 4 describes: the parse from this wizard or the handed-over one.
+  const importParse = parsed ?? api.pending?.parsed ?? null;
+  const samples = importParse?.samples ?? [];
+
+  // Up to two million calls: traverse them once per parse, not on every render
+  // of step 4 (each select change, every "Clear all").
+  const sampleStats = useMemo(() => {
+    const stats = new Map<string, { calls: number; missing: number }>();
+    for (const call of importParse?.calls ?? []) {
+      const entry = stats.get(call.sample) ?? { calls: 0, missing: 0 };
+      entry.calls += 1;
+      if (!hasObservation(call.status)) entry.missing += 1;
+      stats.set(call.sample, entry);
+    }
+    return stats;
+  }, [importParse]);
+
+  // Person -> the sample holding them, rebuilt once per map change. Asking
+  // the map per option made one select change walk it samples × persons times.
+  const personOwner = useMemo(() => {
+    const owner = new Map<string, string>();
+    for (const [sample, personId] of Object.entries(sampleMap)) {
+      if (!owner.has(personId)) owner.set(personId, sample);
+    }
+    return owner;
+  }, [sampleMap]);
+
+  // A new parse starts the sample list from the top again.
+  useEffect(() => {
+    setVisibleSampleCount(SAMPLE_PAGE);
+  }, [importParse]);
+
   if (!open) return null;
+
+  /**
+   * A token for one wizard run (read, check or commit).
+   *
+   * The returned predicate turns false once a newer run starts, the wizard is
+   * reset or reopened, or the chart changes. The chart is read from the latest
+   * render, so a switch is noticed even before its effect has run.
+   */
+  const beginRun = () => {
+    const seq = ++readSeq.current;
+    const scope = scopeNow.current;
+    return () => readSeq.current === seq && scopeNow.current === scope;
+  };
 
   const readFile = async (file: File | undefined) => {
     if (!file) return;
@@ -401,10 +538,10 @@ export function ImportWizard({ api, open, onClose }: Props) {
     // pick another file leaves the first read in flight, and its late result
     // would otherwise overwrite the second file's state (and clear `busy`
     // mid-read).
-    const seq = ++readSeq.current;
-    const latest = () => readSeq.current === seq;
+    const latest = beginRun();
     setBusy(true);
     setError(null);
+    setNotice(null);
     setReport(null);
     try {
       const read = await readImportFile(file, formatChoice === 'custom' ? 'auto' : formatChoice);
@@ -414,20 +551,26 @@ export function ImportWizard({ api, open, onClose }: Props) {
       setSuggestion(next);
       setFileName(read.fileName);
       setSamplesEdited(false);
-      const applied = loadedMapping
-        ? {
-            // A configuration says what its columns mean, not which samples a
-            // file has (see genomics/configurations.ts): re-seed the sample set
-            // from this file, or a configuration loaded for one file would drop
-            // every sample of the next.
-            mapping: { ...loadedMapping, samples: copySamples(next.mapping.samples) },
-            // It only claims a long shape when it names a sample or genotype
-            // column; otherwise the shape read from the file stands.
-            layout: layoutOf(loadedMapping) === 'long' ? 'long' : next.layout,
-          }
-        : template
-          ? applyTemplate(next, template)
-          : { mapping: next.mapping, layout: next.layout };
+      let applied: { mapping: ColumnMapping; layout: Layout };
+      if (loadedMapping) {
+        // A configuration says what its columns mean, not which samples a
+        // file has (see genomics/configurations.ts): re-seed the sample set
+        // from this file, or a configuration loaded for one file would drop
+        // every sample of the next. Columns this file lacks are cleared, not
+        // left set behind a blank select.
+        const reconciled = reconcileMapping(loadedMapping, next.header);
+        applied = {
+          mapping: { ...reconciled.mapping, samples: copySamples(next.mapping.samples) },
+          // It only claims a long shape when it still names a sample or
+          // genotype column; otherwise the shape read from the file stands.
+          layout: layoutOf(reconciled.mapping) === 'long' ? 'long' : next.layout,
+        };
+        if (reconciled.dropped.length > 0) setNotice(droppedColumnsMessage(reconciled.dropped));
+      } else if (template) {
+        applied = applyTemplate(next, template);
+      } else {
+        applied = { mapping: next.mapping, layout: next.layout };
+      }
       setMapping(applied.mapping);
       setLayout(applied.layout);
       setParsed(null);
@@ -453,8 +596,22 @@ export function ImportWizard({ api, open, onClose }: Props) {
     }
   };
 
+  // The dashed box is styled as a drop target, so it must be one: a file
+  // dropped on it would otherwise hit the browser default and navigate the
+  // tab away from the wizard.
+  const onFileDragOver = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  };
+  const onFileDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    void readFile(event.dataTransfer.files?.[0]);
+  };
+
   const setField = (field: MappingField, value: string) => {
     setLoadedMapping(null);
+    setNotice(null);
     setMapping((current) => {
       if (!current) return current;
       // Null-prototype copy: a column may be named "__proto__" (see sampleMap.ts).
@@ -468,6 +625,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
   const toggleSample = (column: string) => {
     setLoadedMapping(null);
+    setNotice(null);
     // Even an empty map is now the user's choice, not "no override".
     setSamplesEdited(true);
     setMapping((current) => {
@@ -481,6 +639,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
 
   const changeLayout = (next: Layout) => {
     setLoadedMapping(null);
+    setNotice(null);
     setLayout(next);
     setMapping((current) => {
       if (!current) return current;
@@ -492,12 +651,22 @@ export function ImportWizard({ api, open, onClose }: Props) {
   };
 
   const applyConfiguration = (configuration: SavedImportConfiguration) => {
-    setMapping(configuration.mapping);
-    setLoadedMapping(configuration.mapping);
+    // A saved mapping may name columns this file does not have: clear them
+    // now, or a blank select would still count as mapped (see canMap).
+    const header = suggestion?.header ?? [];
+    const reconciled =
+      header.length > 0
+        ? reconcileMapping(configuration.mapping, header)
+        : { mapping: configuration.mapping, dropped: [] };
+    setMapping(reconciled.mapping);
+    setLoadedMapping(reconciled.mapping);
     setSamplesEdited(false);
     setFormatChoice(configuration.format);
-    setLayout(layoutOf(configuration.mapping));
+    setLayout(layoutOf(reconciled.mapping));
     setError(null);
+    setNotice(
+      reconciled.dropped.length > 0 ? droppedColumnsMessage(reconciled.dropped) : null,
+    );
   };
 
   const saveConfiguration = () => {
@@ -557,35 +726,50 @@ export function ImportWizard({ api, open, onClose }: Props) {
     // An explicit TSV/CSV choice overrides delimiter detection; auto, custom
     // and the fixed-shape formats leave detection alone.
     const delimiter = formatChoice === 'tsv' ? '\t' : formatChoice === 'csv' ? ',' : undefined;
-    // The toggle, the checkbox edits and the delimiter choice are
-    // authoritative: detection must not quietly turn a chosen wide table long,
-    // resurrect unchecked samples or re-split the columns.
-    const outcome = applyMapping(source.text, mapping, {
-      layout,
-      samplesExplicit: samplesEdited,
-      delimiter,
-    });
-    if (!outcome.ok) {
-      setError(outcome.error);
-      return;
-    }
-    // The toggle is authoritative for delimited tables, but VCF and PLINK
-    // keep their fixed shapes whatever it says. If the shape read still
-    // differs from the chosen one, say so instead of silently importing a
-    // layout the user did not choose.
-    const readLayout: Layout = outcome.result.format === 'long' ? 'long' : 'wide';
-    if (readLayout !== layout) {
-      setError(
-        readLayout === 'long'
-          ? 'This file reads as a long table (a sample column and a genotype column), not the wide shape chosen. Switch Table shape to Long to import it.'
-          : 'This file reads as a wide table (one column per sample), not the long shape chosen. Switch Table shape to Wide to import it.',
-      );
-      return;
-    }
+    const latest = beginRun();
+    setBusy(true);
     setError(null);
-    setParsed(outcome.result);
-    setValidation(validateParsed(outcome.result, mapping));
-    setStep(3);
+    // Parsing is synchronous and a large file can freeze the dialog for
+    // seconds: yield once so the busy state paints before the main thread is
+    // blocked, then parse.
+    window.setTimeout(() => {
+      if (!latest()) return;
+      try {
+        // The toggle, the checkbox edits and the delimiter choice are
+        // authoritative: detection must not quietly turn a chosen wide table long,
+        // resurrect unchecked samples or re-split the columns.
+        const outcome = applyMapping(source.text, mapping, {
+          layout,
+          samplesExplicit: samplesEdited,
+          delimiter,
+        });
+        if (!outcome.ok) {
+          setError(outcome.error);
+          return;
+        }
+        // The toggle is authoritative for delimited tables, but VCF and PLINK
+        // keep their fixed shapes whatever it says. If the shape read still
+        // differs from the chosen one, say so instead of silently importing a
+        // layout the user did not choose.
+        const readLayout: Layout = outcome.result.format === 'long' ? 'long' : 'wide';
+        if (readLayout !== layout) {
+          setError(
+            readLayout === 'long'
+              ? 'This file reads as a long table (a sample column and a genotype column), not the wide shape chosen. Switch Table shape to Long to import it.'
+              : 'This file reads as a wide table (one column per sample), not the long shape chosen. Switch Table shape to Wide to import it.',
+          );
+          return;
+        }
+        setError(null);
+        setParsed(outcome.result);
+        setValidation(validateParsed(outcome.result, mapping));
+        setStep(3);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'The file could not be checked.');
+      } finally {
+        if (latest()) setBusy(false);
+      }
+    }, 0);
   };
 
   const startImport = () => {
@@ -602,13 +786,17 @@ export function ImportWizard({ api, open, onClose }: Props) {
   };
 
   const commit = async () => {
+    const latest = beginRun();
     setBusy(true);
     try {
       const result = await api.commitImport(sampleMap);
+      // The chart or the wizard may have been reset during the await: the
+      // report belongs to the run that asked for it, not to the fresh one.
+      if (!latest()) return;
       setReport(result);
       if (result.ok) committed.current = true;
     } finally {
-      setBusy(false);
+      if (latest()) setBusy(false);
     }
   };
 
@@ -655,16 +843,8 @@ export function ImportWizard({ api, open, onClose }: Props) {
   // a column that is read anyway.
   const effectiveField = (field: MappingField): string =>
     mapping?.[field] ?? suggestion?.mapping[field] ?? '';
-  const samples = parsed?.samples ?? api.pending?.parsed.samples ?? [];
   const mappedCount = mappedSampleCount(sampleMap);
   const unmappedSamples = samples.filter((sample) => !Object.hasOwn(sampleMap, sample));
-  const sampleStats = new Map<string, { calls: number; missing: number }>();
-  for (const call of (parsed ?? api.pending?.parsed)?.calls ?? []) {
-    const entry = sampleStats.get(call.sample) ?? { calls: 0, missing: 0 };
-    entry.calls += 1;
-    if (!call.genotype || !['Called', 'LowQuality'].includes(call.status)) entry.missing += 1;
-    sampleStats.set(call.sample, entry);
-  }
 
   const fileRow = (
     <div className="gx-file-row">
@@ -675,7 +855,6 @@ export function ImportWizard({ api, open, onClose }: Props) {
         type="file"
         accept={accept}
         className="gx-file"
-        aria-label="Choose a genotype table to import"
         onChange={(event) => {
           void readFile(event.target.files?.[0]);
           event.target.value = '';
@@ -700,10 +879,29 @@ export function ImportWizard({ api, open, onClose }: Props) {
       >
         <header className="gx-dialog-head">
           <h2 id="gx-import-title">Import genotype data</h2>
-          <button type="button" className="icon-button" onClick={close} aria-label="Close import">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={close}
+            aria-label="Close import"
+            disabled={busy}
+            title={busy ? 'Wait for the current read to finish' : undefined}
+          >
             <IconX />
           </button>
         </header>
+
+        {/* Mounted empty and filled later: a live region inserted together with
+            its text is often not announced at all. */}
+        <p className="visually-hidden" role="status" aria-live="polite">
+          {busy
+            ? step === 4
+              ? 'Importing the mapped samples…'
+              : step === 2
+                ? 'Checking the data…'
+                : 'Reading the file…'
+            : ''}
+        </p>
 
         <nav aria-label="Import steps">
           <ol className="gx-steps">
@@ -724,7 +922,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
           </ol>
         </nav>
 
-        <div className="gx-wizard-body">
+        <div className="gx-wizard-body" aria-busy={busy}>
           {step === 1 && (
             <section aria-label="Select a source">
               <h3 tabIndex={-1}>Select a source</h3>
@@ -754,27 +952,14 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   <span>Read a delimited table as text and name every column yourself.</span>
                 </button>
               </div>
-              <div className="gx-dropzone">{fileRow}</div>
+              <div className="gx-dropzone" onDragOver={onFileDragOver} onDrop={onFileDrop}>
+                {fileRow}
+              </div>
               {error && (
                 <p className="gx-error" role="alert">
                   {error}
                 </p>
               )}
-              <div className="gx-wizard-actions">
-                <span className="gx-wizard-summary">
-                  {source
-                    ? `${fileName} · ${source.kind} · ${suggestion?.header.length ?? 0} columns`
-                    : 'Choose a file to continue.'}
-                </span>
-                <button
-                  type="button"
-                  className="primary-button gx-wizard-next"
-                  onClick={() => setStep(2)}
-                  disabled={!source || !suggestion || busy}
-                >
-                  Next: map columns
-                </button>
-              </div>
             </section>
           )}
 
@@ -787,7 +972,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   : 'Choose a file to fill this template, then correct any column it guessed wrong.'}
               </p>
               {!source && (
-                <div className="gx-dropzone">
+                <div className="gx-dropzone" onDragOver={onFileDragOver} onDrop={onFileDrop}>
                   {fileRow}
                   {template && (
                     <p className="gx-small gx-muted">
@@ -798,7 +983,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
               )}
               {source && (
                 <>
-                  <div className="gx-header-chips" aria-label="Detected header">
+                  <div className="gx-header-chips" role="group" aria-label="Detected header">
                     {headerColumns.map((column, index) => (
                       <span
                         key={`${column}-${index}`}
@@ -958,6 +1143,11 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   {error}
                 </p>
               )}
+              {notice && (
+                <p className="gx-small gx-muted" role="status">
+                  {notice}
+                </p>
+              )}
               {!canMap && !busy && (
                 <p className="gx-small gx-muted">
                   {source?.kind === 'plink'
@@ -965,24 +1155,11 @@ export function ImportWizard({ api, open, onClose }: Props) {
                     : 'Choose the chromosome and position columns before checking the data.'}
                 </p>
               )}
-              <div className="gx-wizard-actions">
-                <button type="button" className="small-button" onClick={() => setStep(1)}>
-                  Back
-                </button>
-                <button
-                  type="button"
-                  className="primary-button gx-wizard-next"
-                  onClick={previewValidation}
-                  disabled={!canMap || busy}
-                >
-                  Check the data
-                </button>
-              </div>
             </section>
           )}
 
           {step === 3 && (
-            <section aria-label="Validate the import">
+            <section aria-label="Check the import">
               <h3 tabIndex={-1}>Check what was read</h3>
               {parsed && (
                 <p className="gx-muted">
@@ -1056,49 +1233,6 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   {error}
                 </p>
               )}
-              <div className="gx-wizard-actions">
-                <button
-                  type="button"
-                  className="small-button"
-                  onClick={() => {
-                    if (source) {
-                      setStep(2);
-                      return;
-                    }
-                    setFileName('');
-                    setParsed(null);
-                    setValidation(null);
-                    setStep(1);
-                  }}
-                >
-                  Back
-                </button>
-                {!validation && (
-                  <span className="gx-wizard-summary">
-                    Nothing has been checked yet — go Back and choose “Check the data”.
-                  </span>
-                )}
-                {validation?.valid === 0 && (
-                  <span className="gx-wizard-summary">
-                    No usable calls were read, so there is nothing to match.
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="primary-button gx-wizard-next"
-                  onClick={startImport}
-                  disabled={!validation || validation.valid === 0}
-                  title={
-                    !validation
-                      ? 'Check the data first (Back, then “Check the data”)'
-                      : validation.valid === 0
-                        ? 'No usable calls were read'
-                        : undefined
-                  }
-                >
-                  Match samples
-                </button>
-              </div>
             </section>
           )}
 
@@ -1120,7 +1254,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   <span>Sample · records</span>
                   <span>Person</span>
                 </li>
-                {samples.map((sample, index) => {
+                {samples.slice(0, visibleSampleCount).map((sample, index) => {
                   const stats = sampleStats.get(sample);
                   return (
                   <li key={`${sample}-${index}`}>
@@ -1150,7 +1284,8 @@ export function ImportWizard({ api, open, onClose }: Props) {
                     >
                       <option value="">Skip this sample</option>
                       {api.persons.map((person) => {
-                        const takenBy = personTakenBy(sampleMap, person.id, sample);
+                        const owner = personOwner.get(person.id);
+                        const takenBy = owner !== undefined && owner !== sample ? owner : null;
                         return (
                           <option key={person.id} value={person.id} disabled={takenBy !== null}>
                             {person.label}
@@ -1162,10 +1297,27 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   </li>
                   );
                 })}
+                {samples.length > visibleSampleCount && (
+                  <li>
+                    <button
+                      type="button"
+                      className="small-button"
+                      onClick={() => setVisibleSampleCount((count) => count + SAMPLE_PAGE)}
+                    >
+                      Show {Math.min(SAMPLE_PAGE, samples.length - visibleSampleCount).toLocaleString()}{' '}
+                      more of {samples.length.toLocaleString()} samples
+                    </button>
+                  </li>
+                )}
               </ul>
 
               {report && (
-                <div className={`gx-report ${report.ok ? 'is-ok' : 'is-bad'}`} role="status">
+                <div
+                  className={`gx-report ${report.ok ? 'is-ok' : 'is-bad'}`}
+                  // A failure is urgent and must be announced even though it
+                  // mounts together with its text; success stays polite.
+                  role={report.ok ? 'status' : 'alert'}
+                >
                   <p>{report.message}</p>
                   {report.diff && (
                     <p className="gx-small gx-muted">
@@ -1189,45 +1341,132 @@ export function ImportWizard({ api, open, onClose }: Props) {
                   {error}
                 </p>
               )}
-
-              <div className="gx-wizard-actions">
-                {!report?.ok && (
-                  <button type="button" className="small-button" onClick={backFromImport} disabled={busy}>
-                    Back
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="small-button"
-                  onClick={() => setSampleMap(emptySampleMap())}
-                  disabled={busy || mappedCount === 0}
-                >
-                  Clear all
-                </button>
-                <span className="gx-wizard-summary">
-                  {mappedCount} of {samples.length} sample{samples.length === 1 ? '' : 's'} mapped
-                  {unmappedSamples.length > 0
-                    ? ` · ${unmappedSamples.join(', ')} will be skipped`
-                    : ''}
-                </span>
-                {report?.ok ? (
-                  <button type="button" className="primary-button" onClick={close}>
-                    Done
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="primary-button"
-                    onClick={() => void commit()}
-                    disabled={busy || mappedCount === 0}
-                  >
-                    Import {mappedCount} sample{mappedCount === 1 ? '' : 's'}
-                  </button>
-                )}
-              </div>
             </section>
           )}
         </div>
+
+        {/* One action bar for every step, outside the body: the body keeps a
+            fixed reserved height and the buttons stay on the dialog floor. */}
+        <footer className="gx-wizard-actions">
+          {step === 1 && (
+            <>
+              <span className="gx-wizard-summary">
+                {source
+                  ? `${fileName} · ${SOURCE_KIND_LABELS[source.kind]} · ${plural(suggestion?.header.length ?? 0, 'column')}`
+                  : 'Choose a file to continue.'}
+              </span>
+              <button
+                type="button"
+                className="primary-button gx-wizard-next"
+                onClick={() => setStep(2)}
+                disabled={!source || !suggestion || busy}
+              >
+                Next: map columns
+              </button>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <button type="button" className="small-button" onClick={() => setStep(1)}>
+                Back
+              </button>
+              <button
+                type="button"
+                className="primary-button gx-wizard-next"
+                onClick={previewValidation}
+                disabled={!canMap || busy}
+              >
+                {busy ? 'Checking…' : 'Check the data'}
+              </button>
+            </>
+          )}
+          {step === 3 && (
+            <>
+              <button
+                type="button"
+                className="small-button"
+                onClick={() => {
+                  if (source) {
+                    setStep(2);
+                    return;
+                  }
+                  setFileName('');
+                  setParsed(null);
+                  setValidation(null);
+                  setStep(1);
+                }}
+              >
+                Back
+              </button>
+              {!validation && (
+                <span className="gx-wizard-summary">
+                  Nothing has been checked yet — go Back and choose “Check the data”.
+                </span>
+              )}
+              {validation?.valid === 0 && (
+                <span className="gx-wizard-summary">
+                  No usable calls were read, so there is nothing to match.
+                </span>
+              )}
+              <button
+                type="button"
+                className="primary-button gx-wizard-next"
+                onClick={startImport}
+                disabled={!validation || validation.valid === 0}
+                title={
+                  !validation
+                    ? 'Check the data first (Back, then “Check the data”)'
+                    : validation.valid === 0
+                      ? 'No usable calls were read'
+                      : undefined
+                }
+              >
+                Match samples
+              </button>
+            </>
+          )}
+          {step === 4 && (
+            <>
+              {!report?.ok && (
+                <button type="button" className="small-button" onClick={backFromImport} disabled={busy}>
+                  Back
+                </button>
+              )}
+              <button
+                type="button"
+                className="small-button"
+                onClick={() => setSampleMap(emptySampleMap())}
+                disabled={busy || mappedCount === 0}
+              >
+                Clear all
+              </button>
+              <span className="gx-wizard-summary">
+                {mappedCount} of {samples.length} sample{samples.length === 1 ? '' : 's'} mapped
+                {unmappedSamples.length > 0
+                  ? ` · ${unmappedSamples.slice(0, 5).join(', ')}${
+                      unmappedSamples.length > 5 ? ` and ${unmappedSamples.length - 5} more` : ''
+                    } will be skipped`
+                  : ''}
+              </span>
+              {report?.ok ? (
+                <button type="button" className="primary-button" onClick={close}>
+                  Done
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => void commit()}
+                  disabled={busy || mappedCount === 0}
+                >
+                  {busy
+                    ? 'Importing…'
+                    : `Import ${mappedCount} sample${mappedCount === 1 ? '' : 's'}`}
+                </button>
+              )}
+            </>
+          )}
+        </footer>
       </div>
     </div>
   );

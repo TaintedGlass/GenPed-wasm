@@ -31,8 +31,10 @@ import {
   withoutSampleMapping,
 } from '../genomics/sampleMap';
 import { lockBodyScroll, neighbourIndex, useDialogFocus } from '../utils/dialogFocus';
+import { at } from '../utils/at';
 import { liveScopesNow, readWorkbenchLeases } from '../utils/workbench';
 import type { GenomicsApi } from '../genomics/useGenomics';
+import { IconX } from './icons';
 
 interface Props {
   api: GenomicsApi;
@@ -72,6 +74,8 @@ export function DatasetLibrary({
   const [deleting, setDeleting] = useState<DatasetRecord | null>(null);
   const [deletingAttachments, setDeletingAttachments] = useState<DatasetAttachment[]>([]);
   const [readingAttachments, setReadingAttachments] = useState(false);
+  /** The attachments read failed: [] means unknown, not "not attached". */
+  const [attachmentsUnknown, setAttachmentsUnknown] = useState(false);
   const [detachAlso, setDetachAlso] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -97,6 +101,7 @@ export function DatasetLibrary({
     setDeleting(null);
     setDeletingAttachments([]);
     setReadingAttachments(false);
+    setAttachmentsUnknown(false);
     setDetachAlso(false);
     setDeleteError(null);
   }, [api.scope]);
@@ -127,10 +132,11 @@ export function DatasetLibrary({
     let next = 0;
     for (const sample of record.individuals) {
       if (Object.hasOwn(suggested, sample)) continue;
-      while (next < api.persons.length && taken.has(api.persons[next].id)) next += 1;
+      while (next < api.persons.length && taken.has(at(api.persons, next).id)) next += 1;
       if (next >= api.persons.length) break;
-      suggested = withSampleMapping(suggested, sample, api.persons[next].id);
-      taken.add(api.persons[next].id);
+      const personId = at(api.persons, next).id;
+      suggested = withSampleMapping(suggested, sample, personId);
+      taken.add(personId);
     }
     setSampleMap(Object.assign(Object.create(null), suggested));
     setNotice(null);
@@ -177,6 +183,7 @@ export function DatasetLibrary({
     );
     setDeleting(record);
     setDeletingAttachments([]);
+    setAttachmentsUnknown(false);
     setDetachAlso(false);
     setDeleteError(null);
     setReadingAttachments(true);
@@ -186,6 +193,7 @@ export function DatasetLibrary({
       setDeletingAttachments(attachments);
     } catch (cause: unknown) {
       if (deleteSeq.current !== seq) return;
+      setAttachmentsUnknown(true);
       setDeleteError(
         cause instanceof Error ? cause.message : 'The attachments could not be read.',
       );
@@ -200,6 +208,7 @@ export function DatasetLibrary({
     deleteSeq.current += 1;
     setDeleting(null);
     setDeletingAttachments([]);
+    setAttachmentsUnknown(false);
     setDetachAlso(false);
     setDeleteError(null);
     setReadingAttachments(false);
@@ -221,7 +230,8 @@ export function DatasetLibrary({
     const rows = [...document.querySelectorAll<HTMLElement>('.gx-library-item')];
     const index = neighbourIndex(deleteRowIndex.current, rows.length);
     if (index < 0) return null;
-    return rows[index].querySelector<HTMLElement>('.gx-library-actions .small-button') ?? rows[index];
+    const row = at(rows, index);
+    return row.querySelector<HTMLElement>('.gx-library-actions .small-button') ?? row;
   });
 
   const commitDelete = async () => {
@@ -232,6 +242,7 @@ export function DatasetLibrary({
     if (report.ok) {
       setDeleting(null);
       setDeletingAttachments([]);
+      setAttachmentsUnknown(false);
       setDetachAlso(false);
       setNotice(report.message);
     } else {
@@ -269,8 +280,10 @@ export function DatasetLibrary({
   const unused = unusedRecords(api.library, api.attachmentsByDataset, scopes);
   const unusedTotal = storedTotal(unused);
   const storageText = storageLine(api.storage);
+  // A failed attachments read is an unknown, not "not attached": the confirm
+  // stays unavailable until the read succeeds (C9-3).
   const deleteAllowed = deleting
-    ? canConfirmDelete(deletingAttachments, detachAlso)
+    ? !readingAttachments && !attachmentsUnknown && canConfirmDelete(deletingAttachments, detachAlso)
     : false;
 
   return (
@@ -311,20 +324,29 @@ export function DatasetLibrary({
 
       {api.libraryError && (
         <p className="gx-error" role="alert">
-          The dataset library could not be read: {api.libraryError}
+          The dataset library could not be read: {api.libraryError}{' '}
+          <button type="button" className="text-button" onClick={() => void api.refresh()}>
+            Retry
+          </button>
         </p>
       )}
 
       {api.library.length === 0 ? (
-        <div className="gx-library-empty">
-          <p className="gx-empty-hint">
-            No dataset is stored yet. An imported dataset lives in this browser and can be shared
-            by several charts: each chart attaches it with its own sample-to-person mapping.
-          </p>
-          <button type="button" className="primary-button" onClick={onOpenImport}>
-            Import a dataset
-          </button>
-        </div>
+        // A failed or unfinished read is not an empty library: the error above
+        // says what happened, and "No dataset is stored yet" would be a claim
+        // we cannot make before the first successful read (C9-1).
+        api.libraryError || !api.libraryReady ? null : (
+          <div className="gx-library-empty">
+            <p className="gx-empty-hint">
+              No dataset is stored yet. An imported dataset lives in this browser and can be
+              shared by several charts: each chart attaches it with its own sample-to-person
+              mapping.
+            </p>
+            <button type="button" className="primary-button" onClick={onOpenImport}>
+              Import genotype data
+            </button>
+          </div>
+        )
       ) : (
         <ul className="gx-library-list">
           {api.library.map((record) => {
@@ -363,6 +385,7 @@ export function DatasetLibrary({
                       type="button"
                       className="small-button"
                       onClick={() => beginAttach(record)}
+                      disabled={busy}
                     >
                       Attach to this chart
                     </button>
@@ -506,7 +529,7 @@ export function DatasetLibrary({
                 disabled={deleteBusy}
                 aria-label="Close delete confirmation"
               >
-                ×
+                <IconX />
               </button>
             </header>
             <p className="gx-small gx-muted">
@@ -537,6 +560,21 @@ export function DatasetLibrary({
                   </p>
                 )}
               </div>
+            )}
+
+            {attachmentsUnknown && (
+              <p className="gx-small gx-muted">
+                Whether other charts hold this dataset is unknown, so Delete stays unavailable
+                until the attachments are read.{' '}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => void beginDelete(deleting)}
+                  disabled={deleteBusy}
+                >
+                  Retry
+                </button>
+              </p>
             )}
 
             {deleteError && (

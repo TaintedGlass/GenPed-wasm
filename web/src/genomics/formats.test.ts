@@ -1,3 +1,4 @@
+import { at } from '../utils/at';
 import { describe, expect, it, vi } from 'vitest';
 import { FORMAT_OPTIONS, readImportFile, type ImportFormat } from './formats';
 
@@ -40,7 +41,7 @@ async function gzipMembers(...texts: string[]): Promise<Uint8Array> {
 function asBgzf(member: Uint8Array): Uint8Array {
   const block = new Uint8Array(member.length + 8);
   block.set(member.subarray(0, 10));
-  block[3] |= 0x04;
+  block[3] = at(block, 3) | 0x04;
   block[10] = 6; // XLEN
   block[11] = 0;
   block[12] = 0x42; // 'B'

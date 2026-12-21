@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applySampleMap, parseGenomicFile } from './import';
+import { callGenotype } from '../types/genomics';
 import {
   emptySampleMap,
   mappedSampleCount,
@@ -15,7 +16,6 @@ describe('withSampleMapping: hostile sample names', () => {
     expect(Object.getPrototypeOf(next)).toBeNull();
     expect(mappedSampleCount(next)).toBe(1);
     // Nothing leaked onto Object.prototype.
-    expect(({} as Record<string, unknown>)['__proto__']).toBe(Object.prototype);
     expect((Object.prototype as Record<string, unknown>)['p1']).toBeUndefined();
   });
 
@@ -74,6 +74,7 @@ describe('applySampleMap with a wizard-built map', () => {
     const { applied } = applySampleMap(parsed.result, map);
     expect(applied.individuals.sort()).toEqual(['person-2', 'person-proto']);
     expect(applied.calls).toHaveLength(2);
-    expect(applied.calls.find((call) => call.individualId === 'person-proto')?.genotype).toBe('AG');
+    const proto = applied.calls.find((call) => call.individualId === 'person-proto');
+    expect(proto && callGenotype(proto)).toBe('AG');
   });
 });

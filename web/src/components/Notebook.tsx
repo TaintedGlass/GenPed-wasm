@@ -107,8 +107,10 @@ export function Notebook({
    * written back over the restored text. A chart switch is different: the
    * draft still belongs to the chart it was typed into and is flushed there.
    */
-  const latest = useRef({ chartId, html });
-  latest.current = { chartId, html };
+  const latest = useRef({ chartId, html, onChange });
+  latest.current = { chartId, html, onChange };
+  /** Whether the dialog was open on the previous run of the load effect. */
+  const wasOpen = useRef(false);
 
   // The dialog is modal (`aria-modal`), so it must actually keep focus: Tab
   // cycles inside it, Escape closes it, and focus returns to the opener. The
@@ -126,6 +128,8 @@ export function Notebook({
   // here as well as when it was committed.
   useEffect(() => {
     const editor = editorRef.current;
+    const reopening = open && !wasOpen.current;
+    wasOpen.current = open;
     if (!open || !editor) return;
     const switched = loadedChart.current !== null && loadedChart.current !== chartId;
     if (switched) {
@@ -145,13 +149,24 @@ export function Notebook({
       // still holding the old text must not write it back over the change.
       commits.cancel();
     }
-    const safe = sanitiseNoteHtml(html);
-    // The browser's serialisation of what we wrote is not byte-identical to
-    // the sanitiser's (attribute quoting, `<br>`), and rewriting innerHTML for
-    // that would move the caret to the start after every commit.
-    if (html !== own && !sameNoteHtml(editor.innerHTML, safe)) editor.innerHTML = safe;
+    if (html !== own) {
+      // The editor is about to hold something other than our last write (an
+      // undo, a redo, a restored note), so that write is no longer its echo.
+      // Keeping the stale value would make a later redo back to it look like
+      // our own commit and be skipped, leaving the old text on screen to be
+      // committed over the redo on the next blur.
+      written.current = null;
+      const safe = sanitiseNoteHtml(html);
+      // The browser's serialisation of what we wrote is not byte-identical to
+      // the sanitiser's (attribute quoting, `<br>`), and rewriting innerHTML for
+      // that would move the caret to the start after every commit.
+      if (!sameNoteHtml(editor.innerHTML, safe)) editor.innerHTML = safe;
+    }
     loadedChart.current = chartId;
-    editor.focus();
+    // Focus only when the note opens or another chart takes it over. The
+    // effect also runs on every html change, and focusing there would pull
+    // the caret out of the toolbar just after Undo or Redo was pressed.
+    if (reopening || switched) editor.focus();
   }, [open, html, chartId, commits]);
 
   // Closing without a blur (Escape, tab switch) must not drop the last
@@ -305,12 +320,23 @@ export function Notebook({
       return;
     }
 
+    // Reading and shrinking the file is async. Capture the chart and the
+    // editor node it was picked in: if the notebook is closed and reopened on
+    // another chart (a new editor node) or the chart switches, the image must
+    // not be inserted there and its draft must not be committed against the
+    // old note.
+    const pickedChart = chartId;
+    const pickedEditor = editorRef.current;
+    const stillHere = () =>
+      latest.current.chartId === pickedChart && editorRef.current === pickedEditor;
+
     const embed = (dataUrl: string) => {
+      if (!stillHere()) return;
       // Refuse before the picture lands in the editor: the note shares
       // localStorage with the whole chart, and a rejected commit would leave
       // an image on screen that was never saved.
       const budget = noteStorageLimit();
-      const current = editorRef.current?.innerHTML ?? html;
+      const current = editorRef.current?.innerHTML ?? latest.current.html;
       if (
         budget.kind === 'available' &&
         noteBytes(current) + noteBytes(dataUrl) > budget.bytes
@@ -321,7 +347,15 @@ export function Notebook({
         return;
       }
       setImageError('');
-      exec('insertImage', dataUrl);
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      document.execCommand('insertImage', false, dataUrl);
+      // Commit against the newest note of this chart and its newest writer,
+      // not the render that started the decode: an undo during the read must
+      // not be overwritten with the base it replaced.
+      commits.cancel();
+      commitDraft(editor.innerHTML, latest.current.html, latest.current.onChange);
     };
 
     const reader = new FileReader();
@@ -349,10 +383,14 @@ export function Notebook({
         const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
         embed(canvas.toDataURL(type, 0.86));
       };
-      image.onerror = () => setImageError('The image could not be read.');
+      image.onerror = () => {
+        if (stillHere()) setImageError('The image could not be read.');
+      };
       image.src = raw;
     };
-    reader.onerror = () => setImageError('The image could not be read.');
+    reader.onerror = () => {
+      if (stillHere()) setImageError('The image could not be read.');
+    };
     reader.readAsDataURL(file);
   };
 
@@ -406,7 +444,7 @@ export function Notebook({
               className="note-tool"
               onClick={onUndo}
               disabled={!canUndo}
-              title="Undo (Ctrl+Z)"
+              title="Undo"
             >
               <IconUndo width={16} height={16} />
               Undo
@@ -416,7 +454,7 @@ export function Notebook({
               className="note-tool"
               onClick={onRedo}
               disabled={!canRedo}
-              title="Redo (Ctrl+Y)"
+              title="Redo"
             >
               <IconRedo width={16} height={16} />
               Redo
@@ -436,7 +474,7 @@ export function Notebook({
           </div>
         </header>
 
-        <div className="notebook-toolbar" role="toolbar" aria-label="Note formatting">
+        <div className="notebook-toolbar" role="group" aria-label="Note formatting">
           <div className="note-tool-group">
             {tool('Bold', 'bold', undefined, <strong>B</strong>)}
             {tool('Italic', 'italic', undefined, <em>I</em>)}

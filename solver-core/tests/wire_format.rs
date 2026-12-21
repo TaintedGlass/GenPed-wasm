@@ -160,6 +160,83 @@ fn the_json_boundary_rejects_a_malformed_payload_without_panicking() {
     .is_err());
 }
 
+/// Malformed parentage beyond a same-sex couple: the boundary must warn and
+/// still return a report, never panic or loop.
+#[test]
+fn impossible_parentage_is_warned_about_not_a_panic() {
+    let report = |payload: &str| -> AnalysisReport {
+        let json = evaluate_pedigree_json(payload).expect("the payload is screened");
+        serde_json::from_str(&json).expect("the report parses back")
+    };
+
+    // The same person is listed as both parents.
+    let same_parent = report(
+        r#"{
+          "schema_version": 1,
+          "persons": [
+            {"id": "P", "label": "I-1", "sex": "Female", "affected": false},
+            {"id": "C", "label": "II-1", "sex": "Male", "affected": true,
+             "mother_id": "P", "father_id": "P"}
+          ],
+          "config": {"penetrance": 1, "phenocopy_rate": 0, "de_novo_rate": 0, "allele_freq_q": 0.01}
+        }"#,
+    );
+    assert_eq!(same_parent.modes.len(), 6);
+    assert!(
+        same_parent
+            .warnings
+            .iter()
+            .any(|w| w.contains("same person listed as both parents")),
+        "warnings: {:?}",
+        same_parent.warnings
+    );
+
+    // Two people share an id.
+    let duplicate = report(
+        r#"{
+          "schema_version": 1,
+          "persons": [
+            {"id": "A", "label": "I-1", "sex": "Female", "affected": false},
+            {"id": "A", "label": "I-2", "sex": "Male", "affected": false},
+            {"id": "B", "label": "II-1", "sex": "Male", "affected": true,
+             "mother_id": "A", "father_id": "A"}
+          ],
+          "config": {"penetrance": 1, "phenocopy_rate": 0, "de_novo_rate": 0, "allele_freq_q": 0.01}
+        }"#,
+    );
+    assert_eq!(duplicate.modes.len(), 6);
+    assert!(
+        duplicate
+            .warnings
+            .iter()
+            .any(|w| w == "Duplicate individual id: A."),
+        "warnings: {:?}",
+        duplicate.warnings
+    );
+
+    // A person is their own parent: the cycle is reported and every model is
+    // refused instead of the walk recursing forever.
+    let self_parent = report(
+        r#"{
+          "schema_version": 1,
+          "persons": [
+            {"id": "A", "label": "I-1", "sex": "Female", "affected": false, "mother_id": "A"}
+          ],
+          "config": {"penetrance": 1, "phenocopy_rate": 0, "de_novo_rate": 0, "allele_freq_q": 0.01}
+        }"#,
+    );
+    assert_eq!(self_parent.modes.len(), 6);
+    assert!(
+        self_parent.warnings.iter().any(|w| w.contains("cycle")),
+        "warnings: {:?}",
+        self_parent.warnings
+    );
+    assert!(self_parent
+        .modes
+        .iter()
+        .all(|mode| mode.log_likelihood == f64::NEG_INFINITY));
+}
+
 #[test]
 fn a_null_penetrance_reads_as_full_penetrance() {
     use genped_solver_core::SolverConfig;

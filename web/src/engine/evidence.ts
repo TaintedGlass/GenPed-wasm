@@ -21,6 +21,7 @@
  */
 import type { InheritanceMode, Sex } from '../types/genetics';
 import { genotypesFor, sexOfGenotype } from './genetics';
+import { at } from '../utils/at';
 
 /**
  * Copies of the disease-associated allele a genotype represents.
@@ -65,9 +66,16 @@ export function dosagesFor(mode: InheritanceMode, sex: Sex): number[] {
   return [...seen].sort((a, b) => a - b);
 }
 
-/** Clamp user-supplied error rates into [0, 0.5]; a worse assay is not a likelihood. */
+/**
+ * Clamp user-supplied error rates into [0, 0.5]; a worse assay is not a
+ * likelihood.
+ *
+ * `NaN` has no place on that scale and reads as `0` here (the existing
+ * contract); every ordered value, including `Infinity`, is clamped, so an
+ * unreadable rate above the cap can never become a perfect assay.
+ */
 export function normaliseErrorRate(errorRate: number): number {
-  if (!Number.isFinite(errorRate) || errorRate <= 0) return 0;
+  if (Number.isNaN(errorRate) || errorRate <= 0) return 0;
   return Math.min(errorRate, 0.5);
 }
 
@@ -81,7 +89,10 @@ export function dosageLikelihood(
 ): number {
   const expected = diseaseCopiesFor(mode, genotype);
   if (expected === null) return 1;
-  const error = normaliseErrorRate(errorRate);
+  // An unreadable rate is not a perfect assay: `NaN` has no order to clamp,
+  // so it is read as the least informative rate the contract allows instead
+  // of the strongest possible evidence.
+  const error = Number.isNaN(errorRate) ? 0.5 : normaliseErrorRate(errorRate);
   // The genotype itself can imply a sex the chart never recorded (`aY` is a
   // male, `AA` a female), and ploidy follows the genotype, not the label: a
   // diploid-written call at a hemizygous locus must read as the one X allele.
@@ -91,7 +102,7 @@ export function dosageLikelihood(
   // dosage": reading it as the largest admissible value keeps a formatting
   // choice from ruling the model out.
   const observedDosage = admissible.length
-    ? Math.min(observed, admissible[admissible.length - 1])
+    ? Math.min(observed, at(admissible, admissible.length - 1))
     : observed;
   if (expected === observedDosage) return 1 - error;
   // Mismatch mass is spread evenly over the other dosage classes, so each

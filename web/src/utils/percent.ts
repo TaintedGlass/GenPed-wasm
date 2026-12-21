@@ -20,8 +20,10 @@ export interface PercentOptions {
   /** Drop a trailing ".0" (the reproducibility prose reads "50%", not "50.0%"). */
   trimZero?: boolean;
   /**
-   * Print a positive value that would round to zero as "<0.1%" instead.
-   * Default true; pass false for a QC statistic, where 0.0% is the reading.
+   * Keep a probability off both rounded extremes: a positive value that would
+   * round to zero prints as "<0.1%", and one below 1 that would round to a
+   * full 100% prints as ">99.9%". Default true; pass false for a QC
+   * statistic, where 0.0% and 100.0% are the readings.
    */
   indicateBelow?: boolean;
 }
@@ -38,6 +40,12 @@ export function formatPercent(value: number | null, options: PercentOptions = {}
     return `<${smallest.toFixed(digits)}%`;
   }
   const text = scaled.toFixed(digits);
+  // A probability below one that rounds up to a full 100% would claim a
+  // certainty it does not have: 0.995 at zero decimals, 0.9996 at one. Mirror
+  // the below-zero guard with an open upper bound; exactly 1 still reads 100%.
+  if (indicateBelow && value > 0 && value < 1 && text === (100).toFixed(digits)) {
+    return `>${(100 - smallest).toFixed(digits)}%`;
+  }
   return `${trimZero ? text.replace(/\.0+$/, '') : text}%`;
 }
 

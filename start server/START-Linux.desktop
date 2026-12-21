@@ -2,7 +2,7 @@
 Type=Application
 Name=Start GenPed
 Comment=Start the GenPed server and open it in your browser
-Exec=sh -c "dirname \"%k\" | sed 's|^file://||' | xargs -I@ sh -c 'cd \"@\" && exec ./START-Linux.sh'"
+Exec=bash -c "p=\\"\\$1\\"; case \\"\\$p\\" in file://*) p=\\"\\${p#file://}\\"; p=\\$(printf %%b \\"\\${p//%%/\\\\\\\\x}\\");; esac; cd -- \\"\\${p%%/*}\\" && exec ./START-Linux.sh" bash %k
 Icon=utilities-terminal
 Terminal=true
 Categories=Development;

@@ -1,4 +1,6 @@
 /** The three workspaces. One row, no nested navigation. */
+import { at } from '../utils/at';
+
 export type Workspace = 'Pedigree' | 'Genomics' | 'Inheritance';
 
 const WORKSPACES: { id: Workspace; label: string; hint: string }[] = [
@@ -19,7 +21,7 @@ export function WorkspaceNav({
   // A tablist is one tab stop: the arrow keys move between the three tabs,
   // Home and End jump to the ends, and the active tab owns the stop.
   const move = (index: number, dir: number) => {
-    const next = WORKSPACES[(index + dir + WORKSPACES.length) % WORKSPACES.length];
+    const next = at(WORKSPACES, (index + dir + WORKSPACES.length) % WORKSPACES.length);
     onChange(next.id);
     requestAnimationFrame(() => document.getElementById(`ws-tab-${next.id}`)?.focus());
   };
@@ -57,7 +59,7 @@ export function WorkspaceNav({
           {workspace.id !== 'Pedigree' && !genomicsAvailable && (
             // The dataset state is spelled out, not left as a bare dot: it is
             // the reason the two data workspaces have nothing to show.
-            <span className="workspace-tab-note">no data</span>
+            <span className="workspace-tab-note">no dataset</span>
           )}
         </button>
       ))}

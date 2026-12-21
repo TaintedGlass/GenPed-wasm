@@ -4,12 +4,14 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzePedigree } from './genetics';
 import { PRESETS } from './presets';
+import { sanitiseInput } from '../wasm/sanitise';
 import {
   DEFAULT_CONFIG,
   type MarkerEvidenceRecord,
   type Person,
   type SolverConfig,
 } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturesPath = resolve(here, '../../../solver-core/tests/fixtures.json');
@@ -327,8 +329,8 @@ describe('reference fixtures', () => {
         persons: [
           p('F', 'Male', false),
           p('M', 'Female', false),
-          { ...p('T1', 'Male', true, 'M', 'F'), twin_id: 'T2', twin_zygosity: 'MZ' },
-          { ...p('T2', 'Male', false, 'M', 'F'), twin_id: 'T1', twin_zygosity: 'MZ' },
+          { ...p('T1', 'Male', true, 'M', 'F'), twin: { id: 'T2', zygosity: 'MZ' } },
+          { ...p('T2', 'Male', false, 'M', 'F'), twin: { id: 'T1', zygosity: 'MZ' } },
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
         target: 'T1',
@@ -343,8 +345,8 @@ describe('reference fixtures', () => {
         persons: [
           p('F', 'Male', false),
           p('M', 'Female', false),
-          { ...p('T1', 'Unknown', true, 'M', 'F'), twin_id: 'T2', twin_zygosity: 'MZ' },
-          { ...p('T2', 'Male', false, 'M', 'F'), twin_id: 'T1', twin_zygosity: 'MZ' },
+          { ...p('T1', 'Unknown', true, 'M', 'F'), twin: { id: 'T2', zygosity: 'MZ' } },
+          { ...p('T2', 'Male', false, 'M', 'F'), twin: { id: 'T1', zygosity: 'MZ' } },
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
         target: 'T1',
@@ -378,8 +380,8 @@ describe('reference fixtures', () => {
         persons: [
           p('F', 'Male', false),
           p('M', 'Female', false),
-          { ...p('T1', 'Unknown', true, 'M', 'F'), twin_id: 'T2', twin_zygosity: 'MZ' },
-          { ...p('T2', 'Unknown', false, 'M', 'F'), twin_id: 'T1', twin_zygosity: 'MZ' },
+          { ...p('T1', 'Unknown', true, 'M', 'F'), twin: { id: 'T2', zygosity: 'MZ' } },
+          { ...p('T2', 'Unknown', false, 'M', 'F'), twin: { id: 'T1', zygosity: 'MZ' } },
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
         target: 'T1',
@@ -394,8 +396,8 @@ describe('reference fixtures', () => {
         persons: [
           p('F', 'Male', false),
           p('M', 'Female', false),
-          { ...p('T1', 'Male', true, 'M', 'F'), twin_id: 'T2', twin_zygosity: 'MZ' },
-          { ...p('T2', 'Unknown', false, 'M', 'F'), twin_id: 'T1', twin_zygosity: 'MZ' },
+          { ...p('T1', 'Male', true, 'M', 'F'), twin: { id: 'T2', zygosity: 'MZ' } },
+          { ...p('T2', 'Unknown', false, 'M', 'F'), twin: { id: 'T1', zygosity: 'MZ' } },
           p('C', 'Male', true, 'T2'),
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
@@ -407,8 +409,8 @@ describe('reference fixtures', () => {
         persons: [
           p('F', 'Male', false),
           p('M', 'Female', false),
-          { ...p('T1', 'Male', true, 'M', 'F'), twin_id: 'T2', twin_zygosity: 'DZ' },
-          { ...p('T2', 'Female', false, 'M', 'F'), twin_id: 'T1', twin_zygosity: 'DZ' },
+          { ...p('T1', 'Male', true, 'M', 'F'), twin: { id: 'T2', zygosity: 'DZ' } },
+          { ...p('T2', 'Female', false, 'M', 'F'), twin: { id: 'T1', zygosity: 'DZ' } },
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
         target: 'T1',
@@ -422,8 +424,8 @@ describe('reference fixtures', () => {
           p('M1', 'Female', false),
           p('F2', 'Male', false),
           p('M2', 'Female', false),
-          { ...p('T1', 'Male', true, 'M1', 'F1'), twin_id: 'T2', twin_zygosity: 'MZ' },
-          { ...p('T2', 'Male', false, 'M2', 'F2'), twin_id: 'T1', twin_zygosity: 'MZ' },
+          { ...p('T1', 'Male', true, 'M1', 'F1'), twin: { id: 'T2', zygosity: 'MZ' } },
+          { ...p('T2', 'Male', false, 'M2', 'F2'), twin: { id: 'T1', zygosity: 'MZ' } },
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
         target: 'T1',
@@ -434,8 +436,8 @@ describe('reference fixtures', () => {
         // ignores them (only MZ twins share a genotype).
         name: 'dz-twins-no-parents',
         persons: [
-          { ...p('T1', 'Male', true), twin_id: 'T2', twin_zygosity: 'DZ' },
-          { ...p('T2', 'Female', false), twin_id: 'T1', twin_zygosity: 'DZ' },
+          { ...p('T1', 'Male', true), twin: { id: 'T2', zygosity: 'DZ' } },
+          { ...p('T2', 'Female', false), twin: { id: 'T1', zygosity: 'DZ' } },
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
         target: null,
@@ -447,9 +449,9 @@ describe('reference fixtures', () => {
         persons: [
           p('F', 'Male', false),
           p('M', 'Female', false),
-          { ...p('T1', 'Male', true, 'M', 'F'), twin_id: 'T2', twin_zygosity: 'MZ' },
-          { ...p('T2', 'Female', false, 'M', 'F'), twin_id: 'T1', twin_zygosity: 'MZ' },
-          { ...p('T3', 'Male', false, 'M', 'F'), twin_id: 'T4', twin_zygosity: 'MZ' },
+          { ...p('T1', 'Male', true, 'M', 'F'), twin: { id: 'T2', zygosity: 'MZ' } },
+          { ...p('T2', 'Female', false, 'M', 'F'), twin: { id: 'T1', zygosity: 'MZ' } },
+          { ...p('T3', 'Male', false, 'M', 'F'), twin: { id: 'T4', zygosity: 'MZ' } },
           p('T4', 'Male', false, 'M', 'F'),
         ],
         config: { ...DEFAULT_CONFIG, allele_freq_q: 0.01 },
@@ -462,7 +464,7 @@ describe('reference fixtures', () => {
       // derives it from the input exactly as the app does, so both engines read
       // one shape.
       const input = {
-        schema_version: 1,
+        schema_version: 1 as const,
         persons: entry.persons,
         config: entry.config,
         target_individual_id: entry.target,
@@ -472,12 +474,14 @@ describe('reference fixtures', () => {
       const report = analyzePedigree(input, entry.options ?? {});
       return {
         name: entry.name,
-        input,
+        // The file is read by the Rust port, whose wire structs still keep the
+        // twin fields flat: project through the same boundary the app uses.
+        input: sanitiseInput(input),
         ...(entry.options ? { options: entry.options } : {}),
         expected: {
           modes: report.modes.map((m) => ({
             mode: m.mode,
-            status: m.status,
+            status: modeStatusOf(m),
             strictFeasible: m.strictFeasible,
             currentFeasible: m.currentFeasible,
             conflicts: m.conflicts,
@@ -539,16 +543,16 @@ describe('reference fixtures', () => {
         // Display metadata too: the Rust preset table is a hand-kept mirror,
         // and a drifted tag went unnoticed once already.
         preset: { name: preset.name, tag: preset.tag },
-        input: {
+        input: sanitiseInput({
           schema_version: 1,
           persons: preset.persons,
           config: preset.config,
           target_individual_id: preset.probandId,
-        },
+        }),
         expected: {
           modes: report.modes.map((m) => ({
             mode: m.mode,
-            status: m.status,
+            status: modeStatusOf(m),
             strictFeasible: m.strictFeasible,
             currentFeasible: m.currentFeasible,
             conflicts: m.conflicts,
@@ -593,6 +597,36 @@ describe('reference fixtures', () => {
         },
       };
     });
+
+    // A generator that only asserts it wrote something stays green even if the
+    // engine regresses, so a few reference values are pinned here by hand,
+    // derived from Mendel's rules rather than read back from the engine. The
+    // Rust cross-check compares the port against the same file.
+    expect(presetOut.map((entry) => entry.name)).toEqual(
+      PRESETS.map((preset) => `preset:${preset.id}`),
+    );
+    const fixture = (name: string) => out.find((entry) => entry.name === name)!;
+    const modeOf = (name: string, mode: string) =>
+      fixture(name).expected.modes.find((entry) => entry.mode === mode)!;
+    // An affected child of two unaffected parents: dominant inheritance needs
+    // a de novo allele this fixture does not give it; recessive is explained
+    // by two carrier parents.
+    expect(modeOf('ad-affected-child-unaffected-parents', 'AutosomalDominant').status).toBe(
+      'RuledOut',
+    );
+    expect(modeOf('ad-affected-child-unaffected-parents', 'AutosomalRecessive').status).toBe(
+      'Compatible',
+    );
+    // A rare allele and one affected child: the unaffected sibling is a
+    // carrier with probability 2/3 under recessive inheritance (Aa out of the
+    // non-aa outcomes), and 1/2 under X-linked recessive (the father gives a
+    // healthy X, the mother a carrier X half the time).
+    expect(
+      modeOf('ar-sibling-carrier-risk', 'AutosomalRecessive').target!.carrierRisk,
+    ).toBeCloseTo(2 / 3, 12);
+    expect(
+      modeOf('ar-sibling-carrier-risk', 'XLinkedRecessive').target!.carrierRisk,
+    ).toBeCloseTo(0.5, 12);
 
     mkdirSync(dirname(fixturesPath), { recursive: true });
     // The Rust suite reads this file while cargo test may run in parallel with

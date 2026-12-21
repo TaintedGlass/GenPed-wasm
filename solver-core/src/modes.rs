@@ -48,7 +48,11 @@ pub fn sex_of_genotype(mode: InheritanceMode, genotype: &str) -> Option<Sex> {
                 Some(Sex::Male)
             }
         }
-        _ => None,
+        // Spelled out, not `_`, so a new mode cannot silently inherit "sex
+        // does not change the genotype".
+        InheritanceMode::AutosomalDominant
+        | InheritanceMode::AutosomalRecessive
+        | InheritanceMode::Mitochondrial => None,
     }
 }
 
@@ -243,7 +247,12 @@ pub fn has_disease_allele(mode: InheritanceMode, genotype: &str) -> bool {
     match mode {
         InheritanceMode::Mitochondrial => genotype == "a",
         InheritanceMode::YLinked => genotype == "aY",
-        _ => genotype.contains('a'),
+        // Spelled out, not `_`, so a new mode cannot silently inherit the
+        // diploid reading.
+        InheritanceMode::AutosomalDominant
+        | InheritanceMode::AutosomalRecessive
+        | InheritanceMode::XLinkedDominant
+        | InheritanceMode::XLinkedRecessive => genotype.contains('a'),
     }
 }
 

@@ -27,7 +27,7 @@ function call(
   quality: number | null = null,
   markerId = 'rs334',
 ): CallRow {
-  const entry: GenotypeCall = {
+  const identity = {
     id: `${individualId}-${markerId}`,
     scope: 'chart-a',
     individualId,
@@ -35,11 +35,12 @@ function call(
     chromosome: '11',
     position: 5227002,
     gene: 'HBB',
-    status,
-    genotype,
-    phased: false,
     quality,
   };
+  const entry: GenotypeCall =
+    status === 'Called' || status === 'LowQuality'
+      ? { ...identity, status, genotype: genotype ?? '', phased: false }
+      : { ...identity, status };
   return { call: entry, marker: MARKER };
 }
 

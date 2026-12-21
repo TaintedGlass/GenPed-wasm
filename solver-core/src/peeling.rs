@@ -111,6 +111,10 @@ pub struct PeelResult {
     pub log_z: f64,
     /// True when `z` underflowed and the fallback ran: the marginals and joint
     /// are then already normalised probabilities, not unnormalised weights.
+    ///
+    /// A single bucket whose linear query lost entries is redone in log space
+    /// and comes back normalised even when this is false; consumers that need a
+    /// probability per bucket renormalise it themselves.
     pub marginals_normalized: bool,
     pub valid_assignments: u64,
     pub truncated: bool,
@@ -141,6 +145,17 @@ impl PeelResult {
 struct Factor {
     scope: Vec<usize>,
     table: Vec<f64>,
+}
+
+/// Set when a linear table lost entries: a product underflowed to zero with
+/// every input positive, or an entry overflowed to Infinity or NaN.
+///
+/// The final `z` can still look ordinary after such a loss, so the caller
+/// reruns the graph in log space whenever this is set instead of trusting `z`
+/// alone.
+#[derive(Default)]
+struct NumericIssues {
+    degraded: bool,
 }
 
 fn size_of(scope: &[usize], card: &[usize]) -> usize {
@@ -199,6 +214,7 @@ fn multiply_many(
     card: &[usize],
     person_count: usize,
     limit: usize,
+    issues: &mut NumericIssues,
 ) -> Result<Factor, FactorTooLarge> {
     if factors.is_empty() {
         return Ok(Factor {
@@ -250,8 +266,21 @@ fn multiply_many(
             for k in 0..factor.scope.len() {
                 local += states[factor.scope[k]] as usize * local_strides[f][k];
             }
-            product *= factor.table[local];
+            let value = factor.table[local];
+            product *= value;
+            if !product.is_finite() {
+                // Infinity or NaN poisons every belief and joint entry built
+                // from it.
+                issues.degraded = true;
+                break;
+            }
             if product == 0.0 {
+                // A genuine zero is a genuine zero, but a positive product that
+                // became zero underflowed: the terms it dropped are gone for
+                // good.
+                if value > 0.0 {
+                    issues.degraded = true;
+                }
                 break;
             }
         }
@@ -264,7 +293,13 @@ fn multiply_many(
     })
 }
 
-fn sum_out(factor: &Factor, variable: usize, card: &[usize], person_count: usize) -> Factor {
+fn sum_out(
+    factor: &Factor,
+    variable: usize,
+    card: &[usize],
+    person_count: usize,
+    issues: &mut NumericIssues,
+) -> Factor {
     let scope: Vec<usize> = factor
         .scope
         .iter()
@@ -292,6 +327,9 @@ fn sum_out(factor: &Factor, variable: usize, card: &[usize], person_count: usize
                 local += states[factor.scope[k]] as usize * local_strides[k];
             }
             sum += factor.table[local];
+        }
+        if !sum.is_finite() {
+            issues.degraded = true;
         }
         *slot = sum;
     }
@@ -557,6 +595,7 @@ fn eliminate(
     card: &[usize],
     person_count: usize,
     limit: usize,
+    issues: &mut NumericIssues,
 ) -> (Result<Factor, FactorTooLarge>, bool) {
     let mut pool: Vec<Factor> = factors
         .iter()
@@ -607,11 +646,11 @@ fn eliminate(
             .map(|(i, _)| i)
             .collect();
         let selected: Vec<Factor> = involved.iter().map(|&i| clone_factor(&pool[i])).collect();
-        let merged = match multiply_many(&selected, card, person_count, limit) {
+        let merged = match multiply_many(&selected, card, person_count, limit, issues) {
             Ok(merged) => merged,
             Err(error) => return (Err(error), truncated),
         };
-        let reduced = sum_out(&merged, best, card, person_count);
+        let reduced = sum_out(&merged, best, card, person_count, issues);
         let mut next: Vec<Factor> = Vec::with_capacity(pool.len() - involved.len() + 1);
         for (i, factor) in pool.into_iter().enumerate() {
             if !involved.contains(&i) {
@@ -622,7 +661,10 @@ fn eliminate(
         pool = next;
     }
 
-    (multiply_many(&pool, card, person_count, limit), truncated)
+    (
+        multiply_many(&pool, card, person_count, limit, issues),
+        truncated,
+    )
 }
 
 fn clone_factor(factor: &Factor) -> Factor {
@@ -700,6 +742,7 @@ fn compute_message(
     card: &[usize],
     person_count: usize,
     limit: usize,
+    issues: &mut NumericIssues,
 ) -> Result<Vec<f64>, FactorTooLarge> {
     if from >= person_count {
         // Factor → variable: multiply the factor by every other variable's
@@ -719,10 +762,10 @@ fn compute_message(
                 table,
             });
         }
-        let mut merged = multiply_many(&parts, card, person_count, limit)?;
+        let mut merged = multiply_many(&parts, card, person_count, limit, issues)?;
         let others: Vec<usize> = merged.scope.iter().copied().filter(|&v| v != to).collect();
         for u in others {
-            merged = sum_out(&merged, u, card, person_count);
+            merged = sum_out(&merged, u, card, person_count, issues);
         }
         Ok(merged.table)
     } else {
@@ -735,6 +778,9 @@ fn compute_message(
             if let Some(incoming) = messages.get(&(g, from)) {
                 for (slot, value) in out.iter_mut().zip(incoming.iter()) {
                     *slot *= *value;
+                    if !slot.is_finite() {
+                        issues.degraded = true;
+                    }
                 }
             }
         }
@@ -744,12 +790,17 @@ fn compute_message(
 
 /// Sum-product message passing on a factor forest: one upward and one
 /// downward sweep produce every marginal at once.
+///
+/// `Ok(None)` means a message or belief entry overflowed or underflowed: the
+/// caller falls back to one exact elimination per query instead of trusting
+/// non-finite beliefs.
 fn message_beliefs(
     factors: &[Factor],
     card: &[usize],
     person_count: usize,
     limit: usize,
-) -> Result<Beliefs, FactorTooLarge> {
+) -> Result<Option<Beliefs>, FactorTooLarge> {
+    let mut issues = NumericIssues::default();
     let factor_count = factors.len();
     let total = person_count + factor_count;
     let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); total];
@@ -804,6 +855,7 @@ fn message_beliefs(
                 card,
                 person_count,
                 limit,
+                &mut issues,
             )?;
             messages.insert((node, p), table);
         }
@@ -820,6 +872,7 @@ fn message_beliefs(
                 card,
                 person_count,
                 limit,
+                &mut issues,
             )?;
             messages.insert((p, node), table);
         }
@@ -832,13 +885,19 @@ fn message_beliefs(
             if let Some(incoming) = messages.get(&(neighbour, v)) {
                 for (slot, value) in belief.iter_mut().zip(incoming.iter()) {
                     *slot *= *value;
+                    if !slot.is_finite() {
+                        issues.degraded = true;
+                    }
                 }
             }
         }
         beliefs.push(belief);
     }
 
-    Ok(Beliefs { beliefs, component })
+    if issues.degraded {
+        return Ok(None);
+    }
+    Ok(Some(Beliefs { beliefs, component }))
 }
 
 fn base_weight(
@@ -966,6 +1025,12 @@ pub fn peel(
         .enumerate()
         .map(|(i, p)| (p.id.as_str(), i))
         .collect();
+    if index.len() != persons.len() {
+        // Duplicate ids make the id-keyed marginals ambiguous: one person's
+        // bucket would overwrite another's. Malformed input gets no answer,
+        // exactly like a cyclic pedigree.
+        return PeelResult::empty();
+    }
     if !is_acyclic(persons, &index) {
         return PeelResult::empty();
     }
@@ -1195,9 +1260,16 @@ pub fn peel(
     let factors = build_factors(false);
     let mut too_complex = false;
     let mut truncation_reason: Option<String> = None;
+    let mut likelihood_issues = NumericIssues::default();
 
-    let (likelihood, mut truncated) =
-        eliminate(&factors, &HashSet::new(), &card, person_count, limit);
+    let (likelihood, mut truncated) = eliminate(
+        &factors,
+        &HashSet::new(),
+        &card,
+        person_count,
+        limit,
+        &mut likelihood_issues,
+    );
     let likelihood = match likelihood {
         Ok(factor) => factor,
         Err(error) => {
@@ -1232,8 +1304,11 @@ pub fn peel(
     // be Infinity/Infinity = NaN. In log space a possible model has a finite
     // log_z instead of reading as impossible; a truly impossible one is still
     // -Infinity.
+    // An intermediate table can also lose entries while the final z stays
+    // ordinary: a product that underflows to zero is flagged by the
+    // elimination, and the log rerun recovers the dropped terms.
     const UNDERFLOW_FLOOR: f64 = 1e-300;
-    if z.is_finite() && z > UNDERFLOW_FLOOR {
+    if !likelihood_issues.degraded && z.is_finite() && z > UNDERFLOW_FLOOR {
         count_source = factors.iter().map(count_factor).collect();
     } else {
         let built = build_factors(true);
@@ -1251,7 +1326,8 @@ pub fn peel(
                 // no usable likelihood: the too-complex flag carries the truth.
                 too_complex = true;
                 truncated = true;
-                truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
+                truncation_reason
+                    .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
                 log_z = f64::NEG_INFINITY;
                 z = 0.0;
                 marginals_normalized = false;
@@ -1283,15 +1359,23 @@ pub fn peel(
         };
     }
 
-    let (counts, count_truncated) =
-        eliminate(&count_source, &HashSet::new(), &card, person_count, limit);
+    let mut count_issues = NumericIssues::default();
+    let (counts, count_truncated) = eliminate(
+        &count_source,
+        &HashSet::new(),
+        &card,
+        person_count,
+        limit,
+        &mut count_issues,
+    );
     truncated |= count_truncated;
     let valid_assignments = match counts {
         Ok(counts) => assignment_count(counts.table.first().copied().unwrap_or(0.0)),
         Err(error) => {
             too_complex = true;
             truncated = true;
-            truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
+            truncation_reason
+                .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
             0
         }
     };
@@ -1303,11 +1387,15 @@ pub fn peel(
     let forest =
         if !marginals_normalized && !factors.is_empty() && is_forest(&factors, person_count) {
             match message_beliefs(&factors, &card, person_count, limit) {
-                Ok(beliefs) => Some(beliefs),
+                Ok(Some(beliefs)) => Some(beliefs),
+                // A non-finite message: fall back to one exact elimination
+                // per query instead of reporting all-zero marginals.
+                Ok(None) => None,
                 Err(error) => {
                     too_complex = true;
                     truncated = true;
-                    truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
+                    truncation_reason
+                        .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
                     None
                 }
             }
@@ -1324,6 +1412,25 @@ pub fn peel(
             component_z.insert(c, forest.beliefs[v].iter().sum());
         }
     }
+
+    // One query elimination in log space, for a linear query that lost
+    // entries. The log graph is rebuilt on demand and the result is read the
+    // way the fallback reads it, normalised by log_z.
+    let redo_in_log = |keep: &HashSet<usize>| -> Result<Option<Factor>, FactorTooLarge> {
+        if !log_z.is_finite() {
+            return Ok(None);
+        }
+        let built_owned;
+        let built: &[Factor] = match &log_factors {
+            Some(built) => built,
+            None => {
+                built_owned = build_factors(true);
+                &built_owned
+            }
+        };
+        let (result, _) = eliminate_log(built, keep, &card, person_count, limit);
+        result.map(Some)
+    };
 
     let mut marginals: HashMap<String, HashMap<String, f64>> = HashMap::new();
     for id in &options.accumulate {
@@ -1361,7 +1468,8 @@ pub fn peel(
                 Err(error) => {
                     too_complex = true;
                     truncated = true;
-                    truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
+                    truncation_reason
+                        .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
                     continue;
                 }
             };
@@ -1382,22 +1490,63 @@ pub fn peel(
                 );
             }
         } else {
-            let (query, query_truncated) = eliminate(&factors, &keep, &card, person_count, limit);
+            let mut issues = NumericIssues::default();
+            let (query, query_truncated) =
+                eliminate(&factors, &keep, &card, person_count, limit, &mut issues);
             truncated |= query_truncated;
-            let query = match query {
-                Ok(query) => query,
+            let mut from_log = false;
+            let mut query = match query {
+                Ok(query) => Some(query),
                 Err(error) => {
                     too_complex = true;
                     truncated = true;
-                    truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
-                    continue;
+                    truncation_reason
+                        .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
+                    None
                 }
             };
-            for (s, genotype) in spaces[person_index].iter().enumerate() {
-                bucket.insert(
-                    (*genotype).to_string(),
-                    query.table.get(s).copied().unwrap_or(0.0),
-                );
+            if query.is_some() && issues.degraded {
+                // The linear query lost entries to underflow or overflow; the
+                // same query in log space is exact.
+                match redo_in_log(&keep) {
+                    Ok(Some(redone)) => {
+                        query = Some(redone);
+                        from_log = true;
+                    }
+                    Ok(None) => query = None,
+                    Err(error) => {
+                        too_complex = true;
+                        truncated = true;
+                        truncation_reason.get_or_insert_with(|| {
+                            factor_too_large_reason(error.entries, error.limit)
+                        });
+                        query = None;
+                    }
+                }
+            }
+            let Some(query) = query else { continue };
+            if from_log {
+                if !log_z.is_finite() {
+                    continue;
+                }
+                for (s, genotype) in spaces[person_index].iter().enumerate() {
+                    let value = query.table.get(s).copied().unwrap_or(f64::NEG_INFINITY);
+                    bucket.insert(
+                        (*genotype).to_string(),
+                        if value == f64::NEG_INFINITY {
+                            0.0
+                        } else {
+                            (value - log_z).exp()
+                        },
+                    );
+                }
+            } else {
+                for (s, genotype) in spaces[person_index].iter().enumerate() {
+                    bucket.insert(
+                        (*genotype).to_string(),
+                        query.table.get(s).copied().unwrap_or(0.0),
+                    );
+                }
             }
         }
         marginals.insert(id.clone(), bucket);
@@ -1409,20 +1558,52 @@ pub fn peel(
         let b = index.get(options.accumulate_joint[1].as_str()).copied();
         if let (Some(a), Some(b)) = (a, b) {
             let keep: HashSet<usize> = HashSet::from([a, b]);
+            let mut issues = NumericIssues::default();
             let (query, query_truncated) = if let Some(log_factors) = &log_factors {
                 eliminate_log(log_factors, &keep, &card, person_count, limit)
             } else {
-                eliminate(&factors, &keep, &card, person_count, limit)
+                eliminate(&factors, &keep, &card, person_count, limit, &mut issues)
             };
             truncated |= query_truncated;
-            match query {
-                Ok(query) if log_factors.is_none() || log_z.is_finite() => {
+            let mut from_log = log_factors.is_some();
+            let mut query = match query {
+                Ok(query) => Some(query),
+                Err(error) => {
+                    too_complex = true;
+                    truncated = true;
+                    truncation_reason
+                        .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
+                    None
+                }
+            };
+            if query.is_some() && issues.degraded {
+                // See the marginal loop: a lost linear query is redone in log
+                // space.
+                match redo_in_log(&keep) {
+                    Ok(Some(redone)) => {
+                        query = Some(redone);
+                        from_log = true;
+                    }
+                    Ok(None) => query = None,
+                    Err(error) => {
+                        too_complex = true;
+                        truncated = true;
+                        truncation_reason.get_or_insert_with(|| {
+                            factor_too_large_reason(error.entries, error.limit)
+                        });
+                        query = None;
+                    }
+                }
+            }
+            if let Some(query) = query {
+                // A refused log likelihood leaves no usable joint: skip it.
+                if !from_log || log_z.is_finite() {
                     let strides = strides_of(&query.scope, &card);
                     let mut states = vec![-1i32; person_count];
                     for (entry, &raw) in query.table.iter().enumerate() {
                         // Log tables are normalised by the same log_z the
                         // marginals use.
-                        let weight = if log_factors.is_some() {
+                        let weight = if from_log {
                             if raw == f64::NEG_INFINITY {
                                 0.0
                             } else {
@@ -1446,13 +1627,6 @@ pub fn peel(
                         );
                         *joint.entry(key).or_insert(0.0) += weight;
                     }
-                }
-                // A refused log likelihood leaves no usable joint: skip it.
-                Ok(_) => {}
-                Err(error) => {
-                    too_complex = true;
-                    truncated = true;
-                    truncation_reason = Some(factor_too_large_reason(error.entries, error.limit));
                 }
             }
         }
@@ -1489,6 +1663,98 @@ mod tests {
             twin_id: None,
             twin_zygosity: None,
         }
+    }
+
+    #[test]
+    fn duplicate_person_ids_get_no_answer() {
+        // Duplicate ids make the id-keyed marginals ambiguous, so the solve is
+        // refused like a cyclic pedigree instead of reporting one person's
+        // distribution for both.
+        let persons = vec![founder("A"), founder("A")];
+        let result = peel(
+            InheritanceMode::AutosomalDominant,
+            &persons,
+            &SolverConfig::default(),
+            &PeelOptions::empty(),
+        );
+        assert_eq!(result.z, 0.0);
+        assert_eq!(result.log_z, f64::NEG_INFINITY);
+        assert!(result.marginals.is_empty());
+        assert!(result.joint.is_empty());
+    }
+
+    #[test]
+    fn a_lost_intermediate_entry_is_flagged_for_the_log_rerun() {
+        // One variable, two states. At state 0 the base and evidence factors
+        // underflow when multiplied, before the transmission factor rescales
+        // it; state 1 survives, so the final z (2e-200) is finite and above
+        // the underflow floor and a final-z-only check would trust it. The
+        // true sum is 3e-200.
+        let card = vec![2usize];
+        let factors = vec![
+            Factor {
+                scope: vec![0],
+                table: vec![1e-200, 2e-200],
+            },
+            Factor {
+                scope: vec![0],
+                table: vec![1e-200, 1.0],
+            },
+            Factor {
+                scope: vec![0],
+                table: vec![1e200, 1.0],
+            },
+        ];
+        let mut issues = NumericIssues::default();
+        let (linear, _) = eliminate(
+            &factors,
+            &HashSet::new(),
+            &card,
+            1,
+            MAX_FACTOR_ENTRIES,
+            &mut issues,
+        );
+        let z = linear.unwrap().table[0];
+        assert!(issues.degraded, "the underflowed entry must be flagged");
+        assert!(
+            z.is_finite() && z > 1e-300,
+            "the final z alone looks ordinary: {z}"
+        );
+        assert!((z - 2e-200).abs() < 1e-213, "{z}");
+
+        let log_factors: Vec<Factor> = factors
+            .iter()
+            .map(|factor| Factor {
+                scope: factor.scope.clone(),
+                table: factor.table.iter().map(|&value| value.ln()).collect(),
+            })
+            .collect();
+        let (log_result, _) =
+            eliminate_log(&log_factors, &HashSet::new(), &card, 1, MAX_FACTOR_ENTRIES);
+        let log_z = log_result.unwrap().table[0];
+        assert!(
+            (log_z.exp() - 3e-200).abs() < 3e-213,
+            "the log rerun recovers both states: {}",
+            log_z.exp()
+        );
+    }
+
+    #[test]
+    fn a_parent_cycle_gets_no_answer() {
+        // A two-person parent cycle is refused like duplicate ids: there is no
+        // assignment to sum over.
+        let mut a = founder("A");
+        let mut b = founder("B");
+        a.mother_id = Some("B".to_string());
+        b.father_id = Some("A".to_string());
+        let result = peel(
+            InheritanceMode::AutosomalDominant,
+            &[a, b],
+            &SolverConfig::default(),
+            &PeelOptions::empty(),
+        );
+        assert_eq!(result.z, 0.0);
+        assert_eq!(result.log_z, f64::NEG_INFINITY);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+import { at } from './at';
 import { describe, expect, it } from 'vitest';
 import type { Person } from '../types/genetics';
 import { MAX_STORED_PERSONS, personCapRefusal } from './families';
@@ -26,8 +27,8 @@ describe('parseQuickAdd', () => {
       ['II-1', 'Female', true],
     ]);
     expect(result.persons[2]).toMatchObject({
-      mother_id: result.persons[1].id,
-      father_id: result.persons[0].id,
+      mother_id: at(result.persons, 1).id,
+      father_id: at(result.persons, 0).id,
     });
   });
 
@@ -40,7 +41,7 @@ describe('parseQuickAdd', () => {
   it('fills a free role with an unknown-sex parent', () => {
     const result = parseQuickAdd('A U U\nB U U : A', []);
     expect(result.persons[1]).toMatchObject({
-      mother_id: result.persons[0].id,
+      mother_id: at(result.persons, 0).id,
       father_id: null,
     });
   });
@@ -50,8 +51,8 @@ describe('parseQuickAdd', () => {
     // I-2 into father_id: a woman recorded as a father.
     const result = parseQuickAdd('I-1 U U\nI-2 F U\nIII-1 F affected : I-1, I-2', []);
     expect(result.persons[2]).toMatchObject({
-      mother_id: result.persons[1].id,
-      father_id: result.persons[0].id,
+      mother_id: at(result.persons, 1).id,
+      father_id: at(result.persons, 0).id,
     });
   });
 
@@ -76,11 +77,11 @@ describe('parseQuickAdd', () => {
     'drops a second same-sex parent (%s) instead of filling the opposite role',
     (same, text, kept, dropped) => {
       const result = parseQuickAdd(text, []);
-      const child = result.persons[2];
+      const child = at(result.persons, 2);
       // Both men, or both women, cannot be a child's parents: without the
       // guard the second one filled the opposite role and the result claimed
       // a male mother (or a female father) with no warning.
-      expect(child[kept]).toBe(result.persons[0].id);
+      expect(child[kept]).toBe(at(result.persons, 0).id);
       expect(child[dropped]).toBeNull();
       expect(result.warnings.some((w) => w.includes(`two ${same} cannot be parents`))).toBe(true);
     },
@@ -89,8 +90,8 @@ describe('parseQuickAdd', () => {
   it('still fills both roles with two unknown-sex parents', () => {
     const result = parseQuickAdd('A U U\nB U U\nC M U : A, B', []);
     expect(result.persons[2]).toMatchObject({
-      mother_id: result.persons[0].id,
-      father_id: result.persons[1].id,
+      mother_id: at(result.persons, 0).id,
+      father_id: at(result.persons, 1).id,
     });
     expect(result.warnings).toEqual([]);
   });
@@ -102,8 +103,8 @@ describe('parseQuickAdd', () => {
     expect(result.warnings).toEqual([]);
     expect(result.persons.map((p) => p.label)).toEqual(['I:1', 'I:2', 'II:1']);
     expect(result.persons[2]).toMatchObject({
-      mother_id: result.persons[1].id,
-      father_id: result.persons[0].id,
+      mother_id: at(result.persons, 1).id,
+      father_id: at(result.persons, 0).id,
     });
   });
 
@@ -120,7 +121,7 @@ describe('parseQuickAdd', () => {
 
   it('warns when a new label repeats an existing one', () => {
     const result = parseQuickAdd('A M A', [person('p1', 'A', 'Female')]);
-    expect(result.persons[0].label).toBe('A');
+    expect(at(result.persons, 0).label).toBe('A');
     expect(result.warnings.some((w) => w.includes('already exists'))).toBe(true);
   });
 

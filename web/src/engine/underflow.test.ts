@@ -8,7 +8,8 @@
 import { describe, expect, it } from 'vitest';
 import { analyzePedigree, founderPrior, genotypesFor, transmission } from './genetics';
 import { peel, type PeelModel } from './peeling';
-import { DEFAULT_CONFIG, type Person } from '../types/genetics';
+import { DEFAULT_CONFIG, type MarkerEvidenceRecord, type Person } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 function person(
   id: string,
@@ -36,11 +37,14 @@ describe('underflowing evidence', () => {
       person('M', 'Female', false),
       person('C', 'Male', true),
     ];
-    const marker_evidence = Array.from({ length: 1100 }, (_, index) => ({
-      marker_id: `rs${index}`,
-      observed_dosages: { F: 1, M: 1, C: 1 },
-      error_rate: 0.5,
-    }));
+    const marker_evidence: MarkerEvidenceRecord[] = Array.from(
+      { length: 1100 },
+      (_, index) => ({
+        marker_id: `rs${index}`,
+        observed_dosages: { F: 1, M: 1, C: 1 },
+        error_rate: 0.5,
+      }),
+    );
     const report = analyzePedigree({
       schema_version: 1,
       persons,
@@ -50,7 +54,7 @@ describe('underflowing evidence', () => {
     });
 
     for (const mode of report.modes) {
-      expect(mode.status, `${mode.mode} status`).not.toBe('RuledOut');
+      expect(modeStatusOf(mode), `${mode.mode} status`).not.toBe('RuledOut');
       expect(Number.isFinite(mode.logLikelihood), `${mode.mode} logLikelihood`).toBe(true);
       // The support count must come from the log factors too: the linear
       // evidence factors underflowed to zero, and counting them would report
@@ -88,7 +92,7 @@ describe('overflowing evidence', () => {
     });
 
     for (const mode of report.modes) {
-      expect(mode.status, `${mode.mode} status`).not.toBe('RuledOut');
+      expect(modeStatusOf(mode), `${mode.mode} status`).not.toBe('RuledOut');
       expect(Number.isFinite(mode.logLikelihood), `${mode.mode} logLikelihood`).toBe(true);
       for (const individual of mode.individuals) {
         const total = individual.posteriors.reduce((sum, entry) => sum + entry.prob, 0);

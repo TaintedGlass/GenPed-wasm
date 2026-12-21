@@ -49,19 +49,59 @@ function parsedOf(partial: Partial<ParsedImport>): ParsedImport {
   };
 }
 
-function callOf(partial: Partial<ParsedImport['calls'][number]> = {}): ParsedImport['calls'][number] {
-  return {
+type CallFields = {
+  markerId?: string;
+  sample?: string;
+  quality?: number | null;
+  chromosome?: string;
+  position?: number;
+  gene?: string | null;
+};
+
+type Observation =
+  | { status: 'Called' | 'LowQuality'; genotype: string }
+  | { status: 'NoCall' | 'NotTested' | 'Missing' };
+
+function callOf(
+  fields: CallFields = {},
+  observation: Observation = { status: 'Called', genotype: 'AG' },
+): ParsedImport['calls'][number] {
+  const identity = {
     markerId: 'rs1',
     sample: 'p1',
-    genotype: 'AG',
-    status: 'Called',
-    phased: false,
     quality: null,
     chromosome: '1',
     position: 100,
     gene: null,
-    ...partial,
+    ...fields,
   };
+  return observation.status === 'Called' || observation.status === 'LowQuality'
+    ? { ...identity, status: observation.status, genotype: observation.genotype, phased: false }
+    : { ...identity, status: observation.status };
+}
+
+/**
+ * A call built from deliberately contradictory fields.
+ *
+ * `ParsedImport` is exported and can be hand-built, so `validateParsed` still
+ * has to partition a status/genotype pair the parser itself cannot produce.
+ */
+function rawCall(
+  markerId: string,
+  status: CallStatus,
+  genotype: string | null,
+): ParsedImport['calls'][number] {
+  return {
+    markerId,
+    sample: 'p1',
+    quality: null,
+    chromosome: '1',
+    position: 100,
+    gene: null,
+    status,
+    genotype,
+    phased: false,
+  } as unknown as ParsedImport['calls'][number];
 }
 
 describe('validateParsed', () => {
@@ -70,9 +110,9 @@ describe('validateParsed', () => {
       parsedOf({
         calls: [
           callOf(),
-          callOf({ markerId: 'rs2', genotype: null, status: 'Missing' }),
-          callOf({ markerId: 'rs3', genotype: '0/1' }),
-          callOf({ markerId: 'rs4', genotype: null, status: 'Called' }),
+          callOf({ markerId: 'rs2' }, { status: 'Missing' }),
+          callOf({ markerId: 'rs3' }, { status: 'Called', genotype: '0/1' }),
+          rawCall('rs4', 'Called', null),
         ],
       }),
       mappingOf({}),
@@ -128,9 +168,10 @@ describe('validateParsed', () => {
 
   it('does not count a readable genotype under a non-observing status as valid', () => {
     // The status says the cell was not observed; a genotype next to it is a
-    // contradiction, not a usable call.
+    // contradiction, not a usable call. The union cannot hold it, but a
+    // hand-built import can, so the partition still has to refuse it.
     const report = validateParsed(
-      parsedOf({ calls: [callOf({ status: 'NoCall' })] }),
+      parsedOf({ calls: [rawCall('rs1', 'NoCall', 'AG')] }),
       mappingOf({}),
     );
     expect(report.valid).toBe(0);
@@ -152,9 +193,9 @@ describe('validateParsed', () => {
     const report = validateParsed(
       parsedOf({
         calls: [
-          callOf({ genotype: 'A/AT' }),
-          callOf({ markerId: 'rs2', genotype: 'ATAT/ATAT' }),
-          callOf({ markerId: 'rs3', genotype: 'failed' }),
+          callOf({}, { status: 'Called', genotype: 'A/AT' }),
+          callOf({ markerId: 'rs2' }, { status: 'Called', genotype: 'ATAT/ATAT' }),
+          callOf({ markerId: 'rs3' }, { status: 'Called', genotype: 'failed' }),
         ],
       }),
       mappingOf({}),
@@ -166,9 +207,9 @@ describe('validateParsed', () => {
   it('always partitions records into valid, missing and invalid', () => {
     const statuses: CallStatus[] = ['Called', 'LowQuality', 'NoCall', 'NotTested', 'Missing'];
     const calls = statuses.flatMap((status, index) => [
-      callOf({ markerId: `called-${index}`, status, genotype: 'AG' }),
-      callOf({ markerId: `null-${index}`, status, genotype: null }),
-      callOf({ markerId: `junk-${index}`, status, genotype: 'failed' }),
+      rawCall(`called-${index}`, status, 'AG'),
+      rawCall(`null-${index}`, status, null),
+      rawCall(`junk-${index}`, status, 'failed'),
     ]);
     const report = validateParsed(parsedOf({ calls }), mappingOf({}));
     expect(report.records).toBe(calls.length);

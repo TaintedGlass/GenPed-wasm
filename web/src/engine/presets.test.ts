@@ -9,6 +9,7 @@ import {
   type ModeStatus,
   type SolverConfig,
 } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 function reportFor(preset: Preset, config: SolverConfig = preset.config): AnalysisReport {
   return analyzePedigree({
@@ -20,7 +21,8 @@ function reportFor(preset: Preset, config: SolverConfig = preset.config): Analys
 }
 
 function status(report: AnalysisReport, mode: InheritanceMode): ModeStatus | undefined {
-  return report.modes.find((m) => m.mode === mode)?.status;
+  const entry = report.modes.find((m) => m.mode === mode);
+  return entry ? modeStatusOf(entry) : undefined;
 }
 
 function presetById(id: string): Preset {
@@ -121,7 +123,7 @@ describe('authored presets', () => {
   it('consanguineous: AR is the only compatible model, and the first-cousin children carry F = 1/16', () => {
     const preset = presetById('consanguineous');
     const report = reportFor(preset);
-    expect(report.modes.filter((m) => m.status === 'Compatible').map((m) => m.mode)).toEqual([
+    expect(report.modes.filter((m) => modeStatusOf(m) === 'Compatible').map((m) => m.mode)).toEqual([
       'AutosomalRecessive',
     ]);
     const rows = consanguinityReport(preset.persons, { alleleFreqQ: preset.config.allele_freq_q });

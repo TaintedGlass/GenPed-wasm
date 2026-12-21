@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { at } from './at';
 import { DEFAULT_CONFIG, type Person } from '../types/genetics';
 import { MAX_STORED_PERSONS } from './families';
 import {
@@ -156,7 +157,7 @@ describe('the active tab survives a reload', () => {
     );
     persistTabs([tab], storage);
     const r = readTabsFrom(storage);
-    expect((r.status === 'ok' ? r.tabs : [])[0].notes).toBe('<p>kept</p>');
+    expect(at(r.status === 'ok' ? r.tabs : [], 0).notes).toBe('<p>kept</p>');
   });
 
   it('keeps twin links when a tab is stored and read back', () => {
@@ -169,8 +170,7 @@ describe('the active tab survives a reload', () => {
         affected: true,
         obligate_carrier: false,
         deceased: false,
-        twin_id: 'B',
-        twin_zygosity: 'MZ',
+        twin: { id: 'B', zygosity: 'MZ' },
       },
       {
         id: 'B',
@@ -179,15 +179,14 @@ describe('the active tab survives a reload', () => {
         affected: false,
         obligate_carrier: false,
         deceased: false,
-        twin_id: 'A',
-        twin_zygosity: 'MZ',
+        twin: { id: 'A', zygosity: 'MZ' },
       },
     ];
     const tab = makeTab({ ...emptyChartState(), persons: twins }, { title: 'Twins' });
     persistTabs([tab], storage);
     const r = readTabsFrom(storage);
-    const loaded = (r.status === 'ok' ? r.tabs : [])[0];
-    expect(loaded.persons.map((p) => [p.id, p.twin_id, p.twin_zygosity])).toEqual([
+    const loaded = at(r.status === 'ok' ? r.tabs : [], 0);
+    expect(loaded.persons.map((p) => [p.id, p.twin?.id, p.twin?.zygosity])).toEqual([
       ['A', 'B', 'MZ'],
       ['B', 'A', 'MZ'],
     ]);
@@ -198,7 +197,7 @@ describe('the active tab survives a reload', () => {
     const tab = { ...makeTab(emptyChartState(), { title: 'Gone' }), familyDeleted: true };
     persistTabs([tab], storage);
     const r = readTabsFrom(storage);
-    const [loaded] = r.status === 'ok' ? r.tabs : [];
+    const loaded = at(r.status === 'ok' ? r.tabs : [], 0);
     expect(loaded.familyDeleted).toBe(true);
     expect(isTabDirty(loaded)).toBe(true);
   });
@@ -310,7 +309,7 @@ describe('telling absent tabs from unreadable tabs', () => {
 describe('reconciling a cross-window rename', () => {
   it('adopts the library name into a clean tab and its baseline', () => {
     const tab = makeTab(emptyChartState(), { title: 'Old name', familyId: 'f1' });
-    const [next] = reconcileTabsWithFamilies([tab], [{ id: 'f1', name: 'New name' }]);
+    const next = at(reconcileTabsWithFamilies([tab], [{ id: 'f1', name: 'New name' }]), 0);
     expect(next.title).toBe('New name');
     expect(next.baseline.title).toBe('New name');
     // Still clean: the rename is not an edit of this tab.
@@ -321,7 +320,7 @@ describe('reconciling a cross-window rename', () => {
     const created = makeTab(emptyChartState(), { title: 'Old name', familyId: 'f1' });
     // An edit after creation: the chart no longer matches its baseline.
     const edited = { ...created, persons: [person('A')] };
-    expect(reconcileTabsWithFamilies([edited], [{ id: 'f1', name: 'New name' }])[0]).toBe(edited);
+    expect(at(reconcileTabsWithFamilies([edited], [{ id: 'f1', name: 'New name' }]), 0)).toBe(edited);
     const clean = makeTab(emptyChartState(), { title: 'Same', familyId: 'f1' });
     const tabs = [clean];
     expect(reconcileTabsWithFamilies(tabs, [{ id: 'f1', name: 'Same' }])).toBe(tabs);
@@ -332,14 +331,14 @@ describe('reconciling a cross-window rename', () => {
     // Renamed in this window, not yet saved: the chart content is unchanged,
     // but the title differs from its baseline and is the user's edit.
     const renamed = { ...created, title: 'My new name' };
-    expect(reconcileTabsWithFamilies([renamed], [{ id: 'f1', name: 'Old name' }])[0]).toBe(
+    expect(at(reconcileTabsWithFamilies([renamed], [{ id: 'f1', name: 'Old name' }]), 0)).toBe(
       renamed,
     );
   });
 
   it('detaches a tab whose family was deleted in another window', () => {
     const clean = makeTab(emptyChartState(), { title: 'Gone elsewhere', familyId: 'f1' });
-    const [next] = reconcileTabsWithFamilies([clean], []);
+    const next = at(reconcileTabsWithFamilies([clean], []), 0);
     expect(next.familyId).toBeNull();
     // The title and the chart are kept: it is a draft now, not a new chart.
     expect(next.title).toBe('Gone elsewhere');
@@ -351,8 +350,8 @@ describe('reconciling a cross-window rename', () => {
     expect(isTabDirty(next)).toBe(true);
     // A tab whose family still exists stays clean.
     const kept = reconcileTabsWithFamilies([clean], [{ id: 'f1', name: 'Gone elsewhere' }]);
-    expect(kept[0].familyDeleted).toBeUndefined();
-    expect(isTabDirty(kept[0])).toBe(false);
+    expect(at(kept, 0).familyDeleted).toBeUndefined();
+    expect(isTabDirty(at(kept, 0))).toBe(false);
   });
 });
 
@@ -389,7 +388,7 @@ describe('reading stored tabs defensively (F3)', () => {
     }).not.toThrow();
     expect(read?.status).toBe('ok');
     if (read?.status !== 'ok') throw new Error('expected readable tabs');
-    const [loaded] = read.tabs;
+    const loaded = at(read.tabs, 0);
     expect(loaded.persons.map((p) => p.id)).toEqual(['A']);
     expect(loaded.baseline.persons.map((p) => p.id)).toEqual(['A']);
     // A couple naming a dropped person cannot survive either.
@@ -415,8 +414,8 @@ describe('reading stored tabs defensively (F3)', () => {
     if (read.status !== 'ok') throw new Error('expected readable tabs');
     // One canonical pair: duplicates collapse, non-strings and dangling
     // person references never reach the renderer.
-    expect(read.tabs[0].couples).toEqual(['A|B']);
-    expect(read.tabs[0].focusedMode).toBe('AutosomalRecessive');
+    expect(at(read.tabs, 0).couples).toEqual(['A|B']);
+    expect(at(read.tabs, 0).focusedMode).toBe('AutosomalRecessive');
   });
 
   it('clamps a raw-spread config and rejects a bogus focusedMode', () => {
@@ -443,7 +442,7 @@ describe('reading stored tabs defensively (F3)', () => {
     const read = readTabs(text);
     expect(read.status).toBe('ok');
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    const [loaded] = read.tabs;
+    const loaded = at(read.tabs, 0);
     // Clamped into [0,1] field by field, extras dropped: penetrance 7 -> 1,
     // the non-number phenocopy rate falls back to the default, a null allele
     // frequency falls back too (Number(null) is 0, but absent means default,
@@ -483,8 +482,8 @@ describe('reading stored tabs defensively (F3)', () => {
     expect(read.status).toBe('ok');
     if (read.status !== 'ok') throw new Error('expected readable tabs');
     expect(read.tabs.map((tab) => tab.id)).toEqual(['tab-good']);
-    expect(read.tabs[0].config.penetrance).toBe(0.25);
-    expect(read.tabs[0].focusedMode).toBe('YLinked');
+    expect(at(read.tabs, 0).config.penetrance).toBe(0.25);
+    expect(at(read.tabs, 0).focusedMode).toBe('YLinked');
     // The dropped entries are still in storage: reading them out and saving
     // the survivors back would erase them without a banner.
     expect(read.dropped).toBe(true);
@@ -508,7 +507,7 @@ describe('reading stored tabs defensively (F3)', () => {
     ]);
     const read = readTabs(text);
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    expect(read.tabs[0].config.founder_inbreeding).toBe(1);
+    expect(at(read.tabs, 0).config.founder_inbreeding).toBe(1);
   });
 
   it('drops a stored sheet that is not finite or not positive, and keeps a whole one', () => {
@@ -532,7 +531,7 @@ describe('reading stored tabs defensively (F3)', () => {
     if (badOrigin.status !== 'ok') throw new Error('expected readable tabs');
     // Width and height alone do not make a sheet: an unvalidated x would
     // pass straight into layout. The whole sheet falls back to fitting.
-    expect(badOrigin.tabs[0].sheet).toBeNull();
+    expect(at(badOrigin.tabs, 0).sheet).toBeNull();
     // The canvas divides by width/height and builds the viewBox from them: a
     // zero or negative size is a blank chart, so it fits instead.
     for (const sheet of [
@@ -543,11 +542,11 @@ describe('reading stored tabs defensively (F3)', () => {
     ]) {
       const read = readTabs(tabWithSheet(sheet));
       if (read.status !== 'ok') throw new Error('expected readable tabs');
-      expect(read.tabs[0].sheet).toBeNull();
+      expect(at(read.tabs, 0).sheet).toBeNull();
     }
     const good = readTabs(tabWithSheet({ x: 1, y: 2, width: 100, height: 100 }));
     if (good.status !== 'ok') throw new Error('expected readable tabs');
-    expect(good.tabs[0].sheet).toEqual({ x: 1, y: 2, width: 100, height: 100 });
+    expect(at(good.tabs, 0).sheet).toEqual({ x: 1, y: 2, width: 100, height: 100 });
   });
 });
 
@@ -575,7 +574,7 @@ describe('merging tabs written by another window (F10)', () => {
     const merged = mergeTabsFromStorage([local], incoming);
     expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-z']);
     // Identity: the incoming object itself is adopted, not a copy.
-    expect(merged[1]).toBe(remoteOnly);
+    expect(at(merged, 1)).toBe(remoteOnly);
   });
 
   it('does not re-adopt a locally closed tab on the persist path', () => {
@@ -618,7 +617,7 @@ describe('merging tabs written by another window (F10)', () => {
     // title differs from what the incoming value recorded.
     const remote = storedTab('tab-a', { title: 'Remote title' });
     const merged = mergeTabsFromStorage([localClean], [remote]);
-    expect(merged[0].title).toBe('Remote title');
+    expect(at(merged, 0).title).toBe('Remote title');
   });
 
   it('adopts the incoming tab when only an identity field differs, not just content', () => {
@@ -634,7 +633,7 @@ describe('merging tabs written by another window (F10)', () => {
     ] as Partial<FamilyTab>[]) {
       const remote = { ...storedTab('tab-a'), ...patch };
       const merged = mergeTabsFromStorage([local], [remote]);
-      expect(merged[0]).toBe(remote);
+      expect(at(merged, 0)).toBe(remote);
     }
     // And with every identity field matching, the local copy is kept.
     expect(mergeTabsFromStorage([local], [{ ...local }])[0]).toBe(local);
@@ -651,8 +650,8 @@ describe('merging tabs written by another window (F10)', () => {
     // A remote content change is adopted, but the local sheet survives.
     const remote = { ...storedTab('tab-a', { title: 'Remote title' }), sheet: null };
     const merged = mergeTabsFromStorage([local], [remote]);
-    expect(merged[0].title).toBe('Remote title');
-    expect(merged[0].sheet).toEqual(sheet);
+    expect(at(merged, 0).title).toBe('Remote title');
+    expect(at(merged, 0).sheet).toEqual(sheet);
     // Repeated merges are stable: the second one changes nothing.
     const once = mergeTabsFromStorage([local], [remote]);
     expect(mergeTabsFromStorage(once, [remote])).toBe(once);
@@ -664,7 +663,7 @@ describe('merging tabs written by another window (F10)', () => {
     const dirty = { ...base, persons: [person('A')] };
     const remote = storedTab('tab-a', { title: 'Remote title' });
     const merged = mergeTabsFromStorage([dirty], [remote]);
-    expect(merged[0]).toBe(dirty);
+    expect(at(merged, 0)).toBe(dirty);
   });
 
   it('keeps a local tab the other window has closed when it carries unsaved edits', () => {
@@ -741,7 +740,7 @@ describe('merging on the write path (persistTabsNow)', () => {
     const fresh = storedTab('tab-new');
     const merged = mergeTabsForPersist([existing, fresh], [storedTab('tab-a')]);
     expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-new']);
-    expect(merged[1]).toBe(fresh);
+    expect(at(merged, 1)).toBe(fresh);
   });
 
   it('adopts a tab another window wrote after our last persist', () => {
@@ -749,7 +748,7 @@ describe('merging on the write path (persistTabsNow)', () => {
     const theirs = storedTab('tab-z');
     const merged = mergeTabsForPersist([mine], [storedTab('tab-a'), theirs]);
     expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-z']);
-    expect(merged[1]).toBe(theirs);
+    expect(at(merged, 1)).toBe(theirs);
   });
 
   it('keeps local order instead of the stored strip order', () => {
@@ -757,8 +756,8 @@ describe('merging on the write path (persistTabsNow)', () => {
     const b = storedTab('tab-b');
     const merged = mergeTabsForPersist([b, a], [storedTab('tab-a'), storedTab('tab-b')]);
     expect(merged.map((tab) => tab.id)).toEqual(['tab-b', 'tab-a']);
-    expect(merged[0]).toBe(b);
-    expect(merged[1]).toBe(a);
+    expect(at(merged, 0)).toBe(b);
+    expect(at(merged, 1)).toBe(a);
   });
 
   it('lets a stored save win over a clean local tab, and a dirty local tab win over storage', () => {
@@ -791,7 +790,7 @@ describe('merging on the write path (persistTabsNow)', () => {
     const merged = mergeTabsForPersist([storedTab('tab-a'), draft], persisted, synced);
     // Still on screen: closing this window must not destroy the only copy.
     expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-b']);
-    expect(merged[1]).toBe(draft);
+    expect(at(merged, 1)).toBe(draft);
     // But not written back: that would resurrect the tab closed elsewhere.
     expect(tabsToWrite(merged, persisted, synced).map((tab) => tab.id)).toEqual(['tab-a']);
   });
@@ -839,7 +838,7 @@ describe('merging on the write path (persistTabsNow)', () => {
       new Set(['tab-a']),
     );
     expect(merged.map((tab) => tab.id)).toEqual(['tab-a', 'tab-new']);
-    expect(merged[1]).toBe(fresh);
+    expect(at(merged, 1)).toBe(fresh);
   });
 
   it('does not re-adopt a tab this window closed before the persist recorded it', () => {
@@ -905,7 +904,7 @@ describe('merging on the write path (persistTabsNow)', () => {
       workbenchId: 'wb-tab-a',
       sheet: null,
     };
-    const [adopted] = mergeTabsForPersist([local], [remote]);
+    const adopted = at(mergeTabsForPersist([local], [remote]), 0);
     expect(adopted.title).toBe('Remote');
     expect(adopted.persons.map((entry) => entry.id)).toEqual(['A', 'B']);
     // The selected person still exists in the adopted cast: keep the choice.
@@ -914,10 +913,13 @@ describe('merging on the write path (persistTabsNow)', () => {
     expect(adopted.sheet).toEqual(sheet);
     // A selection naming nobody in the adopted cast is dropped in favour of
     // the incoming one (which the incoming cast does name).
-    const gone = mergeTabsFromStorage(
-      [local],
-      [{ ...remote, persons: [person('C')], selectedId: 'C' }],
-    )[0];
+    const gone = at(
+      mergeTabsFromStorage(
+        [local],
+        [{ ...remote, persons: [person('C')], selectedId: 'C' }],
+      ),
+      0,
+    );
     expect(gone.selectedId).toBe('C');
   });
 });
@@ -952,7 +954,7 @@ describe('partial baselines from older builds (FIX-B 3)', () => {
     const read = readTabs(text);
     expect(read.status).toBe('ok');
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    const [loaded] = read.tabs;
+    const loaded = at(read.tabs, 0);
     // Absent baseline fields fall back to the tab's own normalized fields,
     // so nothing reads as an edit that was never made.
     expect(loaded.baseline.couples).toEqual(['A|B']);
@@ -985,9 +987,9 @@ describe('partial baselines from older builds (FIX-B 3)', () => {
     ]);
     const read = readTabs(text);
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    expect(read.tabs[0].baseline.couples).toEqual([]);
-    expect(read.tabs[0].baseline.config.penetrance).toBe(0.5);
-    expect(isTabDirty(read.tabs[0])).toBe(true);
+    expect(at(read.tabs, 0).baseline.couples).toEqual([]);
+    expect(at(read.tabs, 0).baseline.config.penetrance).toBe(0.5);
+    expect(isTabDirty(at(read.tabs, 0))).toBe(true);
   });
 });
 
@@ -1044,7 +1046,7 @@ describe('malformed declared markers from storage (FIX-B 4)', () => {
     const read = readTabs(text);
     expect(read.status).toBe('ok');
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    const [loaded] = read.tabs;
+    const loaded = at(read.tabs, 0);
     // Malformed entries never reach collectDeclaredEvidence, which reads
     // `request.markerId` on every entry and would throw on these.
     expect(loaded.declaredMarkers).toEqual([valid]);
@@ -1083,7 +1085,7 @@ describe('malformed declared markers from storage (FIX-B 4)', () => {
     ]);
     const read = readTabs(text);
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    expect(isTabDirty(read.tabs[0])).toBe(false);
+    expect(isTabDirty(at(read.tabs, 0))).toBe(false);
   });
 });
 
@@ -1114,7 +1116,7 @@ describe('generation upper bound in stored tabs (FIX-B 1)', () => {
     ]);
     const read = readTabs(text);
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    expect(read.tabs[0].persons[0].generation).toBe(1);
+    expect(at(at(read.tabs, 0).persons, 0).generation).toBe(1);
   });
 });
 
@@ -1152,7 +1154,7 @@ describe('person-count cap on stored tabs (FIX-B 2)', () => {
     const read = readTabs(text);
     expect(read).toMatchObject({ status: 'ok', tooMany: false });
     if (read.status !== 'ok') throw new Error('expected readable tabs');
-    expect(read.tabs[0].persons).toHaveLength(MAX_STORED_PERSONS);
+    expect(at(read.tabs, 0).persons).toHaveLength(MAX_STORED_PERSONS);
   });
 });
 
@@ -1190,9 +1192,9 @@ describe('hostile stored tab shapes never throw out of readTabs (FINAL-FIX-STORA
       expect(read?.status).toBe('ok');
       if (read?.status !== 'ok') throw new Error('expected readable tabs');
       expect(read.tabs).toHaveLength(1);
-      expect(read.tabs[0].baseline.persons.map((p) => p.id)).toEqual(['A']);
+      expect(at(read.tabs, 0).baseline.persons.map((p) => p.id)).toEqual(['A']);
       // Wrong-type baseline falls back to the tab's own fields: still clean.
-      expect(isTabDirty(read.tabs[0])).toBe(false);
+      expect(isTabDirty(at(read.tabs, 0))).toBe(false);
     }
   });
 
@@ -1222,7 +1224,7 @@ describe('hostile stored tab shapes never throw out of readTabs (FINAL-FIX-STORA
     }).not.toThrow();
     expect(read?.status).toBe('ok');
     if (read?.status !== 'ok') throw new Error('expected readable tabs');
-    const [loaded] = read.tabs;
+    const loaded = at(read.tabs, 0);
     expect(loaded.baseline.couples).toEqual(loaded.couples);
     expect(loaded.baseline.config).toEqual(loaded.config);
     expect(loaded.baseline.overrides).toEqual(loaded.overrides);
@@ -1259,15 +1261,17 @@ describe('hostile stored tab shapes never throw out of readTabs (FINAL-FIX-STORA
     }).not.toThrow();
     expect(read?.status).toBe('ok');
     if (read?.status !== 'ok') throw new Error('expected readable tabs');
-    const [loaded] = read.tabs;
+    const loaded = at(read.tabs, 0);
     expect(loaded.declaredMarkers.map((marker) => marker.markerId)).toEqual([
       'rs1',
       'rs2',
       'rs3',
       'rs4',
     ]);
-    expect(loaded.declaredMarkers[1].haplotype).toBeUndefined();
-    expect(loaded.declaredMarkers[3].haplotype?.members.map((member) => member.markerId)).toEqual([
+    expect(at(loaded.declaredMarkers, 1).haplotype).toBeUndefined();
+    expect(
+      at(loaded.declaredMarkers, 3).haplotype?.members.map((member) => member.markerId),
+    ).toEqual([
       'm1',
     ]);
     expect(isTabDirty(loaded)).toBe(false);
@@ -1289,7 +1293,7 @@ describe('hostile stored tab shapes never throw out of readTabs (FINAL-FIX-STORA
 });
 
 describe('a lossy but readable tab store is protected (dropped)', () => {
-  const at = (id: string, patch: Record<string, unknown> = {}) => ({
+  const tabOf = (id: string, patch: Record<string, unknown> = {}) => ({
     id,
     title: id,
     persons: [person('A')],
@@ -1303,7 +1307,7 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
   });
 
   it('loads the healthy neighbour when one cast is not an array, and protects the store', () => {
-    const read = readTabs(JSON.stringify([at('bad', { persons: 'not-an-array' }), at('good')]));
+    const read = readTabs(JSON.stringify([tabOf('bad', { persons: 'not-an-array' }), tabOf('good')]));
     expect(read.status).toBe('ok');
     if (read.status !== 'ok') throw new Error('expected readable tabs');
     expect(read.tabs.map((tab) => tab.id)).toEqual(['good']);
@@ -1317,7 +1321,7 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
   it('drops a tab whose BASELINE cast is over the person cap, keeping neighbours', () => {
     const crowd = Array.from({ length: MAX_STORED_PERSONS + 1 }, (_, index) => person(`p${index}`));
     const read = readTabs(
-      JSON.stringify([at('huge', { baseline: { title: 'huge', persons: crowd } }), at('good')]),
+      JSON.stringify([tabOf('huge', { baseline: { title: 'huge', persons: crowd } }), tabOf('good')]),
     );
     expect(read.status).toBe('ok');
     if (read.status !== 'ok') throw new Error('expected readable tabs');
@@ -1329,8 +1333,8 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
   it('keeps the first copy of a duplicated tab id', () => {
     const read = readTabs(
       JSON.stringify([
-        at('tab-1', { title: 'First', notes: '<p>first</p>' }),
-        at('tab-1', { title: 'Second', notes: '<p>second</p>' }),
+        tabOf('tab-1', { title: 'First', notes: '<p>first</p>' }),
+        tabOf('tab-1', { title: 'Second', notes: '<p>second</p>' }),
       ]),
     );
     expect(read.status).toBe('ok');
@@ -1338,7 +1342,7 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
     // One tab, so a later patch or close cannot act on two copies; first wins
     // like `readFamilyStore`.
     expect(read.tabs.map((tab) => tab.title)).toEqual(['First']);
-    expect(read.tabs[0].notes).toBe('<p>first</p>');
+    expect(at(read.tabs, 0).notes).toBe('<p>first</p>');
     // A redundant duplicate is not a lost chart, so it does not protect.
     expect(read.dropped).toBe(false);
   });

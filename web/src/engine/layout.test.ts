@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { entry } from '../utils/at';
 import {
   SHEET_STEP_X,
   SHEET_STEP_Y,
@@ -177,16 +178,16 @@ describe('couples and layout', () => {
       p('kid', 'Unknown', { mother_id: 'mom', father_id: 'dad' }),
     ];
     const { positions } = layoutPedigree(trio);
-    expect(positions.dad.y).toBe(positions.mom.y);
-    expect(positions.dad.x).toBeLessThan(positions.mom.x);
+    expect(entry(positions, 'dad').y).toBe(entry(positions, 'mom').y);
+    expect(entry(positions, 'dad').x).toBeLessThan(entry(positions, 'mom').x);
   });
 
   it('uses extra couple links for people who share no child, male left', () => {
     const pair = [p('a', 'Female'), p('b', 'Male')];
     expect(findPartners(pair, [['a', 'b']]).get('a')).toBe('b');
     const { positions } = layoutPedigree(pair, [['a', 'b']]);
-    expect(positions.b.x).toBeLessThan(positions.a.x);
-    expect(positions.b.y).toBe(positions.a.y);
+    expect(entry(positions, 'b').x).toBeLessThan(entry(positions, 'a').x);
+    expect(entry(positions, 'b').y).toBe(entry(positions, 'a').y);
   });
 
   it('does not let an extra link claim a partner who is already paired', () => {
@@ -202,7 +203,7 @@ describe('couples and layout', () => {
     expect(partners.has('other')).toBe(false);
     // The real couple still draws side by side even though `other` comes first.
     const { positions } = layoutPedigree(family, [['other', 'dad']]);
-    expect(Math.abs(positions.dad.x - positions.mom.x)).toBe(92);
+    expect(Math.abs(entry(positions, 'dad').x - entry(positions, 'mom').x)).toBe(92);
   });
 
   it('keeps shared-child partners symmetric when a parent has children with two partners', () => {
@@ -220,7 +221,7 @@ describe('couples and layout', () => {
     expect(partners.has('f2')).toBe(false);
     // Whichever order persons arrive in, m is drawn beside its first partner.
     const { positions } = layoutPedigree(family);
-    expect(Math.abs(positions.m.x - positions.f1.x)).toBe(92);
+    expect(Math.abs(entry(positions, 'm').x - entry(positions, 'f1').x)).toBe(92);
   });
 
   it('spreads siblings evenly, in order and at least one node gap apart', () => {
@@ -232,12 +233,12 @@ describe('couples and layout', () => {
       p('s3', 'Unknown', { mother_id: 'mom', father_id: 'dad' }),
     ];
     const { positions } = layoutPedigree(family);
-    expect(positions.s1.y).toBe(positions.s2.y);
-    expect(positions.s2.y).toBe(positions.s3.y);
-    expect(positions.s1.x).toBeLessThan(positions.s2.x);
-    expect(positions.s2.x).toBeLessThan(positions.s3.x);
-    const gapA = positions.s2.x - positions.s1.x;
-    const gapB = positions.s3.x - positions.s2.x;
+    expect(entry(positions, 's1').y).toBe(entry(positions, 's2').y);
+    expect(entry(positions, 's2').y).toBe(entry(positions, 's3').y);
+    expect(entry(positions, 's1').x).toBeLessThan(entry(positions, 's2').x);
+    expect(entry(positions, 's2').x).toBeLessThan(entry(positions, 's3').x);
+    const gapA = entry(positions, 's2').x - entry(positions, 's1').x;
+    const gapB = entry(positions, 's3').x - entry(positions, 's2').x;
     expect(gapA).toBe(gapB);
     expect(gapA).toBeGreaterThanOrEqual(92);
   });
@@ -250,8 +251,8 @@ describe('couples and layout', () => {
     ];
     const result = layoutPedigree(trio);
     expect(result.generationCount).toBe(2);
-    expect(result.positions.dad.y).toBe(92);
-    expect(result.positions.kid.y).toBe(92 + 152);
+    expect(entry(result.positions, 'dad').y).toBe(92);
+    expect(entry(result.positions, 'kid').y).toBe(92 + 152);
   });
 
   it('survives a fractional generation row without ever indexing a fractional row', () => {
@@ -280,7 +281,7 @@ describe('couples and layout', () => {
   it('stores positions on a null-prototype object, so a __proto__ id is just an id', () => {
     const result = layoutPedigree([p('__proto__', 'Male')]);
     expect(Object.getPrototypeOf(result.positions)).toBeNull();
-    expect(Number.isFinite(result.positions['__proto__'].x)).toBe(true);
+    expect(Number.isFinite(entry(result.positions, '__proto__').x)).toBe(true);
   });
 });
 

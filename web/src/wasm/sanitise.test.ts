@@ -9,6 +9,7 @@
  * pin the other direction too: a payload a current build writes passes
  * through byte-identical.
  */
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import type { PedigreeInput, Person } from '../types/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
@@ -25,8 +26,6 @@ function person(overrides: Partial<Person> = {}): Person {
     mother_id: null,
     father_id: null,
     generation: null,
-    twin_id: null,
-    twin_zygosity: null,
     ...overrides,
   };
 }
@@ -59,8 +58,7 @@ function validInput(): PedigreeInput {
         affected: false,
         mother_id: 'A',
         father_id: 'B',
-        twin_id: 'D',
-        twin_zygosity: 'DZ',
+        twin: { id: 'D', zygosity: 'DZ' },
         generation: 2,
       }),
     ],
@@ -82,7 +80,7 @@ function validInput(): PedigreeInput {
 describe('sanitiseInput', () => {
   it.each(['Male', 'Female', 'Unknown'] as const)('keeps a valid sex (%s)', (sex) => {
     const out = sanitiseInput(input({ persons: [person({ sex })] }));
-    expect(out.persons[0].sex).toBe(sex);
+    expect(at(out.persons, 0).sex).toBe(sex);
   });
 
   it.each(['male', 'M', 'female', 'F', 'other', ''])(
@@ -94,7 +92,7 @@ describe('sanitiseInput', () => {
       const out = sanitiseInput(
         input({ persons: [person({ sex: sex as unknown as Person['sex'] })] }),
       );
-      expect(out.persons[0].sex).toBe('Unknown');
+      expect(at(out.persons, 0).sex).toBe('Unknown');
     },
   );
 
@@ -102,7 +100,7 @@ describe('sanitiseInput', () => {
     const out = sanitiseInput(
       input({ persons: [person({ sex: sex as unknown as Person['sex'] })] }),
     );
-    expect(out.persons[0].sex).toBe('Unknown');
+    expect(at(out.persons, 0).sex).toBe('Unknown');
   });
 
   it('drops unknown target_modes members and keeps the valid ones, in order', () => {
@@ -137,9 +135,9 @@ describe('sanitiseInput', () => {
   });
 
   it('keeps valid affected values, including null (not recorded)', () => {
-    expect(sanitiseInput(input({ persons: [person({ affected: true })] })).persons[0].affected).toBe(true);
-    expect(sanitiseInput(input({ persons: [person({ affected: false })] })).persons[0].affected).toBe(false);
-    expect(sanitiseInput(input({ persons: [person({ affected: null })] })).persons[0].affected).toBeNull();
+    expect(at(sanitiseInput(input({ persons: [person({ affected: true })] })).persons, 0).affected).toBe(true);
+    expect(at(sanitiseInput(input({ persons: [person({ affected: false })] })).persons, 0).affected).toBe(false);
+    expect(at(sanitiseInput(input({ persons: [person({ affected: null })] })).persons, 0).affected).toBeNull();
   });
 
   it('coerces a non-boolean affected by truthiness, as the reference engine reads it', () => {
@@ -158,7 +156,7 @@ describe('sanitiseInput', () => {
       const out = sanitiseInput(
         input({ persons: [person({ affected: value as unknown as Person['affected'] })] }),
       );
-      expect(out.persons[0].affected).toBe(expected);
+      expect(at(out.persons, 0).affected).toBe(expected);
     }
   });
 
@@ -178,10 +176,10 @@ describe('sanitiseInput', () => {
         ],
       }),
     );
-    expect(out.persons[0].obligate_carrier).toBe(true);
-    expect(out.persons[0].deceased).toBe(true);
-    expect(out.persons[1].obligate_carrier).toBe(false);
-    expect(out.persons[1].deceased).toBe(false);
+    expect(at(out.persons, 0).obligate_carrier).toBe(true);
+    expect(at(out.persons, 0).deceased).toBe(true);
+    expect(at(out.persons, 1).obligate_carrier).toBe(false);
+    expect(at(out.persons, 1).deceased).toBe(false);
   });
 
   it('coerces a non-string person id, label and parent ids to text', () => {
@@ -237,7 +235,7 @@ describe('sanitiseInput', () => {
       }),
     );
     expect(out.marker_evidence).toHaveLength(1);
-    expect(out.marker_evidence?.[0].marker_id).toBe('rs1');
+    expect(at(out.marker_evidence ?? [], 0).marker_id).toBe('rs1');
   });
 
   it('drops a non-array persons list instead of throwing before the fallback', () => {
@@ -253,13 +251,16 @@ describe('sanitiseInput', () => {
     // Null keeps its meaning ("no evidence"), and an array still sanitises.
     expect(sanitiseInput(input({ marker_evidence: null })).marker_evidence).toBeNull();
     expect(
-      sanitiseInput(
-        input({
-          marker_evidence: [
-            { marker_id: 9 as unknown as string, observed_dosages: { A: 1 } },
-          ],
-        }),
-      ).marker_evidence?.[0].marker_id,
+      at(
+        sanitiseInput(
+          input({
+            marker_evidence: [
+              { marker_id: 9 as unknown as string, observed_dosages: { A: 1 } },
+            ],
+          }),
+        ).marker_evidence ?? [],
+        0,
+      ).marker_id,
     ).toBe('9');
   });
 
@@ -279,7 +280,52 @@ describe('sanitiseInput', () => {
     expect(sanitiseInput(input({ schema_version: 2 })).schema_version).toBe(1);
   });
 
-  it('leaves a valid payload byte-identical', () => {
-    expect(JSON.stringify(sanitiseInput(validInput()))).toBe(JSON.stringify(validInput()));
+  it('carries the twin link as one projected pair on the wire', () => {
+    const out = sanitiseInput(
+      input({
+        persons: [
+          person({ id: 'A', twin: { id: 'B', zygosity: 'MZ' } }),
+          person({ id: 'B', twin: { id: 'A', zygosity: 'MZ' } }),
+          person({ id: 'C' }),
+        ],
+      }),
+    );
+    expect(out.persons.map((p) => [p.twin_id, p.twin_zygosity])).toEqual([
+      ['B', 'MZ'],
+      ['A', 'MZ'],
+      [null, null],
+    ]);
+  });
+
+  it('repairs the old independent twin fields at the boundary', () => {
+    // A stored payload can still hold the flat pair. The projection keeps a
+    // lone id for the Rust validator to warn about, and drops a zygosity that
+    // names no pair.
+    const legacy = {
+      ...person({ id: 'A' }),
+      twin_id: 'B',
+      twin_zygosity: 'MZ',
+    } as unknown as Person;
+    const orphan = { ...person({ id: 'C' }), twin_zygosity: 'MZ' } as unknown as Person;
+    const out = sanitiseInput(input({ persons: [legacy, orphan] }));
+    expect(out.persons.map((p) => [p.twin_id, p.twin_zygosity])).toEqual([
+      ['B', 'MZ'],
+      [null, null],
+    ]);
+  });
+
+  it('leaves a valid payload byte-identical once the twin link is on the wire', () => {
+    const source = validInput();
+    // The app model nests the twin link; the Rust wire still reads the flat
+    // pair, so the projection is the only difference from the source.
+    const wire = {
+      ...source,
+      persons: source.persons.map(({ twin, ...person }) => ({
+        ...person,
+        twin_id: twin?.id ?? null,
+        twin_zygosity: twin?.zygosity ?? null,
+      })),
+    };
+    expect(JSON.stringify(sanitiseInput(source))).toBe(JSON.stringify(wire));
   });
 });

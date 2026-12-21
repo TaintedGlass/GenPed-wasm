@@ -9,11 +9,27 @@
  * thread (`engine.ts`) and the worker (`solver.worker.ts`) cross the same
  * boundary and must sanitise identically.
  */
-import type { AnalysisReport, InheritanceMode, PedigreeInput } from '../types/genetics';
-import { MODES } from '../types/genetics';
+import type {
+  AnalysisReport,
+  InheritanceMode,
+  ModeReport,
+  PedigreeInput,
+  Person,
+  TwinZygosity,
+  WireAnalysisReport,
+} from "../types/genetics";
+import { isDiseaseDosage, MODES } from "../types/genetics";
+import { modeStatusOf } from "../utils/modeStatus";
 
-const SEXES: ReadonlySet<unknown> = new Set(['Male', 'Female', 'Unknown']);
+const SEXES: ReadonlySet<unknown> = new Set(["Male", "Female", "Unknown"]);
 const KNOWN_MODES: ReadonlySet<unknown> = new Set(MODES.map((mode) => mode.id));
+// The ModeStatus union: a status becomes a label and a summary line.
+const KNOWN_STATUSES: ReadonlySet<unknown> = new Set([
+  "Compatible",
+  "RuledOut",
+  "PossibleWithIncompletePenetranceOrDeNovo",
+  "TooComplex",
+]);
 
 /**
  * Keep a likelihood table's usable entries at their own indices.
@@ -36,13 +52,29 @@ function sanitiseLikelihoods(values: unknown): number[] {
   const length = Math.min(values.length, 3);
   for (let index = 0; index < length; index += 1) {
     const value: unknown = values[index];
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) kept[index] = value;
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0)
+      kept[index] = value;
   }
   const encoded = Array.from({ length }, (_, index) => kept[index] ?? -1);
   let end = encoded.length;
   while (end > 0 && encoded[end - 1] === -1) end -= 1;
   return encoded.slice(0, Math.max(end, encoded.length > 0 ? 1 : 0));
 }
+
+/**
+ * The payload the Rust module deserialises.
+ *
+ * The app model nests the twin link (`twin`), while the Rust wire structs
+ * still read the flat `twin_id`/`twin_zygosity` pair. This projection is the
+ * one place that translates between them, so no app code has to know the old
+ * spelling. When the Rust model learns `twin`, only this type changes.
+ */
+export type SolverPerson = Omit<Person, "twin"> & {
+  twin_id?: string | null;
+  twin_zygosity?: TwinZygosity | null;
+};
+
+export type SolverInput = Omit<PedigreeInput, "persons"> & { persons: SolverPerson[] };
 
 /**
  * Make the payload the strict Rust deserialiser accepts.
@@ -60,17 +92,25 @@ function sanitiseLikelihoods(values: unknown): number[] {
  * unknown, and Rust's `Default` agrees), unknown `target_modes` members are
  * dropped, and a non-absent `affected` is coerced by truthiness — exactly
  * how the reference engine reads it (`null` stays "not recorded").
+ *
+ * Every object is rebuilt field by field: the Rust wire structs deny unknown
+ * fields, so an extra runtime-only key on a stored payload must be dropped
+ * here rather than reject the whole input.
  */
-export function sanitiseInput(input: PedigreeInput): PedigreeInput {
+export function sanitiseInput(input: PedigreeInput): SolverInput {
   const rate = (value: unknown, fallback: number): number =>
-    typeof value === 'number' && Number.isFinite(value)
+    typeof value === "number" && Number.isFinite(value)
       ? Math.min(1, Math.max(0, value))
       : fallback;
   // A string field the React side reads as text: a number or an object that a
   // stale store wrote becomes its string form, and absent/null stays null.
   const text = (value: unknown): string | null =>
-    typeof value === 'string' ? value : value === undefined || value === null ? null : String(value);
-  const id = (value: unknown): string => text(value) ?? '';
+    typeof value === "string"
+      ? value
+      : value === undefined || value === null
+        ? null
+        : String(value);
+  const id = (value: unknown): string => text(value) ?? "";
   // An optional id keeps its absence: undefined is "not sent", null is "none".
   const optionalId = (value: unknown): string | null | undefined =>
     value === undefined ? undefined : text(value);
@@ -80,66 +120,79 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
   // that are not objects are dropped one by one: one null person must not
   // retire the Wasm path for the session.
   const persons = (Array.isArray(input.persons) ? input.persons : []).filter(
-    (person) => person !== null && typeof person === 'object' && !Array.isArray(person),
+    (person) =>
+      person !== null && typeof person === "object" && !Array.isArray(person),
   );
   // One null record must not reject the whole payload either.
   const evidenceRecords = Array.isArray(input.marker_evidence)
     ? input.marker_evidence.filter(
-        (record) => record !== null && typeof record === 'object' && !Array.isArray(record),
+        (record) =>
+          record !== null &&
+          typeof record === "object" &&
+          !Array.isArray(record),
       )
     : input.marker_evidence;
+  // Every field is rebuilt by name. The Rust wire structs deny unknown
+  // fields, so spreading the stored object (or a person, or a marker record)
+  // would let one runtime-only extra key reject the whole payload - the exact
+  // failure this module exists to prevent.
   return {
-    ...input,
     // Pinned: the Rust deserialiser only knows version 1, and a stored chart
     // carrying another number would reject the whole payload.
     schema_version: 1,
-    persons: persons.map((person) => ({
-      ...person,
-      id: id(person.id),
-      label: id(person.label),
-      // The Rust Sex enum rejects any other spelling ("male", "M") and with
-      // it the whole payload. Anything unrecognised reads as Unknown,
-      // mirroring the reference engine and Rust's Default.
-      sex: SEXES.has(person.sex) ? person.sex : 'Unknown',
-      // `affected: null` is "not recorded" and stays null; the reference
-      // engine treats null as no evidence and reads every other value by
-      // truthiness, so a non-boolean is coerced the same way. Rust's
-      // `Option<bool>` rejects anything else outright.
-      affected:
-        person.affected === null
-          ? null
-          : typeof person.affected === 'boolean'
-            ? person.affected
-            : Boolean(person.affected),
-      obligate_carrier:
-        typeof person.obligate_carrier === 'boolean'
-          ? person.obligate_carrier
-          : Boolean(person.obligate_carrier),
-      deceased:
-        typeof person.deceased === 'boolean' ? person.deceased : Boolean(person.deceased),
-      mother_id: text(person.mother_id),
-      father_id: text(person.father_id),
-      generation:
-        typeof person.generation === 'number' && Number.isInteger(person.generation)
-          ? person.generation
-          : null,
-      // The Rust enum only knows the two zygosities: anything else is no twin
-      // link, and a half-link is cleared rather than rejecting the payload.
-      twin_id: text(person.twin_id) || null,
-      twin_zygosity:
-        person.twin_zygosity === 'MZ' || person.twin_zygosity === 'DZ'
-          ? person.twin_zygosity
-          : null,
-    })),
-    // Unknown mode members reject the payload in Rust. Drop them; when none
-    // survive the list is empty, which both engines read as all six modes.
-    target_modes: Array.isArray(input.target_modes)
-      ? (input.target_modes.filter((mode) => KNOWN_MODES.has(mode)) as InheritanceMode[])
-      : input.target_modes === null
-        ? null
-        : undefined,
-    target_individual_id: optionalId(input.target_individual_id),
-    target_partner_id: optionalId(input.target_partner_id),
+    persons: persons.map((person) => {
+      // The app model nests the twin link, but the Rust wire structs still
+      // read the flat pair. A stored payload may carry the old spelling, so
+      // both are read here: a link with an id but no zygosity keeps the id
+      // (the Rust validator warns about it), and a zygosity with no id is
+      // dropped because it names no pair.
+      const stored = person as Person & {
+        twin_id?: unknown;
+        twin_zygosity?: unknown;
+      };
+      const twinId = text(stored.twin?.id ?? stored.twin_id) || null;
+      const zygosity = stored.twin?.zygosity ?? stored.twin_zygosity;
+      return {
+        id: id(person.id),
+        label: id(person.label),
+        // The Rust Sex enum rejects any other spelling ("male", "M") and with
+        // it the whole payload. Anything unrecognised reads as Unknown,
+        // mirroring the reference engine and Rust's Default.
+        sex: SEXES.has(person.sex) ? person.sex : "Unknown",
+        // `affected: null` is "not recorded" and stays null; the reference
+        // engine treats null as no evidence and reads every other value by
+        // truthiness, so a non-boolean is coerced the same way. Rust's
+        // `Option<bool>` rejects anything else outright.
+        affected:
+          person.affected === null
+            ? null
+            : typeof person.affected === "boolean"
+              ? person.affected
+              : Boolean(person.affected),
+        obligate_carrier:
+          typeof person.obligate_carrier === "boolean"
+            ? person.obligate_carrier
+            : Boolean(person.obligate_carrier),
+        deceased:
+          typeof person.deceased === "boolean"
+            ? person.deceased
+            : Boolean(person.deceased),
+        mother_id: text(person.mother_id),
+        father_id: text(person.father_id),
+        generation:
+          typeof person.generation === "number" &&
+          Number.isInteger(person.generation)
+            ? person.generation
+            : null,
+        // The Rust enum only knows the two zygosities: anything else is no
+        // twin link.
+        twin_id: twinId,
+        twin_zygosity:
+          twinId !== null && (zygosity === "MZ" || zygosity === "DZ")
+            ? zygosity
+            : null,
+      };
+    }),
     config: {
       penetrance: rate(input.config?.penetrance, 1),
       phenocopy_rate: rate(input.config?.phenocopy_rate, 0),
@@ -147,11 +200,22 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
       allele_freq_q: rate(input.config?.allele_freq_q, 0.01),
       // Off stays null (the Rust field is Option); a number is clamped.
       founder_inbreeding:
-        typeof input.config?.founder_inbreeding === 'number' &&
+        typeof input.config?.founder_inbreeding === "number" &&
         Number.isFinite(input.config.founder_inbreeding)
           ? rate(input.config.founder_inbreeding, 0)
           : null,
     },
+    // Unknown mode members reject the payload in Rust. Drop them; when none
+    // survive the list is empty, which both engines read as all six modes.
+    target_modes: Array.isArray(input.target_modes)
+      ? (input.target_modes.filter((mode) =>
+          KNOWN_MODES.has(mode),
+        ) as InheritanceMode[])
+      : input.target_modes === null
+        ? null
+        : undefined,
+    target_individual_id: optionalId(input.target_individual_id),
+    target_partner_id: optionalId(input.target_partner_id),
     // Couples are [string, string] pairs to Rust. A stale or hand-built
     // payload can hold anything here; keep the well-shaped pairs and drop the
     // rest instead of rejecting the whole payload.
@@ -167,30 +231,38 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
     // dropped as the strict deserialiser would refuse it.
     marker_evidence: Array.isArray(evidenceRecords)
       ? evidenceRecords.map((record) => ({
-          ...record,
           marker_id: text(record.marker_id),
+          observed_dosages: Object.fromEntries(
+            Object.entries(record.observed_dosages ?? {}).filter(
+              ([, dosage]) => isDiseaseDosage(dosage),
+            ),
+          ),
           error_rate:
             record.error_rate === null ||
             record.error_rate === undefined ||
-            (typeof record.error_rate === 'number' && Number.isFinite(record.error_rate))
-              ? record.error_rate ?? null
+            (typeof record.error_rate === "number" &&
+              Number.isFinite(record.error_rate))
+              ? (record.error_rate ?? null)
               : null,
-          observed_dosages: Object.fromEntries(
-            Object.entries(record.observed_dosages ?? {}).filter(
-              ([, dosage]) => Number.isInteger(dosage) && dosage >= 0 && dosage <= 2,
-            ),
-          ),
-          error_rates: record.error_rates
-            ? Object.fromEntries(
-                Object.entries(record.error_rates).filter(
-                  ([, value]) => typeof value === 'number' && Number.isFinite(value),
-                ),
-              )
-            : record.error_rates,
+          // The Rust field is an optional map, so anything that is not one
+          // must cross as null: a falsy non-null value (0, false, "") would be
+          // rejected by serde and retire the whole Wasm path.
+          error_rates:
+            record.error_rates && typeof record.error_rates === "object"
+              ? Object.fromEntries(
+                  Object.entries(record.error_rates).filter(
+                    ([, value]) =>
+                      typeof value === "number" && Number.isFinite(value),
+                  ),
+                )
+              : null,
           likelihoods: record.likelihoods
             ? Object.fromEntries(
                 Object.entries(record.likelihoods)
-                  .map(([key, values]) => [key, sanitiseLikelihoods(values)] as const)
+                  .map(
+                    ([key, values]) =>
+                      [key, sanitiseLikelihoods(values)] as const,
+                  )
                   .filter(([, values]) => values.length > 0),
               )
             : record.likelihoods,
@@ -209,21 +281,28 @@ export function sanitiseInput(input: PedigreeInput): PedigreeInput {
  * reference engine, never to a blank page: every field the UI reads without a
  * guard is checked here, not just the arrays at the top level.
  */
-export function isUsableReport(report: unknown): report is AnalysisReport {
-  if (!report || typeof report !== 'object') return false;
-  const candidate = report as Partial<AnalysisReport>;
-  if (typeof candidate.schemaVersion !== 'number') return false;
-  if (!Array.isArray(candidate.modes) || candidate.modes.length === 0) return false;
+export function isUsableReport(report: unknown): report is WireAnalysisReport {
+  if (!report || typeof report !== "object") return false;
+  const candidate = report as Partial<WireAnalysisReport>;
+  // Only version 1 is known: a future version may rename the fields the
+  // checks below read, so it must fall back rather than pass by accident.
+  if (candidate.schemaVersion !== 1) return false;
+  if (!Array.isArray(candidate.modes) || candidate.modes.length === 0)
+    return false;
   // The App renders each warning and conflict as a React child; an object
   // element would throw into the ErrorBoundary instead of showing a notice.
   if (!Array.isArray(candidate.warnings)) return false;
-  if (!candidate.warnings.every((warning) => typeof warning === 'string')) return false;
+  if (!candidate.warnings.every((warning) => typeof warning === "string"))
+    return false;
   if (!Array.isArray(candidate.individuals)) return false;
   if (!Array.isArray(candidate.modelPosterior)) return false;
   if (!Array.isArray(candidate.targetModelPosterior)) return false;
   if (
     !candidate.individuals.every(
-      (person) => person && typeof person.id === 'string' && typeof person.label === 'string',
+      (person) =>
+        person &&
+        typeof person.id === "string" &&
+        typeof person.label === "string",
     )
   ) {
     return false;
@@ -235,8 +314,8 @@ export function isUsableReport(report: unknown): report is AnalysisReport {
     !candidate.modelPosterior.every(
       (entry) =>
         entry &&
-        typeof entry.mode === 'string' &&
-        typeof entry.weight === 'number' &&
+        typeof entry.mode === "string" &&
+        typeof entry.weight === "number" &&
         Number.isFinite(entry.weight),
     )
   ) {
@@ -246,14 +325,14 @@ export function isUsableReport(report: unknown): report is AnalysisReport {
     !candidate.targetModelPosterior.every(
       (entry) =>
         entry &&
-        typeof entry.id === 'string' &&
-        typeof entry.label === 'string' &&
+        typeof entry.id === "string" &&
+        typeof entry.label === "string" &&
         Array.isArray(entry.posterior) &&
         entry.posterior.every(
           (weight) =>
             weight &&
-            typeof weight.mode === 'string' &&
-            typeof weight.weight === 'number' &&
+            typeof weight.mode === "string" &&
+            typeof weight.weight === "number" &&
             Number.isFinite(weight.weight),
         ),
     )
@@ -263,23 +342,34 @@ export function isUsableReport(report: unknown): report is AnalysisReport {
   return candidate.modes.every(
     (mode) =>
       mode &&
-      typeof mode.mode === 'string' &&
-      typeof mode.status === 'string' &&
+      // The Inspector looks both up in a map and dereferences the result, so
+      // an unknown mode or status from a stale module would crash the render.
+      KNOWN_MODES.has(mode.mode) &&
+      KNOWN_STATUSES.has(mode.status) &&
+      // JSON writes an impossible model's -Infinity as null; any other
+      // non-number is refused by normaliseReport, but the predicate must not
+      // claim the wire shape for it.
+      (mode.logLikelihood === null || typeof mode.logLikelihood === "number") &&
+      // The verdict is checked against these, so they must be real booleans.
+      typeof mode.strictFeasible === "boolean" &&
+      typeof mode.currentFeasible === "boolean" &&
       Array.isArray(mode.conflicts) &&
-      mode.conflicts.every((conflict) => typeof conflict === 'string') &&
+      mode.conflicts.every((conflict) => typeof conflict === "string") &&
       Array.isArray(mode.individuals) &&
       mode.individuals.every(
         (person) =>
           person &&
-          typeof person.id === 'string' &&
+          typeof person.id === "string" &&
           Array.isArray(person.posteriors) &&
-          typeof person.carrierRisk === 'number',
+          typeof person.carrierRisk === "number",
       ) &&
-      typeof mode.explanation === 'string' &&
+      typeof mode.explanation === "string" &&
       (mode.target == null ||
-        (typeof mode.target.id === 'string' && Array.isArray(mode.target.posteriors))) &&
+        (typeof mode.target.id === "string" &&
+          Array.isArray(mode.target.posteriors))) &&
       (mode.couple == null ||
-        (typeof mode.couple.partnerId === 'string' && Boolean(mode.couple.childRisk))),
+        (typeof mode.couple.partnerId === "string" &&
+          Boolean(mode.couple.childRisk))),
   );
 }
 
@@ -292,25 +382,47 @@ export function isUsableReport(report: unknown): report is AnalysisReport {
  * the reference engine answer instead. A worker reply is structured-cloned,
  * not parsed, so it really can carry NaN or +Infinity here.
  *
- * Returns the same report, normalised, or null when it must not be used.
+ * Returns a new report with every log-likelihood narrowed to a number, or null
+ * when it must not be used. The wire report is left untouched.
  */
-export function normaliseReport(report: AnalysisReport): AnalysisReport | null {
+export function normaliseReport(report: WireAnalysisReport): AnalysisReport | null {
   /** A number the UI can print and compare: NaN and Infinity are not. */
   const finite = (value: unknown): boolean =>
-    typeof value === 'number' && Number.isFinite(value);
-  const posteriorsFinite = (posteriors: { prob: number }[] | undefined): boolean =>
-    Array.isArray(posteriors) && posteriors.every((entry) => finite(entry?.prob));
+    typeof value === "number" && Number.isFinite(value);
+  const posteriorsFinite = (
+    posteriors: { prob: number }[] | undefined,
+  ): boolean =>
+    Array.isArray(posteriors) &&
+    posteriors.every((entry) => finite(entry?.prob));
 
+  const modes: ModeReport[] = [];
   for (const mode of report.modes) {
+    let logLikelihood: number;
     if (mode.logLikelihood === null) {
-      mode.logLikelihood = Number.NEGATIVE_INFINITY;
+      logLikelihood = Number.NEGATIVE_INFINITY;
     } else if (
-      typeof mode.logLikelihood !== 'number' ||
+      typeof mode.logLikelihood !== "number" ||
       Number.isNaN(mode.logLikelihood) ||
       mode.logLikelihood === Number.POSITIVE_INFINITY
     ) {
       // The TypeScript worker emits -Infinity directly for a ruled-out model;
       // that is a legitimate value. NaN and +Infinity are not.
+      return null;
+    } else {
+      logLikelihood = mode.logLikelihood;
+    }
+    // The verdict crosses the wire as a stored status, but the app model keeps
+    // the facts and derives it. Refuse a status the feasibility flags
+    // contradict rather than painting "Compatible" over an infeasible model.
+    const tooComplex = mode.status === "TooComplex";
+    if (
+      mode.status !==
+      modeStatusOf({
+        tooComplex,
+        strictFeasible: mode.strictFeasible,
+        currentFeasible: mode.currentFeasible,
+      })
+    ) {
       return null;
     }
     // A carrier risk or genotype probability becomes prose ("37%") and is
@@ -318,12 +430,18 @@ export function normaliseReport(report: AnalysisReport): AnalysisReport | null {
     // every comparison against it false, so the report is refused here and the
     // reference engine answers instead.
     for (const individual of mode.individuals ?? []) {
-      if (!finite(individual.carrierRisk) || !posteriorsFinite(individual.posteriors)) {
+      if (
+        !finite(individual.carrierRisk) ||
+        !posteriorsFinite(individual.posteriors)
+      ) {
         return null;
       }
     }
     if (mode.target) {
-      if (!finite(mode.target.carrierRisk) || !posteriorsFinite(mode.target.posteriors)) {
+      if (
+        !finite(mode.target.carrierRisk) ||
+        !posteriorsFinite(mode.target.posteriors)
+      ) {
         return null;
       }
     }
@@ -338,6 +456,10 @@ export function normaliseReport(report: AnalysisReport): AnalysisReport | null {
         return null;
       }
     }
+    // Drop the wire-only status: the model stores the facts instead.
+    const { status, ...rest } = mode;
+    modes.push({ ...rest, tooComplex: status === "TooComplex", logLikelihood });
+
   }
-  return report;
+  return { ...report, modes };
 }

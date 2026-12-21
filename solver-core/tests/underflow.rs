@@ -150,6 +150,169 @@ fn an_overflowing_evidence_table_is_not_ruled_out() {
 }
 
 #[test]
+fn the_log_space_fallback_matches_the_analytic_likelihood() {
+    use genped_solver_core::model::MarkerEvidence;
+    use std::collections::HashMap;
+
+    let persons = || {
+        vec![
+            person("F", Sex::Male, Some(false)),
+            person("M", Sex::Female, Some(false)),
+            person("C", Sex::Male, Some(true)),
+        ]
+    };
+    let config = SolverConfig {
+        penetrance: 0.8,
+        phenocopy_rate: 0.0,
+        de_novo_rate: 0.0,
+        allele_freq_q: 0.01,
+        founder_inbreeding: None,
+    };
+    let base = analyze_pedigree(&PedigreeInput {
+        schema_version: 1,
+        persons: persons(),
+        config,
+        target_modes: None,
+        target_individual_id: None,
+        target_partner_id: None,
+        couples: None,
+        marker_evidence: None,
+    });
+
+    // 1100 markers, each giving C - and only C - a flat 0.5 likelihood for
+    // every genotype. The exact answer is therefore 0.5^1100 times the
+    // no-marker answer: far below the smallest normal double, so the
+    // likelihood can only come from the log-space re-elimination.
+    const MARKERS: usize = 1100;
+    let halving_markers: Vec<MarkerEvidence> = (0..MARKERS)
+        .map(|index| MarkerEvidence {
+            marker_id: Some(format!("rs{index}")),
+            observed_dosages: HashMap::new(),
+            error_rate: 0.0,
+            error_rates: None,
+            likelihoods: Some(HashMap::from([("C".to_string(), vec![0.5, 0.5, 0.5])])),
+        })
+        .collect();
+    let with_markers = analyze_pedigree(&PedigreeInput {
+        schema_version: 1,
+        persons: persons(),
+        config,
+        target_modes: None,
+        target_individual_id: None,
+        target_partner_id: None,
+        couples: None,
+        marker_evidence: Some(halving_markers),
+    });
+
+    let extra_log = MARKERS as f64 * 0.5f64.ln();
+    for (base_mode, mode) in base.modes.iter().zip(&with_markers.modes) {
+        assert_eq!(base_mode.mode, mode.mode);
+        // The point of the case: below the underflow floor, so the answer can
+        // only come from the log-space re-elimination.
+        assert!(
+            mode.log_likelihood < 1e-300f64.ln(),
+            "{:?}: {} is above the underflow floor; the fallback never ran",
+            mode.mode,
+            mode.log_likelihood
+        );
+        if !base_mode.log_likelihood.is_finite() {
+            assert_eq!(
+                mode.log_likelihood,
+                f64::NEG_INFINITY,
+                "{:?}: an impossible model stays impossible",
+                mode.mode
+            );
+            continue;
+        }
+        let expected = base_mode.log_likelihood + extra_log;
+        assert!(
+            (mode.log_likelihood - expected).abs() < 1e-9 * expected.abs().max(1.0),
+            "{:?}: log likelihood {} vs analytic {expected}",
+            mode.mode,
+            mode.log_likelihood
+        );
+        // A factor that is constant over every genotype cannot move a
+        // posterior: the log-space marginals must equal the linear ones.
+        assert_eq!(mode.individuals.len(), base_mode.individuals.len());
+        for (got, want) in mode.individuals.iter().zip(&base_mode.individuals) {
+            assert_eq!(got.id, want.id);
+            assert_eq!(got.posteriors.len(), want.posteriors.len(), "{}", got.id);
+            for (got_genotype, want_genotype) in got.posteriors.iter().zip(&want.posteriors) {
+                assert_eq!(got_genotype.genotype, want_genotype.genotype);
+                assert!(
+                    (got_genotype.prob - want_genotype.prob).abs() < 1e-9,
+                    "{} {}: {} vs {}",
+                    got.id,
+                    got_genotype.genotype,
+                    got_genotype.prob,
+                    want_genotype.prob
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_parent_cycle_is_refused_instead_of_peeling_forever() {
+    use genped_solver_core::model::InheritanceMode;
+    use genped_solver_core::peeling::{peel, PeelOptions};
+
+    // A is B's parent and B is A's parent: no topological order exists.
+    let cyclic = vec![
+        {
+            let mut a = person("A", Sex::Male, None);
+            a.mother_id = Some("B".into());
+            a
+        },
+        {
+            let mut b = person("B", Sex::Female, None);
+            b.mother_id = Some("A".into());
+            b
+        },
+    ];
+    let refused = peel(
+        InheritanceMode::AutosomalDominant,
+        &cyclic,
+        &SolverConfig::default(),
+        &PeelOptions::empty(),
+    );
+    // The refusal is an empty answer, not a verdict: nothing was counted.
+    assert_eq!(refused.z, 0.0);
+    assert_eq!(refused.log_z, f64::NEG_INFINITY);
+    assert_eq!(refused.valid_assignments, 0);
+    assert!(refused.marginals.is_empty());
+    assert!(refused.joint.is_empty());
+    assert!(!refused.truncated);
+    assert!(!refused.too_complex);
+
+    // The full solve reports the cycle and refuses every model, without
+    // recursing until the stack dies.
+    let report = analyze_pedigree(&PedigreeInput {
+        schema_version: 1,
+        persons: cyclic,
+        config: SolverConfig::default(),
+        target_modes: None,
+        target_individual_id: None,
+        target_partner_id: None,
+        couples: None,
+        marker_evidence: None,
+    });
+    assert_eq!(report.modes.len(), 6);
+    assert!(
+        report
+            .modes
+            .iter()
+            .all(|mode| mode.log_likelihood == f64::NEG_INFINITY && !mode.current_feasible),
+        "every model must be refused on a parent cycle"
+    );
+    assert!(
+        report.warnings.iter().any(|w| w.contains("cycle")),
+        "the cycle must be reported: {:?}",
+        report.warnings
+    );
+}
+
+#[test]
 fn a_pathological_loop_is_refused_before_allocating_past_the_cap() {
     use genped_solver_core::peeling::{peel, PeelOptions};
 

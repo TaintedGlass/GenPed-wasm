@@ -1,24 +1,38 @@
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import { csvCell, csvLine, rawCell, viewToCsv, VIEW_COLUMNS } from './csv';
 import { EMPTY_FILTER } from './filters';
 import { parseGenomicFile, unescapeFormulaGuard } from './import';
-import type { CallRow, GenotypeCall, Marker } from '../types/genomics';
+import { callGenotype, type CallRow, type GenotypeCall, type Marker, type ObservedGenotypeCall, type UnobservedGenotypeCall } from '../types/genomics';
 
-const row = (over: Partial<GenotypeCall> = {}, marker: Partial<Marker> = {}): CallRow => ({
-  call: {
-    id: 'c1',
-    scope: 'chart-a',
-    individualId: 'p1',
-    markerId: 'rs334',
-    chromosome: '11',
-    position: 5227002,
-    gene: 'HBB',
-    status: 'Called',
-    genotype: 'AT',
-    phased: false,
-    quality: 55,
-    ...over,
-  },
+const identity = {
+  id: 'c1',
+  scope: 'chart-a',
+  individualId: 'p1',
+  markerId: 'rs334',
+  chromosome: '11',
+  position: 5227002,
+  gene: 'HBB',
+};
+
+const called = (over: Partial<ObservedGenotypeCall> = {}): GenotypeCall => ({
+  ...identity,
+  status: 'Called',
+  genotype: 'AT',
+  phased: false,
+  quality: 55,
+  ...over,
+});
+
+const notCalled = (over: Partial<UnobservedGenotypeCall> = {}): GenotypeCall => ({
+  ...identity,
+  status: 'NoCall',
+  quality: null,
+  ...over,
+});
+
+const row = (call: GenotypeCall = called(), marker: Partial<Marker> = {}): CallRow => ({
+  call,
   marker: {
     id: 'rs334',
     rsid: 'rs334',
@@ -64,6 +78,15 @@ describe('csvCell', () => {
     }
   });
 
+  it('round-trips apostrophes through the raw projection writer too', () => {
+    // The projection written with rawCell is re-parsed by the importer, which
+    // strips one apostrophe from a guarded leader. Without the same doubling,
+    // a value `'=x` came back as `=x`.
+    for (const value of ["'=x", "''=x", "'@y", " '|z", '=x']) {
+      expect(unescapeFormulaGuard(rawCell(value))).toBe(value);
+    }
+  });
+
   it('neutralises spreadsheet formulas in text but not negative numbers', () => {
     expect(csvCell('=2+5')).toBe("'=2+5");
     expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
@@ -88,7 +111,7 @@ describe('csvCell', () => {
     const lines = csv.split('\n');
     expect(lines[0]).toContain('GenPed genotype view');
     expect(lines[1]).toContain('dataset: evil # injected,row.csv');
-    expect(lines[2].startsWith('# filter:')).toBe(true);
+    expect(at(lines, 2).startsWith('# filter:')).toBe(true);
   });
 
   it('writes nothing for a missing value, not the word null', () => {
@@ -124,7 +147,7 @@ describe('viewToCsv', () => {
   it('leaves a blank cell when a call has no genotype, and says so in the header', () => {
     const csv = viewToCsv({
       ...base,
-      rows: [row({ genotype: null, status: 'NoCall', quality: null })],
+      rows: [row(notCalled())],
     });
     expect(csv.trimEnd().split('\n').pop()).toBe(
       'p1,I-1,rs334,rs334,HBB,11,5227002,T,A,GRCh38,NoCall,,',
@@ -151,37 +174,58 @@ describe('viewToCsv', () => {
   });
 
   it('round-trips a gene that looks like a spreadsheet formula', () => {
-    const csv = viewToCsv({ ...base, rows: [row({ gene: '-AS1' }, { gene: '-AS1' })] });
+    const csv = viewToCsv({ ...base, rows: [row(called({ gene: '-AS1' }), { gene: '-AS1' })] });
     // The export neutralises it…
     expect(csv).toContain("'-AS1");
     // …and the import must not keep the guard as part of the name.
     const outcome = parseGenomicFile(csv);
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.markers[0].gene).toBe('-AS1');
+    expect(at(outcome.result.markers, 0).gene).toBe('-AS1');
   });
 
   it('round-trips every guarded leader, not only = + - @', () => {
     // `csvCell` also guards the DDE leaders `|` and `%`; the import must
     // undo those too, or the apostrophe comes back as part of the name.
     for (const gene of ['|AS1', '%AS1', '=AS1', '+AS1', '@AS1']) {
-      const csv = viewToCsv({ ...base, rows: [row({ gene }, { gene })] });
+      const csv = viewToCsv({ ...base, rows: [row(called({ gene }), { gene })] });
       expect(csv).toContain(`'${gene}`);
       const outcome = parseGenomicFile(csv);
       if (!outcome.ok) throw new Error(outcome.error);
-      expect(outcome.result.markers[0].gene).toBe(gene);
+      expect(at(outcome.result.markers, 0).gene).toBe(gene);
+    }
+  });
+
+  it('round-trips quotes, LF and CRLF inside a value through the importer', () => {
+    // The writer's contract is that its output re-imports unchanged, not just
+    // that the written string looks right: an embedded quote and both line
+    // endings must survive the quoted field.
+    const tricky = 'say "hi"\nsecond line\r\nthird';
+    const csv = viewToCsv({ ...base, rows: [row(called({ gene: tricky }), { gene: tricky })] });
+    const outcome = parseGenomicFile(csv);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(at(outcome.result.markers, 0).gene).toBe(tricky);
+  });
+
+  it('reads back a BOM-prefixed file and a CRLF file', () => {
+    const csv = viewToCsv({ ...base, rows: [row()] });
+    for (const text of [`\uFEFF${csv}`, csv.replace(/\n/g, '\r\n')]) {
+      const outcome = parseGenomicFile(text);
+      if (!outcome.ok) throw new Error(outcome.error);
+      expect(at(outcome.result.markers, 0).rsid).toBe('rs334');
+      expect(callGenotype(at(outcome.result.calls, 0))).toBe('AT');
     }
   });
 
   it('round-trips the canonical genotype form without doubling it', () => {
-    const csv = viewToCsv({ ...base, rows: [row({ genotype: 'A/AT' }, { ref: 'A', alt: 'AT' })] });
+    const csv = viewToCsv({ ...base, rows: [row(called({ genotype: 'A/AT' }), { ref: 'A', alt: 'AT' })] });
     const outcome = parseGenomicFile(csv);
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.calls[0].genotype).toBe('A/AT');
+    expect(callGenotype(at(outcome.result.calls, 0))).toBe('A/AT');
     // A legacy unseparated two-character call is read as before, not doubled.
     const legacy = parseGenomicFile(
-      viewToCsv({ ...base, rows: [row({ genotype: 'AG' }, { ref: 'A', alt: 'G' })] }),
+      viewToCsv({ ...base, rows: [row(called({ genotype: 'AG' }), { ref: 'A', alt: 'G' })] }),
     );
     if (!legacy.ok) throw new Error(legacy.error);
-    expect(legacy.result.calls[0].genotype).toBe('AG');
+    expect(callGenotype(at(legacy.result.calls, 0))).toBe('AG');
   });
 });

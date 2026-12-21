@@ -5,16 +5,17 @@
  * parsing, reply shapes and lean coalescing are tested here against a fake
  * port and a fake solver: no Wasm, no real Worker and no clock.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { at } from '../utils/at';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createSolveHandler,
   parseSolveRequest,
-  solvePedigree,
   summariseReport,
   type SolveOutcome,
   type SolveResponse,
 } from './solver.worker';
 import { DEFAULT_CONFIG, type AnalysisReport, type PedigreeInput } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 const { evaluateWorker } = vi.hoisted(() => ({ evaluateWorker: vi.fn() }));
 
@@ -72,7 +73,7 @@ function reportFixture(): AnalysisReport {
     modes: [
       {
         mode: 'AutosomalDominant',
-        status: 'Compatible',
+        tooComplex: false,
         strictFeasible: true,
         currentFeasible: true,
         conflicts: [],
@@ -85,19 +86,32 @@ function reportFixture(): AnalysisReport {
       },
       {
         mode: 'AutosomalRecessive',
-        status: 'RuledOut',
+        tooComplex: false,
         strictFeasible: false,
         currentFeasible: false,
         conflicts: ['C'],
         explanation: 'recessive does not fit',
         validAssignments: 0,
         truncated: false,
-        // Over JSON the Wasm report writes -Infinity as null.
-        logLikelihood: null as unknown as number,
+        // A ruled-out model's likelihood is -Infinity; over JSON the Wasm
+        // report writes it as null, which normaliseReport turns back.
+        logLikelihood: Number.NEGATIVE_INFINITY,
         individuals: [{ id: 'C', label: 'C', posteriors: [], carrierRisk: 0 }],
       },
     ],
   };
+}
+
+/**
+ * The fixture as JSON crosses the Wasm boundary: the wire still carries the
+ * flat status, which normaliseReport turns back into the feasibility facts.
+ */
+function wireFixture(): string {
+  const report = reportFixture();
+  return JSON.stringify({
+    ...report,
+    modes: report.modes.map((mode) => ({ ...mode, status: modeStatusOf(mode) })),
+  });
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -175,8 +189,8 @@ describe('createSolveHandler', () => {
     expect(messages).toHaveLength(2);
     expect(messages[0]).toEqual({ id: 1, started: true });
     expect(messages[1]).toMatchObject({ id: 1, engine: 'wasm' });
-    expect(messages[1].report).toEqual(reportFixture());
-    expect(messages[1].lean).toBeUndefined();
+    expect(at(messages, 1).report).toEqual(reportFixture());
+    expect(at(messages, 1).lean).toBeUndefined();
   });
 
   it('answers a lean request with only the summary', async () => {
@@ -214,7 +228,7 @@ describe('createSolveHandler', () => {
         ],
       },
     });
-    expect(messages[0].report).toBeUndefined();
+    expect(at(messages, 0).report).toBeUndefined();
   });
 
   it('coalesces a lean burst to the newest position, one solve per frame', async () => {
@@ -255,7 +269,7 @@ describe('createSolveHandler', () => {
     resolvers.shift()?.({ report: reportFixture(), engine: 'typescript' });
     await flush();
     expect(messages.map((message) => message.id)).toEqual([3, 4]);
-    expect(messages[1].engine).toBe('typescript');
+    expect(at(messages, 1).engine).toBe('typescript');
   });
 
   it('coalesces a burst of full requests to the newest queued one', async () => {
@@ -348,17 +362,29 @@ describe('createSolveHandler', () => {
 });
 
 describe('solvePedigree at the Wasm boundary', () => {
-  // These run in order: the module is loaded by the first, and retired by the
-  // third, exactly as it would be in a worker's lifetime.
+  // The Wasm state (loaded, retired) lives in module scope and a retired
+  // module stays retired, so each test imports a fresh copy instead of
+  // inheriting the previous test's state.
+  async function freshWorker(): Promise<typeof import('./solver.worker')> {
+    vi.resetModules();
+    return import('./solver.worker');
+  }
+
+  beforeEach(() => {
+    evaluateWorker.mockReset();
+  });
+
   it('uses the Wasm module when it returns a usable report', async () => {
-    evaluateWorker.mockReturnValue(JSON.stringify(reportFixture()));
+    const { solvePedigree } = await freshWorker();
+    evaluateWorker.mockReturnValue(wireFixture());
     const outcome = await solvePedigree(input);
     expect(outcome.engine).toBe('wasm');
-    expect(outcome.report.modes[0].mode).toBe('AutosomalDominant');
+    expect(at(outcome.report.modes, 0).mode).toBe('AutosomalDominant');
   });
 
   it('sanitises the payload before the module sees it', async () => {
-    evaluateWorker.mockReturnValue(JSON.stringify(reportFixture()));
+    const { solvePedigree } = await freshWorker();
+    evaluateWorker.mockReturnValue(wireFixture());
     await solvePedigree({
       ...input,
       config: { ...DEFAULT_CONFIG, penetrance: 2, allele_freq_q: -1 },
@@ -370,10 +396,11 @@ describe('solvePedigree at the Wasm boundary', () => {
     const payload = JSON.parse(evaluateWorker.mock.calls.at(-1)![0] as string) as PedigreeInput;
     expect(payload.config.penetrance).toBe(1);
     expect(payload.config.allele_freq_q).toBe(0);
-    expect(payload.persons[0].generation).toBeNull();
+    expect(at(payload.persons, 0).generation).toBeNull();
   });
 
   it('retires a module that returns garbage and answers with the reference engine', async () => {
+    const { solvePedigree } = await freshWorker();
     evaluateWorker.mockReturnValue('{}');
     const outcome = await solvePedigree(input);
     expect(outcome.engine).toBe('typescript');

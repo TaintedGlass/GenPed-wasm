@@ -24,6 +24,9 @@
       // media query decides, and an OS change needs no JavaScript.
       (function () {
         try {
+          // Mirrors THEME_STORAGE_KEY in web/src/utils/themePreference.ts:
+          // the two literals must change together, or this pre-paint read
+          // misses the preference the app writes and the wrong theme flashes.
           var preference = localStorage.getItem('genped.theme');
           if (preference === 'light' || preference === 'dark') {
             document.documentElement.dataset.theme = preference;

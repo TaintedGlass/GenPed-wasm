@@ -1,5 +1,6 @@
 import { lazy, startTransition, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PedigreeCanvas, PedigreeKey } from './components/PedigreeCanvas';
+import { at } from './utils/at';
 import { Inspector } from './components/Inspector';
 import { LibraryRail } from './components/LibraryRail';
 import { PresetPicker } from './components/PresetPicker';
@@ -24,15 +25,17 @@ import type { DosageTable } from './genomics/markerEvidence';
 import { buildSnapshot, methodsText, type Redaction } from './repro/export';
 import {
   IconAlert,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconChevronUp,
   IconDownload,
   IconLink,
   IconPencil,
   IconPlus,
-  IconRedo,
   IconReset,
   IconSearch,
-  IconUndo,
-  IconUpload,
+  IconX,
   Logo,
 } from './components/icons';
 import { analyzePedigree, clampConfig } from './engine/genetics';
@@ -52,6 +55,7 @@ import {
 import { DEFAULT_PRESET, PRESETS, type Preset } from './engine/presets';
 import {
   ambiguousPersonIds,
+  canBePartners,
   conflictingPartner,
   coupleFromKey,
   coupleKey,
@@ -121,6 +125,7 @@ import {
   type TabsReadCache,
 } from './utils/tabs';
 import { evaluatePedigree, evaluatePedigreeAsync, evaluatePedigreeLean, loadSolver, solverBackend, SolverDeadlineError, SolverSupersededError, WORKER_THRESHOLD, type LeanUpdate, type SolverBackend } from './wasm/engine';
+import { modeStatusOf } from './utils/modeStatus';
 
 const GenomeWorkspace = lazy(() =>
   import('./components/GenomeWorkspace').then((module) => ({ default: module.GenomeWorkspace })),
@@ -192,6 +197,28 @@ interface PendingAction {
 const clone = <T,>(items: T[]): T[] => items.map((item) => ({ ...item }));
 
 /**
+ * Stable empty fallbacks for the open chart's fields.
+ *
+ * `activeTab?.config ?? emptyChartState().config` allocated a new object on
+ * every render while no chart was open, so every effect listing it as a
+ * dependency re-ran for nothing once the last tab was closed. One shared
+ * identity keeps those effects quiet; none of these is ever mutated.
+ */
+const EMPTY_CONFIG: SolverConfig = emptyChartState().config;
+const EMPTY_MARKERS: DeclaredMarker[] = [];
+const EMPTY_OVERRIDES: Record<string, Point> = {};
+
+/**
+ * The sentence for a declared-marker read that failed.
+ *
+ * A failed read is unknown, not empty: the chart still lists its markers, so
+ * the analysis silently running without them would present a phenotype-only
+ * answer as if it had used the calls. The notice says which one is in effect.
+ */
+const DECLARED_EVIDENCE_READ_FAILED =
+  'Declared marker calls could not be read, so this analysis uses phenotypes only. Edit the chart’s markers or reopen it to retry.';
+
+/**
  * The most people one imported chart may hold.
  *
  * The 100 MB `MAX_IMPORT_BYTES` file cap is the only bound today, and it is
@@ -200,7 +227,8 @@ const clone = <T,>(items: T[]): T[] => items.map((item) => ({ ...item }));
  * sheet no screen can show whole, and solved by peeling an elimination
  * graph whose scope grows with the cast. The solver only switches to the
  * worker at 30 people (`WORKER_THRESHOLD`), so a chart far past that is
- * already expected to be expensive; 1,000 is twenty times that threshold —
+ * already expected to be expensive; 1,000 is over thirty times that
+ * threshold —
  * far beyond any pedigree drawn or solved interactively here (the largest
  * teaching case is a few dozen people) — while still refusing the hostile
  * pick before it can freeze the tab. The single home of the bound is
@@ -291,8 +319,8 @@ export function importedChartFingerprint(persons: Person[], couples: string[]): 
     person.mother_id ?? null,
     person.father_id ?? null,
     person.generation ?? null,
-    person.twin_id ?? null,
-    person.twin_zygosity ?? null,
+    person.twin?.id ?? null,
+    person.twin?.zygosity ?? null,
   ]);
   rows.sort((a, b) => {
     const first = JSON.stringify(a);
@@ -774,7 +802,7 @@ function relabelToGeneration(persons: Person[], id: string): Person[] {
   const generation = computeGenerations(persons).get(id) ?? 0;
   const prefix = `${roman(generation + 1)}-`;
   const used = new Set(persons.filter((p) => p.id !== id).map((p) => p.label));
-  let suffix = Number.parseInt(match[2], 10);
+  let suffix = Number.parseInt(at(match, 2), 10);
   if (!Number.isFinite(suffix) || suffix < 1) suffix = 1;
   while (used.has(`${prefix}${suffix}`)) suffix += 1;
   const label = `${prefix}${suffix}`;
@@ -1034,6 +1062,10 @@ export default function App() {
     } else if (merged !== familyStore) {
       setFamilyStore(merged);
     }
+    // `activeTab` is read for its familyId only, to keep that family active in
+    // the merged store. Depending on it would re-run this whole read-merge-write
+    // on every tab switch and selection change; the stored active id is a
+    // convenience pointer, and the next real library change writes it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [familyStore, familyUnreadable]);
 
@@ -1205,7 +1237,7 @@ export default function App() {
   // A marker becomes evidence only once the user says which allele is the
   // disease allele. The app never infers that from frequency or annotation.
   /** Markers declared as evidence for this chart, in the order they were added. */
-  const declaredMarkers = activeTab?.declaredMarkers ?? [];
+  const declaredMarkers = activeTab?.declaredMarkers ?? EMPTY_MARKERS;
   const setDeclaredMarkers = (next: DeclaredMarker[]) => {
     // Declaring evidence changes the report, so it goes through history: it
     // must make the chart dirty and be undoable like any other edit.
@@ -1255,9 +1287,9 @@ export default function App() {
     });
     return byMarker;
   }, [evidence]);
-  const config = activeTab?.config ?? emptyChartState().config;
+  const config = activeTab?.config ?? EMPTY_CONFIG;
   const focusedMode = activeTab?.focusedMode ?? 'AutosomalDominant';
-  const overrides = activeTab?.overrides ?? {};
+  const overrides = activeTab?.overrides ?? EMPTY_OVERRIDES;
   const sheet = activeTab?.sheet ?? null;
   const selectedId = activeTab?.selectedId ?? null;
   const dirty = activeTab ? isTabDirty(activeTab) : false;
@@ -1312,18 +1344,32 @@ export default function App() {
       try {
         const collected = await collectDeclaredEvidence(genomics.store, declaredMarkers, {
           weighByQuality,
+          // The chart knows each person's sex; without it a homozygous female
+          // X call in a haplotype group is read as a hemizygous male's.
+          sexOf: (personId) => persons.find((person) => person.id === personId)?.sex,
         });
-        if (!cancelled) keep(collected);
+        if (!cancelled) {
+          keep(collected);
+          // A transient failure followed by a good read must not leave its
+          // error notice up: clear only the sentence this effect posted.
+          setNotice((current) =>
+            current?.text === DECLARED_EVIDENCE_READ_FAILED ? null : current,
+          );
+        }
       } catch (error) {
         if (cancelled) return;
         console.warn('A declared marker could not be read as evidence.', error);
-        keep(EMPTY_EVIDENCE);
+        // Keep the previous entry instead of storing EMPTY_EVIDENCE under this
+        // key: empty is a solved answer ("no marker evidence"), the failed read
+        // is unknown. The old entry stays gated by its own key, so it cannot
+        // leak into this chart; the notice says the calls were not used.
+        setNotice({ text: DECLARED_EVIDENCE_READ_FAILED, kind: 'error' });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [declaredEvidenceKey, declaredMarkers, weighByQuality, genomics.store, genomics.dataset]);
+  }, [declaredEvidenceKey, declaredMarkers, weighByQuality, genomics.store, genomics.dataset, persons]);
 
   // The report follows the active tab. What the chart shows about each model
   // (verdict, likelihood, posteriors, conflicts) does not depend on which
@@ -1341,7 +1387,12 @@ export default function App() {
    * slider pull: it gets lean updates while it keeps moving, then one full
    * solve when it settles. Everything else keeps the full path.
    */
-  const lastSolveKeyRef = useRef<{ structure: string; config: string } | null>(null);
+  const lastSolveKeyRef = useRef<{
+    structure: string;
+    config: string;
+    /** Everything but the cast: selection, couples, evidence, tab. */
+    context: string;
+  } | null>(null);
   /** Solver-relevant fields of the last render, to spot a label-only keystroke. */
   const personGeneticsRef = useRef<string | null>(null);
   /** Bumped for every lean request and every committed full report; older lean replies are dropped. */
@@ -1452,16 +1503,27 @@ export default function App() {
         person.obligate_carrier,
         person.mother_id,
         person.father_id,
-        person.twin_id,
-        person.twin_zygosity,
+        person.twin?.id ?? null,
+        person.twin?.zygosity ?? null,
       ]),
     );
     const previousGenetics = personGeneticsRef.current;
     personGeneticsRef.current = geneticsKey;
     const previous = lastSolveKeyRef.current;
-    lastSolveKeyRef.current = { structure: structureKey, config: configKey };
+    // What a label keystroke may change and nothing else: the cast is excluded
+    // (any persons change moves structureKey), so a selection, couple, evidence
+    // or tab change is never mistaken for typing and delayed by the text wait.
+    const contextKey = JSON.stringify({
+      tab: activeTabId,
+      c: couples,
+      e: evidence.records,
+      t: selectedId,
+      tp: targetPartnerId,
+    });
+    lastSolveKeyRef.current = { structure: structureKey, config: configKey, context: contextKey };
     const textOnly =
       previous !== null &&
+      previous.context === contextKey &&
       previous.structure !== structureKey &&
       previous.config === configKey &&
       previousGenetics === geneticsKey;
@@ -1491,9 +1553,12 @@ export default function App() {
      * A solve failed: keep the last report on screen, but mark it stale so no
      * surface presents it as the answer for the chart as it is now.
      */
-    const markStale = () => {
+    const markStale = (deadline = false) => {
       if (cancelled) return;
       setIsComputing(false);
+      // Every failure re-decides the deadline: a later generic failure must
+      // not keep a previous run's "ran past its deadline" banner.
+      setSolveDeadline(deadline);
       setSolveFailure((current) => markSolveFailed(current, activeTabId));
     };
     // A lean pull keeps the last report on screen; a spinner would flicker on
@@ -1516,10 +1581,17 @@ export default function App() {
           : engine === 'wasm' || main === 'wasm'
             ? 'wasm'
             : 'loading';
+      let done = false;
       const commit = () => {
-        // Both the frame and the timer below call this; the report is applied
-        // once because the hash is written on the first commit.
-        if (cancelled) return;
+        // Both the frame and the timer below call this; the first one wins and
+        // cancels the other, so the report is applied (and rendered) once.
+        if (cancelled || done) return;
+        done = true;
+        if (frame) {
+          window.cancelAnimationFrame(frame);
+          frame = 0;
+        }
+        window.clearTimeout(fallback);
         // This full report is newer than any lean reply still in flight.
         leanSeqRef.current += 1;
         shownRef.current = selectionHash;
@@ -1650,8 +1722,7 @@ export default function App() {
           .catch((error) => {
             if (cancelled || error instanceof SolverSupersededError) return;
             console.warn('The background solver failed; keeping the last report.', error);
-            setSolveDeadline(error instanceof SolverDeadlineError);
-            markStale();
+            markStale(error instanceof SolverDeadlineError);
           });
       } else {
         try {
@@ -1748,12 +1819,12 @@ export default function App() {
 
   const focusedReport = report.modes.find((m) => m.mode === focusedMode);
   const conflictIds = focusedReport?.conflicts ?? [];
-  const compatible = report.modes.filter((m) => m.status === 'Compatible').length;
-  const ruledOut = report.modes.filter((m) => m.status === 'RuledOut').length;
+  const compatible = report.modes.filter((m) => modeStatusOf(m) === 'Compatible').length;
+  const ruledOut = report.modes.filter((m) => modeStatusOf(m) === 'RuledOut').length;
   const conditional = report.modes.filter(
-    (m) => m.status === 'PossibleWithIncompletePenetranceOrDeNovo',
+    (m) => modeStatusOf(m) === 'PossibleWithIncompletePenetranceOrDeNovo',
   ).length;
-  const tooComplex = report.modes.filter((m) => m.status === 'TooComplex').length;
+  const tooComplex = report.modes.filter((m) => modeStatusOf(m) === 'TooComplex').length;
   /** The count that leads the screen gets the ink; a zero stays grey. */
   const leadCount = Math.max(compatible, ruledOut, conditional);
 
@@ -1822,6 +1893,13 @@ export default function App() {
     if (value === activeTabIdRef.current) return;
     activeTabIdRef.current = value;
     setActiveTabId(value);
+    // The displayed chart changed without `selectTab`, so its chart-local
+    // state must be dropped exactly as a tab switch drops it: an id kept from
+    // the closed chart could link an unrelated person sharing the id.
+    setTargetPartnerId(null);
+    setLinking(false);
+    setLinkSource(null);
+    setLinkTarget(null);
   };
   /**
    * The one way tabs change.
@@ -2003,31 +2081,38 @@ export default function App() {
   const resetUnreadableStores = () => {
     const storage = defaultStorage();
     let refused = false;
-    if (familyUnreadable) {
+    // No storage is a refusal, not a success: `storage?.removeItem` would
+    // remove nothing, throw nothing, and the guards below would then be
+    // cleared (and open tabs detached) although the unreadable value is
+    // still there.
+    const remove = (key: string): boolean => {
+      if (!storage) {
+        refused = true;
+        return false;
+      }
       try {
-        storage?.removeItem(FAMILY_STORE_KEY);
-        // The library is being discarded: open charts keep their content but
-        // stop claiming a saved entry, and stay "dirty" so closing asks first.
-        // The explicit discard is a local edit: `setTabsNow` ends any merge
-        // suppression by content (`familyId`/`familyDeleted` change).
-        setTabsNow((current) =>
-          current.map((tab) =>
-            tab.familyId ? { ...tab, familyId: null, familyDeleted: true } : tab,
-          ),
-        );
-        setFamilyUnreadable(false);
+        storage.removeItem(key);
+        return true;
       } catch {
         refused = true;
+        return false;
       }
+    };
+    if (familyUnreadable && remove(FAMILY_STORE_KEY)) {
+      // The library is being discarded: open charts keep their content but
+      // stop claiming a saved entry, and stay "dirty" so closing asks first.
+      // The explicit discard is a local edit: `setTabsNow` ends any merge
+      // suppression by content (`familyId`/`familyDeleted` change).
+      setTabsNow((current) =>
+        current.map((tab) =>
+          tab.familyId ? { ...tab, familyId: null, familyDeleted: true } : tab,
+        ),
+      );
+      setFamilyUnreadable(false);
     }
-    if (tabsUnreadable) {
-      try {
-        storage?.removeItem(TABS_STORE_KEY);
-        lastStorageRaw.current = null;
-        setTabsUnreadable(false);
-      } catch {
-        refused = true;
-      }
+    if (tabsUnreadable && remove(TABS_STORE_KEY)) {
+      lastStorageRaw.current = null;
+      setTabsUnreadable(false);
     }
     if (refused) {
       setNotice({
@@ -2092,7 +2177,14 @@ export default function App() {
       // arm suppression, and the next persist would write the survivor back
       // over the deliberate close that caused this event, resurrecting it.
       if (shouldArmMergeSuppression(event.newValue, JSON.stringify(before))) {
-        mergeWriteBack.current = { baseRaw: event.newValue, origin: 'merge', localEdit: false };
+        // A local edit made inside the persist debounce is still pending: keep
+        // its flag, or suppression would skip the very write that carries it
+        // (and a reload would lose the edit).
+        mergeWriteBack.current = {
+          baseRaw: event.newValue,
+          origin: 'merge',
+          localEdit: mergeWriteBack.current.localEdit,
+        };
       }
       const next = mergeTabsFromStorage(
         before,
@@ -2122,7 +2214,13 @@ export default function App() {
       // Same rule as the write-back path: a remotely closed tab's history
       // must not keep its workbench leased for this window's lifetime.
       pruneClosedHistories(next);
-      mergeWriteBack.current = { baseRaw: event.newValue, origin: 'merge', localEdit: false };
+      // Keep a pending local edit armed as one: the merge adoption itself is
+      // not a local edit (S3-1), but it must not overwrite one either.
+      mergeWriteBack.current = {
+        baseRaw: event.newValue,
+        origin: 'merge',
+        localEdit: mergeWriteBack.current.localEdit,
+      };
       // If the active tab was closed elsewhere and this window honoured it,
       // fall back to a remaining tab rather than pointing at a gone one.
       // The fallback is part of this merge, not a local switch: it goes
@@ -2564,7 +2662,7 @@ export default function App() {
     const current = histories.current.get(activeTabId);
     if (!current?.past.length) return;
     const before = [...histories.current.values()];
-    const previous = current.past[current.past.length - 1];
+    const previous = at(current.past, current.past.length - 1);
     histories.current.set(activeTabId, {
       past: current.past.slice(0, -1),
       present: previous,
@@ -2581,7 +2679,8 @@ export default function App() {
     const current = histories.current.get(activeTabId);
     if (!current?.future.length) return;
     const before = [...histories.current.values()];
-    const [next, ...rest] = current.future;
+    const next = at(current.future, 0);
+    const rest = current.future.slice(1);
     histories.current.set(activeTabId, {
       past: [...current.past, current.present].slice(-80),
       present: next,
@@ -2612,12 +2711,16 @@ export default function App() {
    * without the user saying what should happen to them.
    */
   const guardEdits = (label: string, run: (justSaved?: SavedFamily | null) => void) => {
-    if (!activeTab || !isTabDirty(activeTab)) {
+    // Read the refs, not this render: an import reads its file first and asks
+    // afterwards, so by call time the open chart may not be the one this
+    // closure was created with.
+    const tab = tabsRef.current.find((item) => item.id === activeTabIdRef.current) ?? null;
+    if (!tab || !isTabDirty(tab)) {
       run();
       return;
     }
     setSavePromptError(null);
-    setPendingAction({ label, tabId: activeTab.id, run });
+    setPendingAction({ label, tabId: tab.id, run });
   };
 
   /**
@@ -3020,7 +3123,7 @@ export default function App() {
       }
       updateActiveTabId((currentId) => {
         if (currentId !== tabId) return currentId;
-        return remainingTabs.length ? remainingTabs[remainingTabs.length - 1].id : null;
+        return remainingTabs.length ? at(remainingTabs, remainingTabs.length - 1).id : null;
       });
       setTargetPartnerId(null);
       setLinking(false);
@@ -3091,8 +3194,11 @@ export default function App() {
           sheet: null,
           // A preset is not the saved family that tab was showing: keeping
           // its identity would make the next Save overwrite that family and
-          // the genomic workbench would still point at its data.
+          // the genomic workbench would still point at its data. `familyDeleted`
+          // is cleared with it: a tab detached by a deletion would otherwise
+          // stay permanently "unsaved" (and warn on unload) after a preset swap.
           familyId: null,
+          familyDeleted: false,
           workbenchId: newTabId(),
           baseline: { ...state, title: preset.name },
         };
@@ -3103,6 +3209,14 @@ export default function App() {
         setTabsNow(nextTabs);
         releaseHistoryDrops(dropped, nextTabs);
         releaseWorkbenchIfUnused(activeTab.workbenchId, { tabs: nextTabs, families }, justSaved);
+        // The chart was replaced under the same tab id, so `selectTab`'s reset
+        // never runs: link source/target and the partner choice are local to
+        // the old cast, and presets reuse ids like p1 - a stale link source
+        // would connect an unrelated person on the next canvas click.
+        setTargetPartnerId(null);
+        setLinking(false);
+        setLinkSource(null);
+        setLinkTarget(null);
         setNotice({ text: `Loaded “${preset.name}”`, kind: 'ok' });
         return;
       }
@@ -3458,7 +3572,7 @@ export default function App() {
     setLinkSource(null);
     const nextOverrides = { ...overrides };
     delete nextOverrides[id];
-    const twinLeft = persons.some((p) => p.twin_id === id);
+    const twinLeft = persons.some((p) => p.twin?.id === id);
     commitChart({
       persons: persons
         .filter((p) => p.id !== id)
@@ -3468,7 +3582,7 @@ export default function App() {
           father_id: p.father_id === id ? null : p.father_id,
           // A twin pair is symmetric: removing one member clears the other's
           // half of the link instead of leaving a dangling id behind.
-          ...(p.twin_id === id ? { twin_id: null, twin_zygosity: null } : {}),
+          ...(p.twin?.id === id ? { twin: undefined } : {}),
         })),
       couples: couples.filter((key) => {
         // An ambiguous key cannot be read back; keep it rather than delete a
@@ -3481,8 +3595,8 @@ export default function App() {
     });
     setNotice({
       text: twinLeft
-        ? 'Individual removed and the surviving twin link cleared. Undo with Ctrl+Z.'
-        : 'Individual removed. Undo with Ctrl+Z.',
+        ? 'Person removed and the surviving twin link cleared. Undo with Ctrl+Z.'
+        : 'Person removed. Undo with Ctrl+Z.',
       kind: 'ok',
     });
   };
@@ -3525,11 +3639,9 @@ export default function App() {
     if (a === b) return;
     commitChart({
       persons: persons.map((p) =>
-        p.id === a
-          ? { ...p, twin_id: b, twin_zygosity: zygosity }
-          : p.id === b
-            ? { ...p, twin_id: a, twin_zygosity: zygosity }
-            : p,
+        p.id === a || p.id === b
+          ? { ...p, twin: { id: p.id === a ? b : a, zygosity } }
+          : p,
       ),
     });
     const twinA = persons.find((p) => p.id === a);
@@ -3543,9 +3655,7 @@ export default function App() {
   const unlinkTwin = (a: string, b: string) => {
     commitChart({
       persons: persons.map((p) =>
-        p.id === a || p.id === b
-          ? { ...p, twin_id: null, twin_zygosity: null }
-          : p,
+        p.id === a || p.id === b ? { ...p, twin: undefined } : p,
       ),
     });
     setNotice({ text: 'Twin link removed.', kind: 'ok' });
@@ -3669,7 +3779,7 @@ export default function App() {
       patchTab(activeTabId, { selectedId: id });
       const person = persons.find((p) => p.id === id);
       setNotice({
-        text: `${person?.label ?? 'Person'} selected. Click a second person, or choose a one-parent child below.`,
+        text: `${person?.label ?? 'Person'} selected. Click a second person, or add a child of one parent.`,
         kind: 'ok',
       });
       return;
@@ -3735,7 +3845,9 @@ export default function App() {
         // same content, not merely the same name (F8): a different file
         // that shares the title is imported as its own tab.
         const title = baseName || 'Imported chart';
-        const alreadyOpen = tabs.find(
+        // The ref, not this render: the file read above may have outlived the
+        // tab strip this closure saw.
+        const alreadyOpen = tabsRef.current.find(
           (tab) =>
             tab.title === title &&
             !tab.familyId &&
@@ -3747,7 +3859,10 @@ export default function App() {
           return;
         }
         newTab(state, title);
-        setNotice({ text: `Imported ${parsed.persons.length} individuals.`, kind: 'ok' });
+        setNotice({
+          text: `Imported ${parsed.persons.length} ${parsed.persons.length === 1 ? 'person' : 'people'}.`,
+          kind: 'ok',
+        });
       });
     } catch (error) {
       setNotice({
@@ -3766,6 +3881,35 @@ export default function App() {
       return;
     }
     const payload = toPedigreeFile(persons, config, couples);
+    // The JSON writer leaves out an explicit couple that cannot reproduce (two
+    // partners of the same sex), because the reader refuses such a pair. Say so
+    // instead of dropping the link silently, the way the PED export reports its
+    // losses: the file is still written, so this is a note, not an error.
+    const byId = new Map(persons.map((person) => [person.id, person]));
+    const written = new Set(payload.couples.map(([a, b]) => coupleKey(a, b)));
+    const droppedCouples = new Set<string>();
+    for (const key of couples) {
+      const pair = coupleFromKey(key);
+      if (!pair) continue;
+      const [a, b] = pair;
+      if (a === b) continue;
+      const normalized = coupleKey(a, b);
+      if (written.has(normalized) || droppedCouples.has(normalized)) continue;
+      const first = byId.get(a);
+      const second = byId.get(b);
+      if (!first || !second || canBePartners(first.sex, second.sex)) continue;
+      droppedCouples.add(normalized);
+    }
+    if (droppedCouples.size > 0) {
+      setNotice({
+        text: `JSON pedigree exported. ${
+          droppedCouples.size === 1
+            ? 'One partner link was'
+            : `${droppedCouples.size} partner links were`
+        } left out: a couple of the same sex cannot be read back as a biological pairing.`,
+        kind: 'ok',
+      });
+    }
     downloadText(
       `${slug(activeTab?.title ?? 'pedigree')}.json`,
       `${JSON.stringify(payload, null, 2)}\n`,
@@ -3775,14 +3919,17 @@ export default function App() {
   };
 
   /**
-   * Report-derived exports are refused while the report is stale: a methods
-   * paragraph or a reproducibility bundle describing an earlier version of
-   * the chart is worse than no export at all.
+   * Report-derived exports are refused unless the report on screen belongs to
+   * this chart and selection: a methods paragraph or a reproducibility bundle
+   * describing an earlier version of the chart - or the empty report of a tab
+   * that has not solved yet - is worse than no export at all.
    */
   const refuseStaleExport = (): boolean => {
-    if (!reportIsStale) return false;
+    if (!reportIsStale && reportMatchesSelection && report.modes.length > 0) return false;
     setNotice({
-      text: 'The analysis is out of date. Retry it before exporting methods or a reproducibility bundle.',
+      text: reportIsStale
+        ? 'The analysis is out of date. Retry it before exporting methods or a reproducibility bundle.'
+        : 'The analysis for this chart has not finished yet. Wait for it before exporting methods or a reproducibility bundle.',
       kind: 'error',
     });
     return true;
@@ -3837,8 +3984,10 @@ export default function App() {
   const exportPngFile = async () => {
     if (!svgRef.current) return;
     try {
+      // No setExportOpen here: runExport already closed the menu for this
+      // click, and closing again after the async render would shut a menu the
+      // user reopened in the meantime.
       await exportPng(svgRef.current, slug(activeTab?.title ?? 'pedigree'));
-      setExportOpen(false);
     } catch (error) {
       setNotice({
         text: error instanceof Error ? error.message : 'PNG export failed.',
@@ -3856,9 +4005,12 @@ export default function App() {
     }
     const losses = pedRoundTripLosses(persons, config, couples);
     if (losses.length) {
+      // The table is still written - it is the format the user asked for - so
+      // this is not an error. An error notice would stay on screen beside a
+      // successful download, presenting success and failure as one state.
       setNotice({
-        text: `A PED table cannot carry: ${losses.join(' ')} The JSON export keeps everything.`,
-        kind: 'error',
+        text: `PED table exported. ${losses.join(' ')} The JSON export keeps everything.`,
+        kind: 'ok',
       });
     }
     exportPed(persons, `FAM-${slug(activeTab?.title ?? 'pedigree').toUpperCase()}`);
@@ -3870,21 +4022,43 @@ export default function App() {
     try {
       action();
     } finally {
+      // A refused export (stale report) leaves the menu open, and focus on the
+      // trigger outside it would make Escape - handled by the menu - unable to
+      // close it. Close first, then restore focus.
+      setExportOpen(false);
       exportTriggerRef.current?.focus();
     }
   };
 
   // --- Modal behaviour ------------------------------------------------------
   // A dialog takes focus, keeps it, and stops the page scrolling behind it.
-  const modalOpen =
-    Boolean(pendingAction) ||
-    Boolean(renameTarget) ||
-    Boolean(linkTarget) ||
-    quickAddOpen ||
-    paletteOpen ||
-    shortcutsOpen ||
-    (notebookOpen && Boolean(activeTab)) ||
-    importOpen;
+  /**
+   * Which shell dialog is open, by identity, or null.
+   *
+   * The modal effect is keyed on this rather than on a boolean: a palette
+   * command can close the palette and open another dialog in the same event,
+   * and a boolean never changes across that commit - so the effect would not
+   * re-run and the new dialog's first control would never take focus.
+   */
+  const openModal =
+    pendingAction
+      ? 'save-prompt'
+      : renameTarget
+        ? 'rename'
+        : linkTarget
+          ? 'link'
+          : quickAddOpen
+            ? 'quick-add'
+            : paletteOpen
+              ? 'palette'
+              : shortcutsOpen
+                ? 'shortcuts'
+                : notebookOpen && activeTab
+                  ? 'notebook'
+                  : importOpen
+                    ? 'import'
+                    : null;
+  const modalOpen = openModal !== null;
   useEffect(() => {
     const onFocus = (event: FocusEvent) => {
       const target = event.target as HTMLElement | null;
@@ -3928,14 +4102,11 @@ export default function App() {
     // focus on its first control rather than leaving it on the page behind.
     // The notebook is excluded: it traps its own focus (useDialogFocus), and
     // two traps would move focus twice at the wrap-around. Workspace
-    // `.gx-dialog`s likewise own their traps — the evidence wizard hand-
-    // rolls one, the dataset-library delete uses useDialogFocus — so the
-    // shell only traps its own family-modal dialogs plus the import wizard,
-    // which has no trap of its own and relies on this one for containment.
+    // `.gx-dialog`s likewise own their traps - the evidence wizard hand-rolls
+    // one, the dataset-library delete, the notebook and the import wizard use
+    // useDialogFocus - so the shell only traps its own family-modal dialogs.
     const shellDialog = () =>
-      document.querySelector<HTMLElement>(
-        '.family-modal[role="dialog"], .gx-dialog.gx-wizard[role="dialog"]',
-      );
+      document.querySelector<HTMLElement>('.family-modal[role="dialog"]');
     const opened = shellDialog();
     if (opened && !opened.contains(document.activeElement)) {
       opened
@@ -3956,8 +4127,8 @@ export default function App() {
         ),
       ].filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
+      const first = at(focusable, 0);
+      const last = at(focusable, focusable.length - 1);
       // Focus can start outside the dialog (the element that opened it may
       // have unmounted). Pull it back in instead of letting Tab walk the page.
       if (!dialog.contains(document.activeElement)) {
@@ -3975,8 +4146,22 @@ export default function App() {
     };
     document.addEventListener('keydown', onKeyDown, true);
 
+    // A backdrop click closes the dialog, but the browser's mousedown default
+    // would then move focus to <body> *after* the close handler already
+    // restored the opener: the backdrop path ended on the body while the
+    // Escape path returned to the opener. Cancelling the default on the
+    // backdrop itself keeps focus where it was, so the same cleanup restore
+    // is the last word for both paths. Clicks inside the dialog are untouched.
+    const onBackdropMouseDown = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.matches('.modal-backdrop')) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener('mousedown', onBackdropMouseDown, true);
+
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('mousedown', onBackdropMouseDown, true);
       // Releases the shared lock: styles clear and the position restores
       // only when the last holder lets go (rAF included, against the
       // post-close page clamp). A workspace dialog still holding its own
@@ -3998,7 +4183,7 @@ export default function App() {
         // A selector or focus failure must not abort the rest of cleanup.
       }
     };
-  }, [modalOpen]);
+  }, [openModal]);
 
   // --- Keyboard and timers --------------------------------------------------
   useEffect(() => {
@@ -4076,10 +4261,14 @@ export default function App() {
           return;
         }
         if (importOpen) {
-          // The wizard's own close owns the committed-import focus restore
-          // (its opener unmounts on the workspace swap); this fallthrough is
-          // reached only when the wizard's handler did not stop the key.
-          setImportOpen(false);
+          // The wizard owns Escape while it is mounted: its close guards a
+          // busy import and confirms a discard, and its focus hook stops the
+          // key before it reaches this handler. Only while the lazy chunk is
+          // still loading (no dialog in the DOM yet) is there nothing else to
+          // close it, so only then does the shell.
+          if (!document.querySelector('.gx-dialog.gx-wizard[role="dialog"]')) {
+            setImportOpen(false);
+          }
           return;
         }
         if (!typing) {
@@ -4205,7 +4394,13 @@ export default function App() {
     syncThemeColor();
   };
 
-  const warnings = [...new Set(report.warnings)];
+  const warnings = [...new Set(report.warnings)].filter(
+    // Before a chart exists the engine's prompt only repeats the empty-state
+    // copy in solver jargon; the engine still returns it, the banner stays
+    // quiet. This also covers the moment a preset replaces an empty chart,
+    // when the previous (empty) report is still the one in state.
+    (warning) => !warning.startsWith('Add at least two'),
+  );
   const activePreset = activeTab?.presetId
     ? PRESETS.find((p) => p.id === activeTab.presetId) ?? null
     : null;
@@ -4231,8 +4426,14 @@ export default function App() {
     { id: 'new-person', group: 'Chart', label: 'Add a person', run: addPerson },
     { id: 'quick-add', group: 'Chart', label: 'Quick add a family as text', run: () => setQuickAddOpen(true) },
     { id: 'new-chart', group: 'Chart', label: 'New chart', run: () => newTab(emptyChartState(), 'Untitled chart') },
+    {
+      id: 'open-file',
+      group: 'Chart',
+      label: 'Open a chart file (JSON or PED)…',
+      run: () => fileRef.current?.click(),
+    },
     { id: 'save', group: 'Chart', label: 'Save to charts', hint: 'Ctrl+S', run: saveActiveTab },
-    { id: 'link', group: 'Chart', label: linking ? 'Cancel link mode' : 'Link two people', run: toggleLinkMode },
+    { id: 'link', group: 'Chart', label: linking ? 'Cancel link mode' : 'Link people', run: toggleLinkMode },
     { id: 'layout', group: 'Chart', label: 'Reset to the automatic layout', run: () => commitChart({ overrides: {} }, { key: 'layout' }) },
     { id: 'undo', group: 'Chart', label: 'Undo', hint: 'Ctrl+Z', run: undo },
     { id: 'redo', group: 'Chart', label: 'Redo', hint: 'Ctrl+Y', run: redo },
@@ -4289,7 +4490,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <a className="skip-link" href="#ws-panel-Pedigree">
+      <a className="skip-link" href={`#ws-panel-${workspace}`}>
         Skip to chart
       </a>
       <header className="topbar">
@@ -4314,27 +4515,6 @@ export default function App() {
         <div className="topbar-actions">
           <button
             type="button"
-            className="icon-button"
-            onClick={undo}
-            disabled={!history?.past.length}
-            title="Undo (Ctrl+Z)"
-            aria-label="Undo"
-          >
-            <IconUndo />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={redo}
-            disabled={!history?.future.length}
-            title="Redo (Ctrl+Y)"
-            aria-label="Redo"
-          >
-            <IconRedo />
-          </button>
-          <span className="toolbar-divider" aria-hidden />
-          <button
-            type="button"
             className="palette-trigger"
             onClick={() => setPaletteOpen(true)}
             title="Search commands and people (Ctrl+K)"
@@ -4344,14 +4524,6 @@ export default function App() {
             <span>Commands</span>
           </button>
           <ThemeMenu preference={theme} onChange={changeTheme} />
-          <button
-            type="button"
-            className="text-button with-icon"
-            onClick={() => fileRef.current?.click()}
-          >
-            <IconUpload />
-            Open
-          </button>
           <div className="export-wrap">
             <button
               type="button"
@@ -4397,7 +4569,7 @@ export default function App() {
                   <span>config, models, evidence</span>
                 </button>
                 <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: true, withholdGenotypes: true }))}>
-                  Bundle, redacted
+                  Redacted bundle
                   <span>no labels, no calls</span>
                 </button>
                 <button type="button" role="menuitem" onClick={() => runExport(exportPedFile)}>
@@ -4439,6 +4611,7 @@ export default function App() {
         <LibraryRail
           families={families}
           activeFamilyId={activeTab?.familyId ?? null}
+          unreadable={familyUnreadable}
           onOpen={openSavedFamily}
           onRename={(family) => {
             // Record the row this Rename belongs to before focus moves into
@@ -4453,7 +4626,13 @@ export default function App() {
           onDelete={deleteFamily}
           onTogglePin={togglePin}
         />
-        <div className="main-column">
+        {/*
+          The page's one main landmark. The workspaces below keep their
+          tabpanel role, but as sections: an explicit role on <main> replaces
+          the implicit landmark, which left the app with nested tabpanels and
+          no main at all.
+        */}
+        <main className="main-column">
           <div className="main-column-banners">
           {unreadableStoreText && (
             <div className="banner storage-notice" role="alert">
@@ -4466,7 +4645,11 @@ export default function App() {
                 className="text-button"
                 onClick={resetUnreadableStores}
               >
-                Reset library
+                {familyUnreadable
+                  ? tabsUnreadable
+                    ? 'Reset library and tabs'
+                    : 'Reset library'
+                  : 'Reset tabs'}
               </button>
             </div>
           )}
@@ -4505,7 +4688,7 @@ export default function App() {
               const from = current.findIndex((tab) => tab.id === id);
               if (from < 0) return;
               const nextTabs = [...current];
-              const [moved] = nextTabs.splice(from, 1);
+              const moved = at(nextTabs.splice(from, 1), 0);
               const target = Math.max(0, Math.min(nextTabs.length, toIndex));
               nextTabs.splice(target, 0, moved);
               tabsRef.current = nextTabs;
@@ -4523,7 +4706,7 @@ export default function App() {
                 }
               : {})}
           >
-          <main
+          <section
             className="workspace"
             hidden={workspace !== 'Pedigree'}
             id="ws-panel-Pedigree"
@@ -4572,7 +4755,9 @@ export default function App() {
                   ? 'Not stored: this browser refused the save'
                   : dirty || !activeTab?.familyId
                     ? 'Draft kept in this browser'
-                    : 'Saved to charts'}
+                    : familyUnreadable
+                      ? 'Saved charts unreadable'
+                      : 'Saved to charts'}
               </span>
               <WorkspaceInfo kind="pedigree" />
             </div>
@@ -4671,7 +4856,7 @@ export default function App() {
                   title="Click two people to connect them as partners"
                 >
                   <IconLink />{' '}
-                  {linking ? 'Cancel link' : 'Link people'}
+                  {linking ? 'Cancel link mode' : 'Link people'}
                 </button>
                 <button
                   type="button"
@@ -4728,14 +4913,23 @@ export default function App() {
             </div>
           )}
 
-          {persons.length >= 2 && (
-            <div
-              className="verdict-strip"
-              role="status"
-              aria-live="polite"
-              aria-label="Mode summary"
-              aria-busy={isComputing}
-            >
+          {/* The verdict line's slot is reserved even on an empty chart, so
+              loading a preset paints the same-height strip instead of moving
+              the canvas below it. The placeholder is hidden and empty: it has
+              no text for the empty-state assertions to mistake for a verdict. */}
+          <div
+            className={`verdict-strip ${persons.length < 2 ? 'is-placeholder' : ''}`}
+            {...(persons.length >= 2
+              ? {
+                  role: 'status',
+                  'aria-live': 'polite',
+                  'aria-label': 'Mode summary',
+                  'aria-busy': isComputing,
+                }
+              : { 'aria-hidden': true })}
+          >
+            {persons.length >= 2 && (
+              <>
               {/* One line of plain counts, separated by dots: they read as
                   text, not as three buttons. A zero carries no meaning, so it
                   stays grey; only a count above zero earns its colour. */}
@@ -4774,25 +4968,36 @@ export default function App() {
                   stale
                 </span>
               )}
-              <span className="verdict-mode">
-                Showing{' '}
-                <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
+              <span className="verdict-tail">
+                <span className="verdict-mode">
+                  {isComputing ? (
+                    <>
+                      Processing probability ·{' '}
+                      <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
+                    </>
+                  ) : (
+                    <>
+                      Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
+                    </>
+                  )}
+                </span>
+                {isComputing && (
+                  <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
+                    Cancel
+                  </button>
+                )}
               </span>
-              {isComputing && (
-                <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
-                  Cancel
-                </button>
-              )}
-            </div>
-          )}
+              </>
+            )}
+          </div>
 
           {linking && (
             <div className="link-banner" role="status">
               <IconLink />
               <p>
                 {linkSource
-                  ? `${persons.find((p) => p.id === linkSource)?.label ?? 'First person'} selected. Click a second person, or add a child with an unknown other parent.`
-                  : 'Link mode: click the first person, then the second, and choose partners, their baby, or a one-parent child.'}
+                  ? `${persons.find((p) => p.id === linkSource)?.label ?? 'First person'} selected. Click a second person, or add a child of one parent.`
+                  : 'Link mode: click the first person, then the second, and choose how they are related.'}
               </p>
               {linkSource && (
                 <button
@@ -4803,11 +5008,11 @@ export default function App() {
                     cancelLink();
                   }}
                 >
-                  Child of {persons.find((p) => p.id === linkSource)?.label ?? 'this person'} only
+                  Child of {persons.find((p) => p.id === linkSource)?.label ?? 'this person'}
                 </button>
               )}
               <button type="button" className="text-button" onClick={cancelLink}>
-                Cancel
+                Cancel link mode
               </button>
             </div>
           )}
@@ -4868,7 +5073,7 @@ export default function App() {
               })()}
               conflictIds={conflictIds}
               showConflicts={Boolean(
-                focusedReport && focusedReport.status !== 'Compatible',
+                focusedReport && modeStatusOf(focusedReport) !== 'Compatible',
               )}
               onSelect={handleCanvasSelect}
               onMove={(id, x, y) =>
@@ -4886,7 +5091,7 @@ export default function App() {
             />
             {persons.length === 0 && (
               <div className="canvas-empty">
-                <div className="canvas-empty-inner">
+                <div className="empty-state canvas-empty-inner">
                   <h2>This chart is empty</h2>
                   <p>
                     Start from a teaching case, or build a family yourself. The chart stays in
@@ -4897,7 +5102,7 @@ export default function App() {
                       type="button"
                       className="primary-button"
                       onClick={() => {
-                        const starter = PRESETS[0];
+                        const starter = at(PRESETS, 0);
                         openPreset(starter);
                       }}
                     >
@@ -4923,7 +5128,7 @@ export default function App() {
                   title="Dismiss"
                   onClick={() => setCanvasHintHidden(true)}
                 >
-                  ×
+                  <IconX />
                 </button>
               </div>
             )}
@@ -4949,7 +5154,10 @@ export default function App() {
           )}
 
           <div className="chart-footer">
-            {persons.length > 0 ? <PedigreeKey /> : null}
+            {/* The key is always in the DOM: on an empty chart it is an
+                invisible placeholder, so loading a preset does not grow the
+                footer and shrink the canvas under it. */}
+            <PedigreeKey placeholder={persons.length === 0} />
             <div className="chart-zoom">
               <button
                 type="button"
@@ -4971,7 +5179,7 @@ export default function App() {
                   aria-label="Add a column on the left"
                   title="Add a column on the left"
                 >
-                  <IconPlus />
+                  <IconChevronLeft />
                 </button>
                 <button
                   type="button"
@@ -4980,7 +5188,7 @@ export default function App() {
                   aria-label="Add a column on the right"
                   title="Add a column on the right"
                 >
-                  <IconPlus />
+                  <IconChevronRight />
                 </button>
                 <button
                   type="button"
@@ -4989,7 +5197,7 @@ export default function App() {
                   aria-label="Add a row above"
                   title="Add a row above"
                 >
-                  <IconPlus />
+                  <IconChevronUp />
                 </button>
                 <button
                   type="button"
@@ -4998,26 +5206,21 @@ export default function App() {
                   aria-label="Add a row below"
                   title="Add a row below"
                 >
-                  <IconPlus />
+                  <IconChevronDown />
                 </button>
               </div>
             </div>
           </div>
 
-          {isComputing && (
-            <div className="case-note processing-note">
-              <span className="note-label">Solver</span>
-              <p>processing probability …</p>
-            </div>
-          )}
-          </main>
+          </section>
 
-          <main
+          <section
             className="workspace gx-main"
             hidden={workspace !== 'Genomics'}
             id="ws-panel-Genomics"
             role="tabpanel"
             aria-labelledby="ws-tab-Genomics"
+            tabIndex={-1}
           >
             {activeTab && visitedWorkspaces.has('Genomics') && (
               <Suspense fallback={null}>
@@ -5032,18 +5235,19 @@ export default function App() {
             )}
             {!activeTab && (
               <p className="panel-note">
-                Open or create a chart to use the genomic workbench. Genomic data belongs to a
+                Open or create a chart to use the genomic workbench. A dataset belongs to a
                 chart, so there is nothing to import or attach without one.
               </p>
             )}
-          </main>
+          </section>
 
-          <main
+          <section
             className="workspace gx-main"
             hidden={workspace !== 'Inheritance'}
             id="ws-panel-Inheritance"
             role="tabpanel"
             aria-labelledby="ws-tab-Inheritance"
+            tabIndex={-1}
           >
             {visitedWorkspaces.has('Inheritance') && (
               <Suspense fallback={null}>
@@ -5064,9 +5268,9 @@ export default function App() {
               />
             </Suspense>
             )}
-          </main>
+          </section>
           </div>
-        </div>
+        </main>
 
         <div className="inspector-column">
           <Inspector
@@ -5104,7 +5308,10 @@ export default function App() {
             onLinkTwin={linkTwin}
             onUnlinkTwin={unlinkTwin}
             genomicSlot={
-              selected ? (
+              // The Inspector column is display:none in the wide genomic
+              // workspaces; do not keep its hidden GenomicPanel mounted and
+              // querying markers in the background there.
+              workspace === 'Pedigree' && selected ? (
                 <GenomicPanel
                   api={genomics}
                   person={selected}
@@ -5115,24 +5322,39 @@ export default function App() {
           />
           {/* The case note sits at the foot of the analysis column instead of
               under the drawing: at 1440x900 it used to start below the fold,
-              where nobody read it, and it was the last 47px the chart needed. */}
-          <div className="case-note inspector-case-note">
-            <span className="note-label">{activePreset ? 'Case note' : 'Chart note'}</span>
+              where nobody read it, and it was the last 47px the chart needed.
+              It starts collapsed so it does not permanently take 120px of the
+              340px rail; its summary carries the label and the footer counts,
+              and opening it shows the expectation plus the full case blurb. */}
+          <details className="case-note inspector-case-note">
+            <summary className="case-note-summary">
+              <span className="note-label">{activePreset ? 'Case note' : 'Chart note'}</span>
+              <span className="note-meta">
+                {persons.length === 0
+                  ? 'empty chart · schema v1'
+                  : `${persons.length} people · ${report.modes.length} models · schema v1`}
+              </span>
+            </summary>
             <p>
               {activePreset?.expectation ??
                 'Your chart is kept in this browser while it is open. Choose Save to charts to keep it in the library.'}
             </p>
-            <span className="note-meta">
-              {persons.length === 0
-                ? 'empty chart · schema v1'
-                : `${persons.length} people · ${report.modes.length} models · schema v1`}
-            </span>
-          </div>
+            {activePreset && <p className="case-note-blurb">{activePreset.blurb}</p>}
+          </details>
         </div>
       </div>
 
       {importOpen && (
-        <Suspense fallback={null}>
+        // A visible fallback: the shell locks the page for this dialog while
+        // the lazy chunk loads, so `null` would freeze the body behind
+        // nothing, with no Escape path (the wizard is not mounted yet).
+        <Suspense
+          fallback={
+            <div className="modal-backdrop" role="status">
+              <p>Loading the import wizard…</p>
+            </div>
+          }
+        >
           <GenomicImport api={genomics} open={importOpen} onClose={() => setImportOpen(false)} />
         </Suspense>
       )}
@@ -5174,7 +5396,7 @@ export default function App() {
             });
           }
           setQuickAddOpen(false);
-          const added = `${result.persons.length} individual${result.persons.length === 1 ? '' : 's'} added.`;
+          const added = `${result.persons.length} ${result.persons.length === 1 ? 'person' : 'people'} added.`;
           setNotice({
             text: result.warnings.length
               ? `${added} ${result.warnings.length} warning${result.warnings.length === 1 ? '' : 's'}: ${result.warnings[0]}`
@@ -5203,7 +5425,15 @@ export default function App() {
       </footer>
 
       {notebookOpen && Boolean(activeTab) && (
-        <Suspense fallback={null}>
+        // Visible while the lazy editor loads: the shell has already locked
+        // the page for this dialog.
+        <Suspense
+          fallback={
+            <div className="modal-backdrop" role="status">
+              <p>Loading the notebook…</p>
+            </div>
+          }
+        >
           <Notebook
             open={notebookOpen && Boolean(activeTab)}
             chartId={activeTab?.id ?? ''}
@@ -5246,8 +5476,8 @@ export default function App() {
           >
             <h2 id="link-modal-title">How are these two related?</h2>
             <p>
-              {linkPeople.a.label} and {linkPeople.b.label} are both on the chart. Choose what
-              the link means, or make a child of just one of them with an unknown other parent.
+              {linkPeople.a.label} and {linkPeople.b.label} are both on the chart. Choose how
+              they are related, or add a child of one parent.
             </p>
             <div className="link-choices">
               <button
@@ -5271,7 +5501,7 @@ export default function App() {
                   cancelLink();
                 }}
               >
-                <strong>Their baby</strong>
+                <strong>Their child</strong>
                 <span>
                   {linkConflict ??
                     'Add a child whose two parents are both on the chart.'}
@@ -5305,7 +5535,7 @@ export default function App() {
             </div>
             <div className="modal-actions">
               <button type="button" className="text-button" onClick={cancelLink}>
-                Cancel
+                Cancel link mode
               </button>
             </div>
           </div>

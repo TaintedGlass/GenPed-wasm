@@ -7,13 +7,14 @@
 import {
   CALL_STATUSES,
   emptyStatusCounts,
-  hasObservation,
+  isObservedCall,
   type CallRow,
   type CallStatus,
   type GenotypeCall,
   type Marker,
 } from '../types/genomics';
 import { allelesOf } from './markerEvidence';
+import { at } from '../utils/at';
 
 export interface GenomicFilter {
   individualId: string | null;
@@ -97,7 +98,7 @@ export function matchesCall(call: GenotypeCall, marker: Marker | null, filter: G
   if (filter.positionTo !== null && call.position > filter.positionTo) return false;
   if (filter.status !== 'Any' && call.status !== filter.status) return false;
   if (filter.genotype) {
-    if (call.genotype === null) return false;
+    if (!isObservedCall(call)) return false;
     if (normaliseGenotypeKey(call.genotype) !== normaliseGenotypeKey(filter.genotype)) return false;
   }
   if (filter.markerIds && !filter.markerIds.includes(call.markerId)) return false;
@@ -158,7 +159,7 @@ export function sortRows(rows: CallRow[], key: SortKey, dir: SortDir): CallRow[]
       case 'gene':
         return row.call.gene ?? '\uffff';
       case 'genotype':
-        return row.call.genotype ?? '\uffff';
+        return isObservedCall(row.call) ? row.call.genotype : '\uffff';
       case 'status':
         return STATUS_ORDER[row.call.status];
       case 'quality':
@@ -183,11 +184,11 @@ export interface GenotypeSlice {
 export function genotypeDistribution(rows: CallRow[]): GenotypeSlice[] {
   const byGenotype = new Map<string, GenotypeSlice>();
   for (const row of rows) {
-    if (!hasObservation(row.call.status)) continue;
-    const key = normaliseGenotypeKey(row.call.genotype ?? '');
-    const slice = byGenotype.get(key) ?? {
+    if (!isObservedCall(row.call)) continue;
+    const key = normaliseGenotypeKey(row.call.genotype);
+    const slice: GenotypeSlice = byGenotype.get(key) ?? {
       genotype: key,
-      label: formatGenotype(row.call.genotype ?? '') || CALL_STATUSES[0],
+      label: formatGenotype(row.call.genotype) || at(CALL_STATUSES, 0),
       count: 0,
       individualIds: [],
     };

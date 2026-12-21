@@ -37,7 +37,7 @@ A complete, working reference implementation, not a prototype: a framework-agnos
 ## Brand Commitments
 
 - Name: **GenPed** ("GenPed — pedigree workbench"). MIT licensed.
-- The footer carries the standing disclaimer verbatim: *"Educational use only. GenPed models Mendelian and Bayesian inheritance under the assumptions the user sets. It is not a clinical device and must not guide diagnosis, treatment, or reproductive decisions."* plus version, "no telemetry", and the live solver backend name ("Wasm solver" or the TypeScript reference engine).
+- The footer carries the standing disclaimer verbatim: *"Educational use only. GenPed models Mendelian and Bayesian inheritance under the assumptions you set. It is not a clinical device and must not guide diagnosis, treatment, or reproductive decisions."* plus version, "no telemetry", and the live solver backend name ("Wasm solver" or the TypeScript engine).
 - Voice: precise, plain, and honest about limits — statistics and thresholds are reported, verdicts are not invented; limits (memory cap, PED's missing twin column, independent-marker assumption) are stated on screen where they apply.
 
 ## Evidence on Hand

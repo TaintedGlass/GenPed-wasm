@@ -148,11 +148,35 @@ fn rust_engine_matches_the_typescript_reference() {
                 mode.log_likelihood
             );
 
-            // Every individual's genotype distribution.
+            // Every individual's genotype distribution. The expected list is
+            // asserted first: iterating the Rust report alone would never
+            // notice an individual it dropped.
+            let want_individuals = want["individuals"].as_array().unwrap();
+            assert_eq!(
+                mode.individuals.len(),
+                want_individuals.len(),
+                "{name}/{}: individuals length",
+                mode.mode.id()
+            );
+            let mut got_ids: Vec<&str> = mode
+                .individuals
+                .iter()
+                .map(|person| person.id.as_str())
+                .collect();
+            let mut want_ids: Vec<&str> = want_individuals
+                .iter()
+                .map(|person| person["id"].as_str().unwrap())
+                .collect();
+            got_ids.sort_unstable();
+            want_ids.sort_unstable();
+            assert_eq!(
+                got_ids,
+                want_ids,
+                "{name}/{}: individuals ids",
+                mode.mode.id()
+            );
             for person in &mode.individuals {
-                let want_person = want["individuals"]
-                    .as_array()
-                    .unwrap()
+                let want_person = want_individuals
                     .iter()
                     .find(|p| p["id"] == person.id.as_str())
                     .unwrap_or_else(|| panic!("{name}: no expected individual {}", person.id));

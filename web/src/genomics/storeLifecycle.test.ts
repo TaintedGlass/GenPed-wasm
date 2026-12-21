@@ -8,6 +8,7 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { at } from '../utils/at';
 import { applySampleMap, parseGenomicFile } from './import';
 import {
   DB_NAME,
@@ -47,7 +48,7 @@ describe('store: deleting a library dataset', () => {
   it('deletes an unattached dataset and its master rows', async () => {
     const db = new MemoryDatabase();
     const store = await chart(db, 'chart-a');
-    const [record] = await store.listDatasets();
+    const record = at(await store.listDatasets(), 0);
 
     await store.detachDataset();
     const result = await store.deleteDataset(record.id);
@@ -63,7 +64,7 @@ describe('store: deleting a library dataset', () => {
     const db = new MemoryDatabase();
     const chartA = await chart(db, 'chart-a');
     const chartB = new MemoryGenomicStore('chart-b', db);
-    const [record] = await chartA.listDatasets();
+    const record = at(await chartA.listDatasets(), 0);
     await chartB.attachDataset(record.id, { A: 'bob', B: 'eve' });
 
     const refused = await chartB.deleteDataset(record.id);
@@ -78,7 +79,7 @@ describe('store: deleting a library dataset', () => {
     const db = new MemoryDatabase();
     const chartA = await chart(db, 'chart-a');
     const chartB = new MemoryGenomicStore('chart-b', db);
-    const [record] = await chartA.listDatasets();
+    const record = at(await chartA.listDatasets(), 0);
     await chartB.attachDataset(record.id, { A: 'bob', B: 'eve' });
 
     const result = await chartB.deleteDataset(record.id, { detach: true });
@@ -111,8 +112,14 @@ describe('store: garbage collection', () => {
     const db = new MemoryDatabase();
     const kept = await chart(db, 'chart-a', 'kept.csv');
     const loose = await chart(db, 'chart-b', 'loose.csv');
-    const keptRecord = (await kept.listDatasets()).find((record) => record.name === 'kept.csv')!;
-    const looseRecord = (await loose.listDatasets()).find((record) => record.name === 'loose.csv')!;
+    const keptRecord = at(
+      (await kept.listDatasets()).filter((record) => record.name === 'kept.csv'),
+      0,
+    );
+    const looseRecord = at(
+      (await loose.listDatasets()).filter((record) => record.name === 'loose.csv'),
+      0,
+    );
     await loose.detachDataset();
 
     const result = await kept.gcDetached();
@@ -127,7 +134,7 @@ describe('store: garbage collection', () => {
   it('honours the age window', async () => {
     const db = new MemoryDatabase();
     const store = await chart(db, 'chart-a', 'recent.csv');
-    const [recent] = await store.listDatasets();
+    const recent = at(await store.listDatasets(), 0);
     await store.detachDataset();
 
     const old = { ...recent, id: 'ds-old', name: 'old.csv', importedAt: Date.now() - 10 * 24 * 3600_000 };
@@ -160,6 +167,39 @@ describe('store: garbage collection', () => {
     expect(kept.deleted).toEqual([]);
   });
 
+  it('collects a dataset only an orphaned chart attachment still holds (IndexedDB)', async () => {
+    const orphanScope = `${IDB_SCOPE}-gc-orphan`;
+    const liveScope = `${IDB_SCOPE}-gc-live`;
+    const orphan = new IndexedDbGenomicStore(orphanScope);
+    const live = new IndexedDbGenomicStore(liveScope);
+    const applied = await imported();
+    const orphanLoaded = await orphan.replace(applied, {
+      name: 'orphan.csv',
+      sampleMap: { A: 's1', B: 's2' },
+    });
+    const liveLoaded = await live.replace(applied, {
+      name: 'live.csv',
+      sampleMap: { A: 's1', B: 's2' },
+    });
+    const orphanId = orphanLoaded.dataset!.id;
+    const liveId = liveLoaded.dataset!.id;
+
+    const result = await live.gcDetached({ liveScopes: [liveScope] });
+
+    expect(result.deleted).toContain(orphanId);
+    expect(result.deleted).not.toContain(liveId);
+    expect(await live.getDataset(orphanId)).toBeNull();
+    expect(await live.getDataset(liveId)).not.toBeNull();
+    // The orphan attachment and its scoped rows go with the dataset, or they
+    // would dangle and keep naming a chart that no longer exists.
+    expect(await live.attachmentsFor(orphanId)).toEqual([]);
+    expect((await new IndexedDbGenomicStore(orphanScope).load()).attachment).toBeNull();
+    // Without the live list the attachment still counts: the old behaviour.
+    expect((await live.gcDetached()).deleted).not.toContain(liveId);
+
+    await live.deleteDataset(liveId, { detach: true });
+  });
+
   it('does not collect a pre-library record while its chart rows exist (memory)', async () => {
     const db = new MemoryDatabase();
     const legacy = new MemoryGenomicStore(LEGACY_SCOPE, db);
@@ -180,7 +220,7 @@ describe('store: garbage collection', () => {
 describe('store: storedBytes', () => {
   it('records a size for a new import', async () => {
     const store = await chart(new MemoryDatabase(), 'chart-a');
-    const [record] = await store.listDatasets();
+    const record = at(await store.listDatasets(), 0);
     expect(typeof record.storedBytes).toBe('number');
     expect(record.storedBytes).toBeGreaterThan(0);
   });
@@ -201,7 +241,7 @@ describe('store: storedBytes', () => {
     );
     // Pinned, not recomputed: the fixture below is fixed, and a test that
     // repeats the implementation's loop would agree with any loop it has.
-    expect(built.dataset.storedBytes).toBe(1578);
+    expect(built.dataset.storedBytes).toBe(1516);
   });
 
   it('measures UTF-8 bytes, not UTF-16 characters', async () => {
@@ -420,7 +460,10 @@ describe('store: pre-library records', () => {
       name: 'mine.csv',
       sampleMap: { A: 's1', B: 's2' },
     });
-    const [source] = db.calls.filter((call) => call.scope === 'chart-a');
+    const source = at(
+      db.calls.filter((call) => call.scope === 'chart-a'),
+      0,
+    );
     db.calls.push(
       { ...source, id: 'legacy-good', scope: LEGACY_SCOPE },
       {
@@ -439,13 +482,57 @@ describe('store: pre-library records', () => {
     expect((await chartStore.collect(EMPTY_FILTER)).total).toBe(1);
   });
 
+  it('skips a mangled legacy row instead of hanging (IndexedDB)', async () => {
+    const legacyStore = new IndexedDbGenomicStore(LEGACY_SCOPE);
+    await legacyStore.clear();
+    const raw = await openRawDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = raw.transaction('calls', 'readwrite');
+        tx.objectStore('calls').put({
+          ...preLibraryCall(LEGACY_SCOPE),
+          id: 'legacy-mangled',
+          markerId: undefined as unknown as string,
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('seed failed'));
+      });
+    } finally {
+      raw.close();
+    }
+
+    const chartStore = new IndexedDbGenomicStore(`${IDB_SCOPE}-adopt-mangled`);
+    // The IndexedDB skip branch exists because throwing inside the cursor's
+    // onsuccess left the adoption promise pending forever: a resolution here
+    // is the contract.
+    await expect(chartStore.adoptLegacy()).resolves.toBe(0);
+
+    const after = await openRawDb();
+    try {
+      const transaction = after.transaction('calls', 'readonly');
+      const count = await new Promise<number>((resolve, reject) => {
+        const request = transaction
+          .objectStore('calls')
+          .index('scope')
+          .count(IDBKeyRange.only(LEGACY_SCOPE));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('count failed'));
+      });
+      // The mangled row was dropped with its bucket, not left half-moved.
+      expect(count).toBe(0);
+    } finally {
+      after.close();
+    }
+    await chartStore.clear();
+  });
+
   it('drops a stale chart attachment when there is no legacy record to adopt (IndexedDB)', async () => {
     const legacy = new IndexedDbGenomicStore(LEGACY_SCOPE);
     await legacy.clear();
     const scope = `${IDB_SCOPE}-adopt-orphan`;
     const store = new IndexedDbGenomicStore(scope);
     await store.replace(await imported(), { name: 'mine.csv', sampleMap: { A: 's1', B: 's2' } });
-    const [record] = await store.listDatasets();
+    const record = at(await store.listDatasets(), 0);
 
     const raw = await openRawDb();
     try {
@@ -480,9 +567,30 @@ describe('store: pre-library records', () => {
     const fromIdb = await idb.load();
     const fromMemory = await memory.load();
     expect(Object.keys(fromIdb.summaries).sort()).toEqual(Object.keys(fromMemory.summaries).sort());
-    // A declared person with no calls is still identified, on both backends.
+    // A declared person with no calls is still identified, on both backends:
+    // asserting only the IndexedDB side would let a wrong memory value pass.
     expect(fromIdb.summaries.ghost).toMatchObject({ markers: 0, completeness: null });
+    expect(fromMemory.summaries.ghost).toMatchObject({ markers: 0, completeness: null });
     await idb.clear();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Re-importing identical data                                        */
+/* ------------------------------------------------------------------ */
+
+describe('store: re-importing identical data', () => {
+  it('reuses the library record on the IndexedDB backend too', async () => {
+    const store = new IndexedDbGenomicStore(`${IDB_SCOPE}-content-hash`);
+    const applied = await imported();
+    const meta = { name: 'same.csv', sampleMap: { A: 's1', B: 's2' } };
+    const first = await store.replace(applied, meta);
+    const second = await store.replace(applied, meta);
+    // The content fingerprint identifies the dataset: a re-import replaces its
+    // master rows instead of stacking a second record per import.
+    expect(second.dataset?.id).toBe(first.dataset?.id);
+    expect(await store.listDatasets()).toHaveLength(1);
+    await store.deleteDataset(first.dataset!.id, { detach: true });
   });
 });
 
@@ -498,6 +606,43 @@ function openRawDb(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('open failed'));
   });
+}
+
+/**
+ * Make the next cursor request on any object store or index fail.
+ *
+ * fake-indexeddb cannot be handed a live cursor error directly, so the
+ * transaction the request belongs to is aborted on the next microtask: the
+ * pending request then fires the same `onerror` a browser fires, and the
+ * store's own handler runs for real instead of being matched as source text.
+ */
+function abortNextCursor(): () => void {
+  const targets = [IDBObjectStore.prototype, IDBIndex.prototype] as unknown as {
+    openCursor: (...args: unknown[]) => IDBRequest;
+  }[];
+  const originals = targets.map((target) => target.openCursor);
+  targets.forEach((target, index) => {
+    target.openCursor = function (this: unknown, ...args: unknown[]): IDBRequest {
+      const request = at(originals, index).apply(this, args);
+      const transaction = request.transaction;
+      // Swallow the transaction's abort event: the request's onerror is the
+      // behaviour under test, not the abort report.
+      transaction?.addEventListener('abort', () => {});
+      queueMicrotask(() => {
+        try {
+          transaction?.abort();
+        } catch {
+          // The cursor already finished: nothing left to fail.
+        }
+      });
+      return request;
+    };
+  });
+  return () => {
+    targets.forEach((target, index) => {
+      target.openCursor = at(originals, index);
+    });
+  };
 }
 
 /**
@@ -616,33 +761,21 @@ describe('store: concurrent IndexedDB loads', () => {
   });
 
   it('reports a failed marker cursor as truncated instead of a complete result (4d)', async () => {
-    // A live cursor failure cannot be scheduled reliably against
-    // fake-indexeddb: its requests capture `onsuccess` at creation, hand out
-    // a fresh cursor object per step, and advance `continue()` through its
-    // own job queue ahead of any injected error (verified by probing every
-    // injection seam). A real browser surfaces the failure as `onerror` with
-    // an error set, so the honest contract is pinned at the code path: both
-    // cursor walks in `searchMarkerIds` must set `truncated = true` in their
-    // error handler, never resolve silently as complete. This test fails the
-    // moment either site regresses to a bare `resolve()`.
-    const fs = await import('node:fs');
-    const path = await import('node:path');
-    const source = fs.readFileSync(
-      path.join(process.cwd(), 'src/genomics/store.ts'),
-      'utf8',
-    );
-    const search = source.slice(source.indexOf('async searchMarkerIds'));
-    const handlers = [...search.matchAll(/cursorRequest\.onerror\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\};/g)];
-    // Two walks: the exact-key index cursors and the fallback full scan.
-    expect(handlers).toHaveLength(2);
-    for (const [, body] of handlers) {
-      expect(body).toContain('truncated = true');
-      expect(body).toContain('resolve()');
-    }
-    // And the healthy path still returns a complete, untruncated result.
     const scope = `${IDB_SCOPE}-cursor-failure`;
     const store = new IndexedDbGenomicStore(scope);
     await store.replace(await imported(), { name: 'fixture.csv', sampleMap: { A: 's1', B: 's2' } });
+
+    const restore = abortNextCursor();
+    try {
+      const failed = await store.searchMarkerIds('BRCA');
+      // The ids found before the failure stay usable, but the result must say
+      // it was cut short instead of resolving as if every marker was checked.
+      expect(failed.truncated).toBe(true);
+    } finally {
+      restore();
+    }
+
+    // And the healthy path still returns a complete, untruncated result.
     const result = await store.searchMarkerIds('BRCA');
     expect(result.truncated).toBe(false);
     expect(result.ids.sort()).toEqual(['rs1', 'rs2']);
@@ -650,33 +783,23 @@ describe('store: concurrent IndexedDB loads', () => {
     await store.clear();
   });
 
-  it('reports a failed genotypes cursor as a rejection, never a silent partial (FIX-B 6)', async () => {
+  it('rejects a failed genotypes cursor instead of a silent partial (FIX-B 6)', async () => {
     // genotypes() returns a bare string[] - there is no truncated flag to
-    // carry a partial scan honestly in (searchMarkerIds has one; this shape
-    // does not), so a failed cursor must reject. Pinned at the code path for
-    // the same reason as the marker-cursor test above: fake-indexeddb cannot
-    // schedule a live cursor failure. This test fails the moment the handler
-    // returns to a bare `resolve()` that hands partial results back as
-    // complete.
-    const fs = await import('node:fs');
-    const path = await import('node:path');
-    const source = fs.readFileSync(
-      path.join(process.cwd(), 'src/genomics/store.ts'),
-      'utf8',
-    );
-    const start = source.lastIndexOf('async genotypes()');
-    const end = source.indexOf('\n}\n', start);
-    const genotypesBlock = source.slice(start, end === -1 ? undefined : end);
-    const handler = genotypesBlock.match(/cursorRequest\.onerror\s*=\s*\(\)\s*=>\s*([\s\S]*?);\s*\n\s*\}\);/);
-    expect(handler).not.toBeNull();
-    expect(handler![1]).toContain('reject(');
-    expect(handler![1]).not.toContain('resolve()');
-    // And the healthy path still lists every genotype present.
+    // carry a partial scan honestly in - so a failed cursor must reject.
     const scope = `${IDB_SCOPE}-genotypes`;
     const store = new IndexedDbGenomicStore(scope);
     await store.replace(await imported(), { name: 'fixture.csv', sampleMap: { A: 's1', B: 's2' } });
+
+    const restore = abortNextCursor();
+    try {
+      await expect(store.genotypes()).rejects.toThrow();
+    } finally {
+      restore();
+    }
+
     // NT is a NotTested call with no genotype, so it is not listed.
     expect(await store.genotypes()).toEqual(['AA', 'AG', 'CC', 'TT']);
+    await store.clear();
   });
 
   it('retries a failed openDatabase instead of caching the rejection forever (FIX-B 5)', async () => {

@@ -8,27 +8,29 @@
  * the chart importer and the genomic importer refuse at the same size.
  */
 
-/** Largest file read from disk in one import (100 MB). */
+/** Largest file read from disk in one import (100 MiB). */
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 
 /**
- * Largest payload after decompression (256 MB).
+ * Largest payload after decompression (256 MiB).
  *
  * gzip can expand a few kilobytes into gigabytes, so the compressed file's
  * own size is not a bound on what the parser would see.
  */
 export const MAX_IMPORT_TEXT_BYTES = 256 * 1024 * 1024;
 
-const UNITS = ['B', 'KB', 'MB', 'GB'] as const;
+// Binary units: the divisor below is 1024, so the label must say so. A decimal
+// "MB" label on a MiB count understates the limit by ~5%.
+const UNITS = ['B', 'KiB', 'MiB', 'GiB'] as const;
 
-/** A byte count for an error sentence: "12.3 MB", not "12,897,484". */
+/** A byte count for an error sentence: "12.3 MiB", not "12,897,484". */
 export function formatImportBytes(bytes: number): string {
   let value = bytes;
   let unit = 0;
   for (;;) {
     const rounded = unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
-    // The unit is promoted on the rounded value: 1,048,570 bytes is 1024 KB
-    // after rounding, which must print as 1 MB, not 1024 KB.
+    // The unit is promoted on the rounded value: 1,048,570 bytes is 1024 KiB
+    // after rounding, which must print as 1 MiB, not 1024 KiB.
     if (rounded < 1024 || unit === UNITS.length - 1) return `${rounded} ${UNITS[unit]}`;
     value /= 1024;
     unit += 1;

@@ -1,5 +1,7 @@
+import { at, entry } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import { applyMapping, suggestMapping, type ColumnMapping } from './mapping';
+import { callGenotype } from '../types/genomics';
 
 const WIDE_CSV = `rsid,chromosome,position,gene,ref,alt,assembly,II-1,II-2
 rs1,17,43044295,BRCA1,A,G,GRCh38,AG,AA
@@ -162,7 +164,7 @@ describe('applyMapping: table', () => {
       mappingOf({ position: 'pos2' }),
     );
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.markers[0].position).toBe(200);
+    expect(at(outcome.result.markers, 0).position).toBe(200);
   });
 
   it('reads a long table through an explicit sample and genotype mapping', () => {
@@ -173,7 +175,7 @@ describe('applyMapping: table', () => {
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.format).toBe('long');
     expect(outcome.result.samples).toEqual(['p1', 'p2']);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'GG']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG', 'GG']);
   });
 
   it('renames wide sample columns to the labels the user chose', () => {
@@ -229,6 +231,59 @@ describe('applyMapping: table', () => {
     expect(outcome.result.warnings.join(' ')).toMatch(/gene_symbol_missing.*not found/);
   });
 
+  it('keeps integer-like sample labels in header order', () => {
+    // JS enumerates integer-like object keys ascending, so iterating the sample
+    // map would project `10`, `2` as `2`, `10` and contradict the "in file
+    // order" promise. The projection must follow the header.
+    const text = 'chromosome,position,10,2\n1,100,AG,AA\n';
+    const suggestion = suggestMapping(text);
+    const outcome = applyMapping(text, suggestion.mapping);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.samples).toEqual(['10', '2']);
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['10', '2']);
+  });
+
+  it('keeps sample labels that name canonical fields as people', () => {
+    // Written verbatim into the projection header, `gene`, `individual`,
+    // `genotype` and `info` are re-read as fields or metadata: the people
+    // vanish, and individual+genotype even turns the wide table long.
+    const outcome = applyMapping(
+      'chromosome,position,S1,S2,S3,S4\n1,100,AG,AA,CC,GG\n',
+      mappingOf({ samples: { S1: 'gene', S2: 'individual', S3: 'genotype', S4: 'info' } }),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.format).toBe('wide');
+    expect(outcome.result.samples).toEqual(['gene', 'individual', 'genotype', 'info']);
+    expect(outcome.result.calls.map((call) => [call.sample, callGenotype(call)])).toEqual([
+      ['gene', 'AG'],
+      ['individual', 'AA'],
+      ['genotype', 'CC'],
+      ['info', 'GG'],
+    ]);
+  });
+
+  it('refuses a mapped sample or genotype column the header no longer has', () => {
+    // A saved configuration naming a column this file lost must not stay long
+    // and project empty cells: the calls would silently disappear.
+    const noSample = applyMapping('chromosome,position,S1\n1,100,AG\n', mappingOf({
+      sample: 'individual',
+      genotype: 'genotype',
+    }));
+    expect(noSample).toEqual({
+      ok: false,
+      error: 'The sample column “individual” was not found in the header.',
+    });
+
+    const noGenotype = applyMapping('chromosome,position,individual,S1\n1,100,p1,AG\n', mappingOf({
+      sample: 'individual',
+      genotype: 'gt_missing',
+    }));
+    expect(noGenotype).toEqual({
+      ok: false,
+      error: 'The genotype column “gt_missing” was not found in the header.',
+    });
+  });
+
   it('keeps the source header on the result for validation', () => {
     const outcome = applyMapping(WIDE_CSV, mappingOf({}));
     if (!outcome.ok) throw new Error(outcome.error);
@@ -249,7 +304,7 @@ describe('applyMapping: table', () => {
     const comma = applyMapping('chromosome,position,"I,1",S2\n1,100,AG,AA\n', mappingOf({}));
     if (!comma.ok) throw new Error(comma.error);
     expect(comma.result.samples).toEqual(['I,1', 'S2']);
-    expect(comma.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AA']);
+    expect(comma.result.calls.map((call) => callGenotype(call))).toEqual(['AG', 'AA']);
 
     const newline = applyMapping('chromosome,position,"multi\nline"\n1,100,AG\n', mappingOf({}));
     if (!newline.ok) throw new Error(newline.error);
@@ -263,7 +318,7 @@ describe('applyMapping: table', () => {
     const outcome = applyMapping('chromosome,position,__proto__,S2\n1,100,AG,AA\n', mappingOf({}));
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.samples).toEqual(['__proto__', 'S2']);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AA']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG', 'AA']);
   });
 
   it('warns when a repeated header name means its second column cannot be used', () => {
@@ -375,6 +430,20 @@ describe('applyMapping: VCF', () => {
     expect(outcome.result.stats.calls).toBe(outcome.result.calls.length);
     expect(outcome.result.stats.byStatus.Called).toBe(outcome.result.calls.length);
   });
+
+  it('warns when a non-sample override cannot change the fixed VCF layout', () => {
+    const outcome = applyMapping(VCF, mappingOf({ chromosome: 'CHR', quality: 'GQX' }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.warnings.join(' ')).toMatch(
+      /VCF files have a fixed layout; the mapping for chromosome, quality was ignored/,
+    );
+  });
+
+  it('stays quiet when the override names the column the VCF reader already uses', () => {
+    const outcome = applyMapping(VCF, mappingOf({ chromosome: '#CHROM', rsid: 'ID' }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.warnings.join(' ')).not.toMatch(/fixed layout/);
+  });
 });
 
 describe('applyMapping: PLINK .raw', () => {
@@ -382,9 +451,9 @@ describe('applyMapping: PLINK .raw', () => {
     const outcome = applyMapping(PLINK, mappingOf({}));
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.markers[0].id).toBe('rs1');
+    expect(at(outcome.result.markers, 0).id).toBe('rs1');
     expect(outcome.result.samples).toEqual(['S1', 'S2', 'S3']);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AA', 'GG']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG', 'AA', 'GG']);
   });
 
   it('says that variants without coordinates land on chromosome 0', () => {
@@ -407,7 +476,7 @@ describe('applyMapping: PLINK .raw', () => {
       ref: 'A',
       alt: 'G',
     });
-    expect(outcome.result.calls[0].genotype).toBe('AG');
+    expect(callGenotype(at(outcome.result.calls, 0))).toBe('AG');
   });
 
   it('keeps a homozygous single-allele dosage and reports the unnameable rest', () => {
@@ -418,9 +487,9 @@ describe('applyMapping: PLINK .raw', () => {
     if (!outcome.ok) throw new Error(outcome.error);
     const calls = outcome.result.calls;
     const bySample = Object.fromEntries(calls.map((call) => [call.sample, call]));
-    expect(bySample.S1.genotype).toBe('AA');
-    expect(bySample.S2.genotype).toBeNull();
-    expect(bySample.S2.status).toBe('Missing');
+    expect(callGenotype(entry(bySample, 'S1'))).toBe('AA');
+    expect(callGenotype(entry(bySample, 'S2'))).toBeNull();
+    expect(entry(bySample, 'S2').status).toBe('Missing');
     expect(outcome.result.warnings.join(' ')).toMatch(/named only one allele/);
   });
 
@@ -431,9 +500,9 @@ describe('applyMapping: PLINK .raw', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     const bySample = Object.fromEntries(outcome.result.calls.map((call) => [call.sample, call]));
-    expect(bySample.S1.genotype).toBeNull();
-    expect(bySample.S2.genotype).toBeNull();
-    expect(bySample.S3.genotype).toBe('GG');
+    expect(callGenotype(entry(bySample, 'S1'))).toBeNull();
+    expect(callGenotype(entry(bySample, 'S2'))).toBeNull();
+    expect(callGenotype(entry(bySample, 'S3'))).toBe('GG');
   });
 
   it('disambiguates duplicated IID values with the family id', () => {
@@ -443,6 +512,97 @@ describe('applyMapping: PLINK .raw', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.samples).toEqual(['F1:S1', 'F2:S1']);
+  });
+
+  it('gives each coordinate-less PLINK variant its own pseudo-coordinate', () => {
+    // One shared 0:0 sentinel made the parser merge every coordinate-less
+    // variant into the first marker and drop the rest's calls as duplicates.
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE rs1_A rs1_G rs2_C rs2_T\nF1 S1 0 0 1 -9 1 1 2 0\nF2 S2 0 0 2 -9 2 0 0 2\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(
+      outcome.result.markers.map((marker) => [marker.id, marker.chromosome, marker.position]),
+    ).toEqual([
+      ['rs1', '0', 0],
+      ['rs2', '0', 1],
+    ]);
+    expect(outcome.result.calls).toHaveLength(4);
+    expect(
+      Object.fromEntries(
+        outcome.result.calls.map((call) => [`${call.sample}:${call.markerId}`, callGenotype(call)]),
+      ),
+    ).toEqual({ 'S1:rs1': 'AG', 'S1:rs2': 'CC', 'S2:rs1': 'AA', 'S2:rs2': 'TT' });
+  });
+
+  it('does not let a pseudo-coordinate shadow a variant actually named 0:0', () => {
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE 0:0_A rs1_A\nF1 S1 0 0 1 -9 2 2\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers.map((marker) => [marker.id, marker.position])).toEqual([
+      ['0:0', 0],
+      ['rs1', 1],
+    ]);
+    expect(outcome.result.calls.map((call) => [call.markerId, callGenotype(call)])).toEqual([
+      ['0:0', 'AA'],
+      ['rs1', 'AA'],
+    ]);
+  });
+
+  it('reads hex, binary and octal dosage tokens as missing, not as calls', () => {
+    // `Number('0x2')` is 2: a corrupt cell became a confident homozygous call.
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE 1:100:A:G\nF1 S1 0 0 1 -9 0x2\nF2 S2 0 0 1 -9 0b1\nF3 S3 0 0 1 -9 0o1\nF4 S4 0 0 1 -9 2\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const bySample = Object.fromEntries(outcome.result.calls.map((call) => [call.sample, call]));
+    expect(callGenotype(entry(bySample, 'S1'))).toBeNull();
+    expect(entry(bySample, 'S1').status).toBe('Missing');
+    expect(callGenotype(entry(bySample, 'S2'))).toBeNull();
+    expect(callGenotype(entry(bySample, 'S3'))).toBeNull();
+    expect(callGenotype(entry(bySample, 'S4'))).toBe('GG');
+  });
+
+  it('reads the sole allele column, not a plain column written before it', () => {
+    // With `rs1` before `rs1_A`, `group.columns[0]` was the plain column: its
+    // dosages were read and the allele column's silently ignored.
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE rs1 rs1_A\nF1 S1 0 0 1 -9 0 2\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(callGenotype(at(outcome.result.calls, 0))).toBe('AA');
+    expect(outcome.result.warnings.join(' ')).toMatch(/not an allele column/);
+  });
+
+  it('writes a homozygous indel as a canonical pair, never one ambiguous allele', () => {
+    // `AT` + `AT` concatenated is `ATAT`, which reads back as one allele.
+    const outcome = applyMapping(
+      'FID IID PAT MAT SEX PHENOTYPE 1:100:AT:A_A\nF1 S1 0 0 1 -9 0\nF2 S2 0 0 1 -9 2\n',
+      mappingOf({}),
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    const bySample = Object.fromEntries(outcome.result.calls.map((call) => [call.sample, call]));
+    expect(callGenotype(entry(bySample, 'S1'))).toBe('AT/AT');
+    expect(callGenotype(entry(bySample, 'S2'))).toBe('AA');
+  });
+
+  it('warns when a non-sample override cannot change the fixed PLINK layout', () => {
+    const outcome = applyMapping(PLINK, mappingOf({ markerId: 'rs1' }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.warnings.join(' ')).toMatch(
+      /PLINK \.raw files have a fixed layout; the mapping for markerId was ignored/,
+    );
+  });
+
+  it('warns that a wide sample mapping is ignored for PLINK .raw', () => {
+    const outcome = applyMapping(PLINK, mappingOf({ samples: { rs1_A: 'p1' } }));
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.warnings.join(' ')).toMatch(/wide sample mapping was ignored/);
   });
 });
 

@@ -11,9 +11,10 @@
  * half-done.
  */
 import type { Person } from '../types/genetics';
-import type { CallRow, Marker } from '../types/genomics';
+import { isObservedCall, type CallRow, type Marker } from '../types/genomics';
 import { allelesOf } from './markerEvidence';
 import { isAutosome } from './qc';
+import { at } from '../utils/at';
 
 export interface MendelianViolation {
   markerId: string;
@@ -60,10 +61,10 @@ function allelePair(genotype: string | null, marker: Marker | null): [string, st
   const parts = allelesOf(genotype, marker?.ref, marker?.alt);
   if (!parts) return null;
   let pair: [string, string] | null = null;
-  if (parts.length === 2) pair = [parts[0], parts[1]];
+  if (parts.length === 2) pair = [at(parts, 0), at(parts, 1)];
   // A single token is a haploid or unseparated call; read it as a homozygote,
   // as the QC checks do, rather than dropping a real record.
-  else if (parts.length === 1) pair = [parts[0], parts[0]];
+  else if (parts.length === 1) pair = [at(parts, 0), at(parts, 0)];
   if (!pair) return null;
   if (pair[0] === 'N' || pair[1] === 'N') return null;
   return pair;
@@ -89,11 +90,11 @@ export function checkMendel(
   const calls = new Map<string, Map<string, { pair: [string, string]; raw: string }>>();
   for (const row of rows) {
     const { call } = row;
-    if (call.status !== 'Called' || !isAutosome(call.chromosome)) continue;
+    if (!isObservedCall(call) || call.status !== 'Called' || !isAutosome(call.chromosome)) continue;
     const pair = allelePair(call.genotype, row.marker);
     if (!pair) continue;
     const perMarker = calls.get(call.markerId) ?? new Map();
-    perMarker.set(call.individualId, { pair, raw: call.genotype ?? '' });
+    perMarker.set(call.individualId, { pair, raw: call.genotype });
     calls.set(call.markerId, perMarker);
   }
 

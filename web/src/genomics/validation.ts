@@ -5,15 +5,22 @@
  * unreadable genotype is counted, and a source column nobody mapped is named.
  * The caller decides what to do with the report.
  */
-import { hasObservation } from '../types/genomics';
+import { emptyStatusCounts, hasObservation, type CallStatus } from '../types/genomics';
 import type { ParsedImport } from './import';
 import type { ColumnMapping } from './mapping';
+import { allelesOf } from './markerEvidence';
 import { plural } from '../utils/plural';
 
 export interface ImportValidation {
   records: number;
   valid: number;
   missingValues: number;
+  /**
+   * Every call by its status, so "tested, no call" (NoCall), "never tested"
+   * (NotTested) and "missing" stay distinguishable instead of collapsing into
+   * the one `missingValues` number.
+   */
+  byStatus: Record<CallStatus, number>;
   duplicateMarkers: string[];
   invalidGenotypes: number;
   unrecognisedColumns: string[];
@@ -24,13 +31,27 @@ export interface ImportValidation {
 const METADATA_HEADERS = new Set(['filter', 'info', 'format']);
 
 /**
- * A stored genotype: one or two allele groups, each ACGTN, separated by `/`
- * when an indel makes concatenation ambiguous.
+ * A stored genotype: one or two allele groups the evidence reader can split.
+ *
+ * The store keeps any allele the marker names, including symbolic ones
+ * (`<DEL>/A` from a VCF ALT of `<DEL>`), so the grammar is `allelesOf`'s, not an
+ * ACGTN-only regex that called real calls invalid. Each allele must still be a
+ * nucleotide run or one of the marker's own alleles: `failed` and an
+ * unnormalised `0/1` are words, not genotypes.
  */
-function isReadableGenotype(value: string): boolean {
-  if (!/^[ACGTN]+(?:\/[ACGTN]+)?$/i.test(value)) return false;
-  const parts = value.split('/');
-  return parts.every((part) => part.length > 0);
+function isReadableGenotype(
+  value: string,
+  marker?: { ref: string | null; alt: string | null },
+): boolean {
+  const alleles = allelesOf(value, marker?.ref, marker?.alt);
+  if (alleles === null) return false;
+  const reference = marker?.ref?.toUpperCase() ?? '';
+  const alternate = marker?.alt?.toUpperCase() ?? '';
+  return alleles.every(
+    (allele) =>
+      /^[ACGTN]+$/.test(allele) ||
+      (allele !== '' && (allele === reference || allele === alternate)),
+  );
 }
 
 function headerKey(value: string): string {
@@ -58,10 +79,16 @@ function unclaimedColumns(parsed: ParsedImport, mapping: ColumnMapping): string[
   for (const source of Object.keys(mapping.samples)) claimed.add(headerKey(source));
 
   const unrecognised: string[] = [];
+  const seen = new Set<string>();
   for (const column of parsed.columns ?? []) {
     const key = headerKey(column);
     if (!key || claimed.has(key) || METADATA_HEADERS.has(key)) continue;
-    if (!unrecognised.includes(column.trim())) unrecognised.push(column.trim());
+    const label = column.trim();
+    // A Set keeps the scan linear: a 100,000-column header made the
+    // `includes` dedupe quadratic on a file the importer accepts.
+    if (seen.has(label)) continue;
+    seen.add(label);
+    unrecognised.push(label);
   }
   return unrecognised;
 }
@@ -73,7 +100,8 @@ function unclaimedColumns(parsed: ParsedImport, mapping: ColumnMapping): string[
  * partition it. A call is valid when it carries a readable allele pair under a
  * status that observed it, missing when the source had no genotype, and
  * invalid when the genotype is malformed, claims to be called without one, or
- * contradicts a no-call status.
+ * contradicts a no-call status. `byStatus` keeps the three missing states
+ * apart for the caller that renders them.
  */
 export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): ImportValidation {
   const markerCounts = new Map<string, number>();
@@ -84,14 +112,30 @@ export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): Im
     .filter(([, count]) => count > 1)
     .map(([id]) => id);
 
+  // Symbolic alleles (`<DEL>`) are only readable as genotypes when the marker
+  // says they are its own alleles, so keep the first record of each id.
+  const markerById = new Map<string, { ref: string | null; alt: string | null }>();
+  for (const marker of parsed.markers) {
+    if (!markerById.has(marker.id)) markerById.set(marker.id, marker);
+  }
+
+  const byStatus = emptyStatusCounts();
   let valid = 0;
   let missingValues = 0;
   let invalidGenotypes = 0;
   for (const call of parsed.calls) {
-    if (call.genotype === null) {
+    byStatus[call.status] += 1;
+    // Read the stored field without trusting the union: an import can be
+    // hand-built, and the runtime object may carry a genotype the type does
+    // not allow. `in` narrows the typed call and still sees the extra field.
+    const genotype: string | null = 'genotype' in call ? call.genotype : null;
+    if (genotype === null) {
       if (call.status === 'Called' || call.status === 'LowQuality') invalidGenotypes += 1;
       else missingValues += 1;
-    } else if (!isReadableGenotype(call.genotype) || !hasObservation(call.status)) {
+    } else if (
+      !isReadableGenotype(genotype, markerById.get(call.markerId)) ||
+      !hasObservation(call.status)
+    ) {
       // A genotype next to NoCall/NotTested/Missing is a contradiction: the
       // status says nothing was observed, so it is not a usable call.
       invalidGenotypes += 1;
@@ -114,8 +158,13 @@ export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): Im
     );
   }
   if (missingValues > 0) {
+    const breakdown = [
+      byStatus.NoCall > 0 ? `no call ${byStatus.NoCall}` : '',
+      byStatus.NotTested > 0 ? `not tested ${byStatus.NotTested}` : '',
+      byStatus.Missing > 0 ? `missing ${byStatus.Missing}` : '',
+    ].filter((part) => part !== '');
     warnings.push(
-      `${plural(missingValues, 'call')} ${missingValues === 1 ? 'carries' : 'carry'} no genotype (no-call, not tested or missing).`,
+      `${plural(missingValues, 'call')} ${missingValues === 1 ? 'carries' : 'carry'} no genotype (${breakdown.length > 0 ? breakdown.join(', ') : 'no-call, not tested or missing'}).`,
     );
   }
   if (unrecognisedColumns.length > 0) {
@@ -128,6 +177,7 @@ export function validateParsed(parsed: ParsedImport, mapping: ColumnMapping): Im
     records: parsed.calls.length,
     valid,
     missingValues,
+    byStatus,
     duplicateMarkers,
     invalidGenotypes,
     unrecognisedColumns,

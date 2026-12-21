@@ -8,6 +8,7 @@
  * warned about rather than silently modelled.
  */
 import { describe, expect, it } from 'vitest';
+import { at } from '../utils/at';
 import { analyzePedigree, corePhenotypeIds, twinLinks, validatePedigree } from './genetics';
 import {
   DEFAULT_CONFIG,
@@ -60,8 +61,8 @@ function modeReport(
 }
 
 const mzPair = (patch: Partial<Person> = {}): Person[] => [
-  person('T1', 'Male', true, { twin_id: 'T2', twin_zygosity: 'MZ', ...patch }),
-  person('T2', 'Male', false, { twin_id: 'T1', twin_zygosity: 'MZ', ...patch }),
+  person('T1', 'Male', true, { twin: { id: 'T2', zygosity: 'MZ' }, ...patch }),
+  person('T2', 'Male', false, { twin: { id: 'T1', zygosity: 'MZ' }, ...patch }),
 ];
 
 describe('monozygotic twins', () => {
@@ -80,8 +81,9 @@ describe('monozygotic twins', () => {
 
     // With the co-twin's phenotype unrecorded the pair is one genotype with one
     // observation: exactly the one-twin likelihood, 0.81·0.1 + 0.19·0.5 = 0.176.
+    const twinPersons = mzPair();
     const unrecorded = modeReport(
-      [mzPair()[0], { ...mzPair()[1], affected: null }],
+      [at(twinPersons, 0), { ...at(twinPersons, 1), affected: null }],
       solverConfig,
       'AutosomalDominant',
     );
@@ -100,7 +102,7 @@ describe('monozygotic twins', () => {
       modeReport(persons, strict, 'AutosomalDominant').currentFeasible,
     ).toBe(false);
     expect(
-      modeReport([persons[0]], strict, 'AutosomalDominant').currentFeasible,
+      modeReport([at(persons, 0)], strict, 'AutosomalDominant').currentFeasible,
     ).toBe(true);
   });
 });
@@ -110,8 +112,8 @@ describe('dizygotic twins', () => {
     const dz: Person[] = [
       person('F', 'Male', false),
       person('M', 'Female', false),
-      person('T1', 'Male', true, { mother_id: 'M', father_id: 'F', twin_id: 'T2', twin_zygosity: 'DZ' }),
-      person('T2', 'Female', false, { mother_id: 'M', father_id: 'F', twin_id: 'T1', twin_zygosity: 'DZ' }),
+      person('T1', 'Male', true, { mother_id: 'M', father_id: 'F', twin: { id: 'T2', zygosity: 'DZ' } }),
+      person('T2', 'Female', false, { mother_id: 'M', father_id: 'F', twin: { id: 'T1', zygosity: 'DZ' } }),
     ];
     const plain: Person[] = [
       person('F', 'Male', false),
@@ -134,7 +136,7 @@ describe('dizygotic twins', () => {
       expect(withTwins.validAssignments, mode).toBe(withoutTwins.validAssignments);
       withTwins.individuals.forEach((entry, index) => {
         expect(entry.posteriors, `${mode} ${entry.id}`).toEqual(
-          withoutTwins.individuals[index].posteriors,
+          at(withoutTwins.individuals, index).posteriors,
         );
       });
     }
@@ -144,8 +146,8 @@ describe('dizygotic twins', () => {
 describe('twin validation', () => {
   it('downgrades MZ with opposite recorded sexes to DZ, with a warning', () => {
     const persons = [
-      person('T1', 'Male', true, { twin_id: 'T2', twin_zygosity: 'MZ' }),
-      person('T2', 'Female', false, { twin_id: 'T1', twin_zygosity: 'MZ' }),
+      person('T1', 'Male', true, { twin: { id: 'T2', zygosity: 'MZ' } }),
+      person('T2', 'Female', false, { twin: { id: 'T1', zygosity: 'MZ' } }),
     ];
     const { pairs, warnings } = twinLinks(persons);
     expect(warnings).toContain(
@@ -172,14 +174,12 @@ describe('twin validation', () => {
       person('T1', 'Male', true, {
         mother_id: 'M1',
         father_id: 'F1',
-        twin_id: 'T2',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T2', zygosity: 'MZ' },
       }),
       person('T2', 'Male', false, {
         mother_id: 'M2',
         father_id: 'F2',
-        twin_id: 'T1',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T1', zygosity: 'MZ' },
       }),
     ];
     const { pairs, warnings } = twinLinks(persons);
@@ -200,14 +200,12 @@ describe('twin validation', () => {
       person('T1', 'Male', true, {
         mother_id: 'M1',
         father_id: 'F1',
-        twin_id: 'T2',
-        twin_zygosity: 'DZ',
+        twin: { id: 'T2', zygosity: 'DZ' },
       }),
       person('T2', 'Male', false, {
         mother_id: 'M2',
         father_id: 'F2',
-        twin_id: 'T1',
-        twin_zygosity: 'DZ',
+        twin: { id: 'T1', zygosity: 'DZ' },
       }),
     ];
     const { pairs } = twinLinks(persons);
@@ -216,8 +214,8 @@ describe('twin validation', () => {
 
   it('reads an MZ pair with one unknown sex the same in either person order', () => {
     const pair = (unknownFirst: boolean): Person[] => {
-      const t1 = person('T1', 'Unknown', true, { twin_id: 'T2', twin_zygosity: 'MZ' });
-      const t2 = person('T2', 'Male', false, { twin_id: 'T1', twin_zygosity: 'MZ' });
+      const t1 = person('T1', 'Unknown', true, { twin: { id: 'T2', zygosity: 'MZ' } });
+      const t2 = person('T2', 'Male', false, { twin: { id: 'T1', zygosity: 'MZ' } });
       return unknownFirst ? [t1, t2] : [t2, t1];
     };
     const solverConfig = config({ allele_freq_q: 0.1, penetrance: 0.8, phenocopy_rate: 0.05 });
@@ -247,8 +245,8 @@ describe('twin validation', () => {
     // factor to skip is chosen by index, so reversing the cast order must not
     // change a single number.
     const pair = (reversed: boolean): Person[] => {
-      const t1 = person('T1', 'Unknown', true, { twin_id: 'T2', twin_zygosity: 'MZ' });
-      const t2 = person('T2', 'Unknown', false, { twin_id: 'T1', twin_zygosity: 'MZ' });
+      const t1 = person('T1', 'Unknown', true, { twin: { id: 'T2', zygosity: 'MZ' } });
+      const t2 = person('T2', 'Unknown', false, { twin: { id: 'T1', zygosity: 'MZ' } });
       return reversed ? [t2, t1] : [t1, t2];
     };
     const solverConfig = config({ allele_freq_q: 0.1, penetrance: 0.8, phenocopy_rate: 0.05 });
@@ -275,14 +273,12 @@ describe('twin validation', () => {
       person('T1', 'Male', true, {
         mother_id: 'M',
         father_id: 'F',
-        twin_id: 'T2',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T2', zygosity: 'MZ' },
       }),
       person('T2', 'Unknown', false, {
         mother_id: 'M',
         father_id: 'F',
-        twin_id: 'T1',
-        twin_zygosity: 'MZ',
+        twin: { id: 'T1', zygosity: 'MZ' },
       }),
       person('C', 'Male', true, { mother_id: 'T2' }),
     ];
@@ -290,7 +286,7 @@ describe('twin validation', () => {
       'T1 and T2 are recorded as monozygotic twins but have different sexes; read as dizygotic.',
     );
     const asDz = persons.map((entry) =>
-      entry.twin_id ? { ...entry, twin_zygosity: 'DZ' as const } : entry,
+      entry.twin ? { ...entry, twin: { ...entry.twin, zygosity: 'DZ' as const } } : entry,
     );
     const solverConfig = config({ allele_freq_q: 0.1 });
     for (const mode of ['XLinkedRecessive', 'XLinkedDominant', 'YLinked'] as InheritanceMode[]) {
@@ -303,8 +299,8 @@ describe('twin validation', () => {
 
   it('refuses a twin pair that is also a couple', () => {
     const persons = [
-      person('T1', 'Male', true, { twin_id: 'T2', twin_zygosity: 'MZ' }),
-      person('T2', 'Female', false, { twin_id: 'T1', twin_zygosity: 'MZ' }),
+      person('T1', 'Male', true, { twin: { id: 'T2', zygosity: 'MZ' } }),
+      person('T2', 'Female', false, { twin: { id: 'T1', zygosity: 'MZ' } }),
     ];
     const { pairs, warnings } = twinLinks(persons, [['T1', 'T2']]);
     expect(warnings).toContain('T1 and T2 are recorded as twins but also as partners.');
@@ -312,22 +308,22 @@ describe('twin validation', () => {
   });
 
   it('reports self, dangling, one-sided and multiple links', () => {
-    expect(validatePedigree([person('A', 'Male', true, { twin_id: 'A' })])).toContain(
+    expect(validatePedigree([person('A', 'Male', true, { twin: { id: 'A', zygosity: 'MZ' } })])).toContain(
       'A is recorded as their own twin.',
     );
-    expect(validatePedigree([person('A', 'Male', true, { twin_id: 'ghost' })])).toContain(
+    expect(validatePedigree([person('A', 'Male', true, { twin: { id: 'ghost', zygosity: 'MZ' } })])).toContain(
       'A references a twin that is not in the pedigree (ghost).',
     );
     expect(
       validatePedigree([
-        person('A', 'Male', true, { twin_id: 'B' }),
+        person('A', 'Male', true, { twin: { id: 'B', zygosity: 'MZ' } }),
         person('B', 'Male', false),
       ]),
     ).toContain('A is recorded as the twin of B, but B does not record A as a twin.');
     const multiple = [
-      person('A', 'Male', true, { twin_id: 'B' }),
-      person('B', 'Male', false, { twin_id: 'A' }),
-      person('C', 'Male', false, { twin_id: 'B' }),
+      person('A', 'Male', true, { twin: { id: 'B', zygosity: 'MZ' } }),
+      person('B', 'Male', false, { twin: { id: 'A', zygosity: 'MZ' } }),
+      person('C', 'Male', false, { twin: { id: 'B', zygosity: 'MZ' } }),
     ];
     expect(validatePedigree(multiple)).toContain(
       'B is recorded as the twin of more than one person (A, C).',
@@ -340,8 +336,8 @@ describe('twin validation', () => {
     // unrelated as two strangers, and their phenotypes must not bias the
     // model comparison.
     const dz = [
-      person('T1', 'Male', true, { twin_id: 'T2', twin_zygosity: 'DZ' }),
-      person('T2', 'Female', false, { twin_id: 'T1', twin_zygosity: 'DZ' }),
+      person('T1', 'Male', true, { twin: { id: 'T2', zygosity: 'DZ' } }),
+      person('T2', 'Female', false, { twin: { id: 'T1', zygosity: 'DZ' } }),
     ];
     expect([...corePhenotypeIds(dz)]).toEqual([]);
     // MZ twins share one genotype, so they are one connected unit.
@@ -350,8 +346,8 @@ describe('twin validation', () => {
 
   it('does not warn about a valid DZ pair of opposite sexes', () => {
     const persons = [
-      person('T1', 'Male', true, { twin_id: 'T2', twin_zygosity: 'DZ' }),
-      person('T2', 'Female', false, { twin_id: 'T1', twin_zygosity: 'DZ' }),
+      person('T1', 'Male', true, { twin: { id: 'T2', zygosity: 'DZ' } }),
+      person('T2', 'Female', false, { twin: { id: 'T1', zygosity: 'DZ' } }),
     ];
     expect(twinLinks(persons).warnings).toEqual([]);
     expect(twinLinks(persons).pairs).toEqual([{ a: 'T1', b: 'T2', zygosity: 'DZ' }]);

@@ -5,6 +5,7 @@
  * produced. These tests pin the round trip, the clamping, and the refusal to
  * trust anything a previous version (or a person with a text editor) stored.
  */
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import {
   EVIDENCE_CONFIGURATIONS_STORE_KEY,
@@ -66,7 +67,7 @@ describe('saved evidence configurations', () => {
     const loaded = loadEvidenceConfigurations(storage);
     expect(loaded).toHaveLength(1);
     expect(loaded[0]).toEqual(saved);
-    expect(loaded[0].drafts.map((entry) => entry.markerId)).toEqual(['rs334', 'rs1801133']);
+    expect(at(loaded, 0).drafts.map((entry) => entry.markerId)).toEqual(['rs334', 'rs1801133']);
   });
 
   it('clamps drafts on the way in, so a reload reads what was written', () => {
@@ -76,8 +77,8 @@ describe('saved evidence configurations', () => {
       storage,
     );
     const loaded = loadEvidenceConfigurations(storage);
-    expect(loaded[0].drafts[0].errorRate).toBe(0.5);
-    expect(loaded[0].drafts[0].minQuality).toBe(0);
+    expect(at(at(loaded, 0).drafts, 0).errorRate).toBe(0.5);
+    expect(at(at(loaded, 0).drafts, 0).minQuality).toBe(0);
   });
 
   it('never stores a person-level outcome that reached the draft', () => {
@@ -94,7 +95,7 @@ describe('saved evidence configurations', () => {
     expect(storage.text).not.toContain('p1');
     expect(storage.text).not.toContain('noUsableCall');
     const loaded = loadEvidenceConfigurations(storage);
-    expect(Object.keys(loaded[0].drafts[0]).sort()).toEqual([
+    expect(Object.keys(at(at(loaded, 0).drafts, 0)).sort()).toEqual([
       'diseaseAllele',
       'errorRate',
       'markerId',
@@ -143,7 +144,7 @@ describe('saved evidence configurations', () => {
     const loaded = loadEvidenceConfigurations(storage);
     expect(loaded).toHaveLength(1);
     expect(loaded[0]).toEqual(saved);
-    expect(loaded[0].drafts).toEqual([]);
+    expect(at(loaded, 0).drafts).toEqual([]);
   });
 
   it('drops entries that do not name a marker and an allele, and duplicate ids', () => {
@@ -168,9 +169,9 @@ describe('saved evidence configurations', () => {
     });
     const loaded = loadEvidenceConfigurations(memoryStorage(stored));
     expect(loaded.map((entry) => entry.id)).toEqual(['a', 'b']);
-    expect(loaded[0].name).toBe('keep');
-    expect(loaded[1].name).toBe('Untitled configuration');
-    expect(loaded[1].drafts.map((entry) => entry.markerId)).toEqual(['rs1']);
+    expect(at(loaded, 0).name).toBe('keep');
+    expect(at(loaded, 1).name).toBe('Untitled configuration');
+    expect(at(loaded, 1).drafts.map((entry) => entry.markerId)).toEqual(['rs1']);
   });
 
   it('deletes one configuration and leaves the rest', () => {

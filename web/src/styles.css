@@ -53,7 +53,12 @@
      3.57:1 and 3.29:1 in dark. */
   --line-control: light-dark(#71857a, #6b786f);
   --accent: light-dark(#0d5f4c, #74d7b8);
-  --accent-soft: light-dark(#d8e8e0, #1f3a32);
+  /* Two tints, two meanings: accent-soft is interactive state (cool teal),
+     ok-soft is a positive verdict (warmer green). They used to sit 1/255
+     apart per channel, so status, inheritance mode and selection shared one
+     pale green. Both keep their text pairs above AA (accent on accent-soft
+     5.87:1 light / 7.31:1 dark; ok on ok-soft 5.24:1 / 7.90:1). */
+  --accent-soft: light-dark(#d3e6e2, #1c3833);
   --accent-line: light-dark(#a8c6ba, #35604f);
   --accent-deep: light-dark(#0b5243, #95e4c9);
   --alert: light-dark(#a51b33, #ff9daa);
@@ -67,7 +72,7 @@
   --warn-line: light-dark(#dcc79c, #5e4b23);
   --warn-deep: light-dark(#5c3e00, #f2d297);
   --ok: light-dark(#146b4f, #86dab0);
-  --ok-soft: light-dark(#d7e9df, #1d3529);
+  --ok-soft: light-dark(#dcecd7, #24351f);
   /* One radius scale. Inner corners are outer minus the padding between them,
      so a 4px control inside a 12px panel needs no extra rule. */
   --r-xs: 4px; /* controls, badges, keycaps, segments */
@@ -86,6 +91,14 @@
   --fs-md: 0.875rem;
   --fs-lg: 1.0625rem;
   --fs-xl: 1.375rem;
+  /* One line height per size step, so the same step cannot render at two
+     heights in two components. */
+  --lh-2xs: 1.3;
+  --lh-xs: 1.4;
+  --lh-sm: 1.45;
+  --lh-md: 1.45;
+  --lh-lg: 1.25;
+  --lh-xl: 1.2;
   /* Spacing, 4px base. Use the step nearest the intent, not the exact old
      value: the point is one rhythm, not pixel archaeology. */
   --sp-1: 4px;
@@ -121,16 +134,19 @@
   --z-modal: 1000;
   --rail-head-h: 82px;
   /* Breakpoints, documented because a custom property cannot be used in an
-     @media condition: 460 (phone), 680, 720 (teaching-case menu docks),
-     780, 840 (single column), 900, 1120, 1320 (shell tightens), plus
-     max-height 800 and print. Adding one means adding it to this list. */
+     @media condition: 380 (theme menu anchor), 460 (phone), 680, 720
+     (teaching-case menu docks), 780, 840 (single column), 900, 1120, 1320
+     (shell tightens), plus max-height 800 and print. Adding one means adding
+     it to this list. */
   /* The self-hosted faces are Latin subsets: they have no ᵃ ᴬ φ ≥ ≤. The
-     fallbacks after them are symbol-capable system families (DejaVu and Noto
-     ship the scientific glyphs on Linux), so a missing glyph is borrowed from
-     the next family instead of rendering as tofu. The subsets themselves are
-     not rebuilt here: their source fonts are not in the repository. */
-  --sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "DejaVu Sans", "Noto Sans", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+     fallbacks after them are symbol-capable system families (Segoe UI Symbol,
+     Apple Symbols, DejaVu and Noto ship symbol/Greek glyphs), so a missing
+     glyph is borrowed from the next family instead of rendering as tofu. The
+     source font files are not in the repository, so the subsets are shipped
+     as-is and the fallbacks state that limit: a machine with none of these
+     families may still draw a missing glyph as a box. */
+  --sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Segoe UI Symbol", "Apple Symbols", Roboto, Helvetica, Arial, "DejaVu Sans", "Noto Sans", "Noto Sans Symbols2", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Noto Sans Symbols2", monospace;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   /* The saved-chart rail. One value, so a workspace that hides the Inspector
      does not make the rail jump 8px sideways. The breakpoints below tighten
@@ -164,7 +180,7 @@ body {
   background-color: var(--ground);
   font-family: var(--sans);
   font-size: var(--fs-md);
-  line-height: 1.45;
+  line-height: var(--lh-md);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -191,9 +207,19 @@ button:disabled {
   opacity: 0.38;
 }
 
-:focus-visible {
+/* Programmatic focus (a dialog's heading or section with tabindex="-1") is not
+   an interactive target: the ring would make a heading read as an editable
+   field. Real controls keep the shared ring. */
+:focus-visible:not([tabindex='-1']) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Removing the shared ring is not enough: Chrome still paints its own focus
+   ring on a programmatically focused heading or section unless the outline is
+   explicitly cleared. */
+[tabindex='-1']:focus-visible {
+  outline: none;
 }
 
 input {
@@ -273,7 +299,7 @@ input {
 .brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.1;
+  line-height: var(--lh-md);
 }
 
 .brand-text .brand-name {
@@ -281,11 +307,12 @@ input {
   font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: var(--track);
-  line-height: 1.1;
+  line-height: var(--lh-lg);
 }
 
 .brand-text span {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -316,19 +343,13 @@ input {
   color: var(--ink);
 }
 
-.toolbar-divider {
-  width: 1px;
-  height: 20px;
-  background: var(--line);
-  margin: 0 8px;
-}
-
 .text-button {
   border: 1px solid transparent;
   background: transparent;
   padding: 4px 8px;
   border-radius: var(--r-xs);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   letter-spacing: var(--track-label);
   color: var(--ink-soft);
 }
@@ -361,9 +382,9 @@ input {
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--ink-soft);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   letter-spacing: var(--track-label);
-  line-height: 1.2;
+  line-height: var(--lh-sm);
   transition: background 120ms var(--ease), color 120ms var(--ease),
     border-color 120ms var(--ease), transform 120ms var(--ease);
 }
@@ -403,18 +424,18 @@ input {
   padding: var(--sp-1);
   z-index: var(--z-menu);
   display: grid;
-  gap: 2px;
+  gap: var(--sp-1);
   animation: menu-in 180ms var(--ease);
 }
 
 @keyframes menu-in {
   from {
     opacity: 0;
-    transform: translateY(-5px);
+    translate: 0 -5px;
   }
   to {
     opacity: 1;
-    transform: none;
+    translate: 0 0;
   }
 }
 
@@ -422,18 +443,20 @@ input {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: var(--sp-1);
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
   padding: 8px 12px;
   text-align: left;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .export-menu button span {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   letter-spacing: var(--track-label);
 }
@@ -488,7 +511,8 @@ input {
   background: var(--accent);
   color: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   transform: translateY(-200%);
 }
 
@@ -542,19 +566,22 @@ input {
   font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: var(--track-label);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
 .library-head span {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
 
 .preset-tag {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   text-align: center;
   padding: 4px 0;
@@ -574,21 +601,21 @@ input {
 .preset-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-1);
   min-width: 0;
 }
 
 .preset-name {
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: var(--track);
-  line-height: 1.25;
+  line-height: var(--lh-sm);
   color: var(--ink);
 }
 
 .preset-blurb {
-  font-size: 0.75rem;
-  line-height: 1.35;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -623,10 +650,9 @@ input {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--r-circle);
   background: transparent;
   color: var(--ink);
-  line-height: 1;
   cursor: pointer;
 }
 
@@ -641,18 +667,18 @@ input {
   /* Its own ground, so the cursive i does not sit on the dotted canvas. */
   background: var(--paper);
   border: 1px solid var(--muted);
-  border-radius: 50%;
-  font-family: ui-serif, Georgia, 'Times New Roman', serif;
-  font-size: 0.6875rem;
+  border-radius: var(--r-circle);
+  font-family: var(--sans);
+  font-size: var(--fs-2xs);
   font-style: italic;
-  line-height: 1;
+  line-height: var(--lh-2xs);
   transition: border-color 120ms var(--ease), color 120ms var(--ease);
 }
 
 .info-button:hover .info-glyph,
 .info-button[aria-expanded='true'] .info-glyph {
-  border-color: var(--accent-line);
-  color: var(--accent-line);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .info-button:focus-visible {
@@ -688,8 +714,8 @@ input {
   border-radius: var(--r-sm);
   background: var(--paper);
   color: var(--ink-soft);
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   text-align: left;
 }
 
@@ -700,7 +726,8 @@ input {
 .info-panel h5,
 .info-panel .info-panel-title {
   margin: 12px 0 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 500;
   color: var(--ink);
 }
@@ -741,10 +768,14 @@ input {
 
 .case-index {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   letter-spacing: var(--track-label);
   white-space: nowrap;
+  /* "Teaching case" and "Your chart" reserve the same column so loading a
+     preset does not move the blurb beside it. */
+  min-width: 97px;
 }
 
 
@@ -766,7 +797,8 @@ input {
   /* WCAG 2.2 target size: this button is used everywhere, so it never dips
      below the 24px minimum, actions in dense panels included. */
   min-height: 24px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track);
   color: var(--ink-soft);
   border-radius: var(--r-xs);
@@ -823,12 +855,14 @@ input {
 
 .small-button.danger {
   color: var(--alert);
-  border-color: var(--alert-line);
+  /* The button's only boundary: --alert-line is 1.66:1 on paper, --alert
+     clears 3:1 in both themes. */
+  border-color: var(--alert);
 }
 
 .small-button.danger:hover {
   background: var(--alert-soft);
-  border-color: var(--alert-line);
+  border-color: var(--alert);
 }
 
 .verdict-strip {
@@ -850,14 +884,15 @@ input {
   align-items: center;
   gap: var(--sp-2);
   margin: 12px 0;
-  padding: 10px 12px;
+  padding: var(--sp-2) var(--sp-3);
   /* A full border and a tint, not a side tab: the banner is a block, not a
      card with an accent edge. */
   border: 1px solid var(--warn-line);
   border-radius: var(--r-sm);
   background: var(--warn-soft);
   color: var(--warn-deep);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .stale-banner p {
@@ -871,12 +906,12 @@ input {
 
 .stale-note {
   margin: 0 12px 8px;
-  padding: 8px 10px;
+  padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--warn-line);
   background: var(--warn-soft);
   color: var(--warn-deep);
-  font-size: 0.75rem;
-  line-height: 1.45;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 /* Three counts, read as one line of text. A tinted pill per count made every
@@ -899,13 +934,15 @@ input {
   display: inline-flex;
   align-items: baseline;
   gap: var(--sp-2);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--muted);
 }
 
 .chip-count {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -914,7 +951,8 @@ input {
 /* The count that leads the screen is the one number that matters here, so it is
    the one that gets the ink and a size step. */
 .summary-chip.is-lead .chip-count {
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--ink);
 }
 
@@ -945,9 +983,10 @@ input {
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: right;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
-  padding-right: 2px;
+  padding-right: var(--sp-1);
 }
 
 .verdict-mode strong {
@@ -963,8 +1002,8 @@ input {
   background: var(--accent-soft);
   color: var(--accent);
   padding: 8px 12px;
-  font-size: 0.8125rem;
-  line-height: 1.4;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .link-banner p {
@@ -1040,10 +1079,16 @@ input {
 .case-blurb {
   flex: 0 1 auto;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  /* Fixed at two lines whether the blurb is short or long: the chart head
+     keeps the same height when a preset replaces the empty chart, and the
+     full sentence is also in the Case note disclosure and the title. */
+  min-height: 2.9em;
   color: var(--muted);
 }
 
@@ -1053,22 +1098,28 @@ input {
 
 .chart-owner {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
-  padding: 2px 8px;
+  padding: 4px 8px;
   border: 1px solid var(--accent-line);
   border-radius: var(--r-xs);
   background: var(--accent-soft);
   color: var(--accent);
+  /* A stable box width keeps the owner row from shifting sideways when a
+     preset swaps CUSTOM for a short tag such as TRIO. */
+  min-width: 63px;
+  text-align: center;
 }
 
 .notes-chip {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
   background: transparent;
@@ -1122,7 +1173,7 @@ input {
   font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 1.15;
+  line-height: var(--lh-xl);
   text-align: left;
   color: var(--ink);
   background: transparent;
@@ -1165,7 +1216,7 @@ input {
   font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 1.15;
+  line-height: var(--lh-xl);
   color: var(--ink);
   background: transparent;
   border: 0;
@@ -1202,7 +1253,8 @@ input {
 .autosave-note {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
   white-space: nowrap;
@@ -1246,7 +1298,8 @@ input {
   padding: 8px 12px;
   border-left: 2px solid var(--line-strong);
   background: var(--panel);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
@@ -1268,7 +1321,8 @@ input {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1304,7 +1358,7 @@ input {
   justify-content: space-between;
   gap: var(--sp-3);
   flex-wrap: nowrap;
-  padding: 6px 0 2px;
+  padding: var(--sp-1) 0;
   border-top: 1px solid var(--line);
   margin-top: 0;
 }
@@ -1314,6 +1368,13 @@ input {
 .chart-footer .ped-key {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* On an empty chart the key is rendered invisible to reserve exactly the
+   height its legend takes once people exist; loading a preset then never
+   shifts the canvas or the footer. */
+.ped-key.is-placeholder {
+  visibility: hidden;
 }
 
 
@@ -1326,8 +1387,12 @@ input {
   gap: var(--sp-2);
 }
 
+/* One 28px control height for the whole footer row: the Zoom button, the
+   grow buttons and the canvas zoom chip all read as one size of control. */
 .chart-zoom .small-button {
-  min-height: 26px;
+  min-height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 
@@ -1344,8 +1409,8 @@ input {
   height: 28px;
   padding: 0;
   font-family: var(--mono);
-  font-size: 0.75rem;
-  line-height: 1;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
   background: var(--paper);
   border: 1px solid var(--line-control);
@@ -1443,12 +1508,13 @@ input {
   font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
+  line-height: var(--lh-xl);
 }
 
 .family-modal > p {
   margin: 0 0 16px;
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
@@ -1462,7 +1528,8 @@ input {
 
 .family-modal .form-error {
   margin: -8px 0 12px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--alert);
 }
 
@@ -1498,13 +1565,14 @@ input {
 }
 
 .link-choice strong {
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink);
 }
 
 .link-choice span {
-  font-size: 0.75rem;
-  line-height: 1.35;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1526,7 +1594,8 @@ input {
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   background: var(--panel);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1548,18 +1617,26 @@ input {
   background: var(--accent);
   color: var(--paper);
   padding: 8px 12px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 500;
   border-radius: var(--r-xs);
 }
 
-.primary-button:hover {
+.primary-button:hover:not(:disabled) {
   background: var(--accent-deep);
   border-color: var(--accent-deep);
 }
 
+/* A disabled primary keeps a readable control instead of a 0.38 ghost:
+   paper-on-accent composites to 1.33:1 there, which reads as broken rather
+   than unavailable. The neutral fill keeps the boundary (--line-control at
+   3.58:1 on panel) and the label at 5.8:1. */
 .primary-button:disabled {
-  opacity: 0.38;
+  opacity: 1;
+  background: var(--panel);
+  border-color: var(--line-control);
+  color: var(--muted);
   cursor: not-allowed;
 }
 
@@ -1578,7 +1655,9 @@ input {
   padding: 4px 8px;
   background: color-mix(in srgb, var(--paper) 96%, transparent);
   border: 1px solid var(--line);
-  border-radius: var(--r-xs);
+  /* 8px outer against a 4px inner and a 4px inset: the corners stay
+     concentric instead of the nesting flattening to the same 4px. */
+  border-radius: var(--r-sm);
   box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--shadow-ink) 15%, transparent);
   z-index: var(--z-canvas);
 }
@@ -1610,7 +1689,8 @@ input {
 
 .zoom-level {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
   color: var(--ink-soft);
   min-width: 42px;
@@ -1646,13 +1726,15 @@ input {
 
 .zoom-mode-prompt p {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 500;
   color: var(--ink);
 }
 
 .zoom-mode-prompt span {
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -1674,8 +1756,8 @@ input {
   background: var(--warn-soft);
   color: var(--warn-deep);
   padding: 8px 12px;
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .banner p {
@@ -1707,6 +1789,19 @@ input {
   touch-action: none;
 }
 
+/* SVG text takes its size from a presentation attribute (11 for the fixed
+   generation and sex labels, 12 scaled by the render for member labels), so
+   it cannot inherit a paired ramp from a class rule. Pin the two steps the
+   canvas assigns to their own pair; line-height does not lay out SVG text,
+   but an inherited HTML height would still be an off-ramp value. */
+svg text[font-size='11'] {
+  line-height: var(--lh-2xs);
+}
+
+svg text[font-size='12'] {
+  line-height: var(--lh-xs);
+}
+
 .ped-node {
   cursor: grab;
 }
@@ -1735,6 +1830,7 @@ input {
   font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: var(--track);
+  line-height: var(--lh-sm);
 }
 .top-ranked-mode .mode-row {
   /* A rank marker that costs no layout: the row keeps the same width as the
@@ -1746,7 +1842,8 @@ input {
   gap: var(--sp-2);
   margin: 12px 0;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 .individual-options {
   display: flex;
@@ -1770,10 +1867,12 @@ input {
   cursor: pointer;
   font-weight: 600;
 }
-.evidence-expansion p { margin: var(--sp-2) 0 0; line-height: 1.5; }
+.evidence-expansion p { margin: var(--sp-2) 0 0; line-height: var(--lh-sm); }
 .genotype-name, .posterior-value { white-space: nowrap; }
 
-.ped-node:hover .node-shape {
+/* A plain node thickens under the pointer, but a target or evidence node is
+   already emphasised: hover must not thin its stroke back below theirs. */
+.ped-node:hover:not(.is-target):not(.has-evidence-role) .node-shape {
   stroke-width: 2.3;
 }
 
@@ -1801,11 +1900,14 @@ input {
   bottom: 9px;
   /* The chart's own bottom margin holds the last row's labels, so the hint
      sits in that margin rather than over the drawing. It stops short of the
-     bottom edge handle, which owns the centre of that margin. */
-  max-width: 38%;
-  line-height: 1.4;
+     bottom edge handle, which owns the centre of that margin, and of the zoom
+     chip at the right (160px wide plus its 12px inset and a gap): the old 38%
+     cap broke the sentence mid-phrase at 1440, where there is room for it on
+     one line. */
+  max-width: calc(100% - 192px);
+  line-height: var(--lh-xs);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
   background: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -1825,56 +1927,111 @@ input {
   cursor: pointer;
 }
 
+/* WCAG 2.5.8: the pointer target, not the glyph, is 24x24. The visible text
+   keeps its size and the layout is untouched; a centred pseudo-element only
+   extends what the pointer can hit. */
+.canvas-hint-dismiss,
+.gx-person.gx-row-select {
+  position: relative;
+}
+
+.canvas-hint-dismiss::after,
+.gx-person.gx-row-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+}
+
 .case-note {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 4px 12px;
   border-top: 1px solid var(--line-strong);
   padding-top: 8px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
 .note-label {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--accent);
 }
 
 .case-note p {
   margin: 0;
-  flex: 1 1 420px;
-  line-height: 1.45;
 }
 
-/* Processing indicator shown while the solver enumerates on large pedigrees. */
-.processing-note {
-  border-top-color: var(--accent);
+.case-note-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1);
+  min-height: 24px;
+  cursor: pointer;
+  list-style: none;
 }
 
-.processing-note .note-label {
-  color: var(--accent);
+.case-note-summary::-webkit-details-marker {
+  display: none;
 }
 
-.processing-note p {
-  /* The pulsing opacity is decoration; the text itself must stay readable.
-     --accent-soft is a surface tint (1.04:1 light, 1.47:1 dark on paper). */
-  color: var(--accent);
-  animation: pulse 2s var(--ease) infinite;
+/* A closed disclosure must not lay out its body: the native details slot is
+   not enough once the element itself is a flex column. */
+details.inspector-case-note:not([open]) > :not(summary) {
+  display: none;
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.6; }
+.case-note-summary .note-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.case-note-summary .note-meta {
+  margin-left: auto;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Same +/- disclosure language as the other folds in the rail. */
+.case-note-summary::after {
+  content: '+';
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+}
+
+details.inspector-case-note[open] > .case-note-summary::after {
+  content: '\2212';
+}
+
+.case-note-summary .note-meta {
+  margin-left: auto;
+}
+
+.case-note-blurb {
+  color: var(--muted);
 }
 
 /* Sits at the end of the note, right-aligned, and drops to its own line rather
    than landing mid-sentence when the paragraph wraps. */
 .note-meta {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   white-space: nowrap;
   flex: 0 0 auto;
@@ -1912,7 +2069,7 @@ input {
 
 .inspector-case-note {
   flex: 0 0 auto;
-  padding: 8px 16px 12px;
+  padding: 8px 16px;
   background: var(--paper);
 }
 
@@ -1940,12 +2097,14 @@ input {
   margin: 0;
   font-size: var(--fs-lg);
   font-weight: 500;
+  line-height: var(--lh-lg);
   color: var(--ink);
 }
 
 .panel-note {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   letter-spacing: var(--track-label);
   white-space: nowrap;
@@ -1967,7 +2126,11 @@ input {
    status chip can never shorten one of them. */
 .mode-row {
   display: grid;
-  grid-template-columns: 24px minmax(120px, 1fr) 112px;
+  /* The compact matrix layout used at every width: code, name, a 24px status
+     icon and the posterior share. All six rows then fit the 340px rail at
+     1440x900 without pushing the row into a second line; the status label
+     stays in the accessibility tree and the tooltip when the chip collapses. */
+  grid-template-columns: 24px minmax(120px, 1fr) 24px 40px;
   grid-template-rows: auto auto;
   align-items: center;
   column-gap: var(--sp-2);
@@ -1981,16 +2144,46 @@ input {
 }
 
 
-/* The verdict and the posterior share the third column, stacked, so the name
-   keeps a wide column even in the 340px inspector. */
+/* The verdict (icon) and the posterior share the tail columns, side by side,
+   so the row keeps one line even when a model name wraps. */
 .mode-tail {
-  grid-column: 3;
+  grid-column: 3 / -1;
   grid-row: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: 24px 40px;
+  align-items: center;
+  gap: var(--sp-2);
   white-space: nowrap;
+}
+
+.mode-tail .status {
+  position: relative;
+  justify-content: center;
+  width: 24px;
+  padding: 2px 4px;
+}
+
+/* The no-evidence chip has no icon of its own, so a clipped label would leave
+   an empty 24px pill. The dash is its visible mark; the label below stays for
+   screen readers and the tooltip. */
+.mode-tail .status-neutral::before {
+  content: '\2013';
+  font-family: var(--mono);
+  line-height: var(--lh-xs);
+}
+
+/* The status label is visually-hidden in the matrix row (the icon shape and
+   colour plus the tooltip carry it visually; screen readers still read it). */
+.mode-tail .status-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .mode-tail .status {
@@ -2003,16 +2196,14 @@ input {
   justify-content: flex-end;
   gap: var(--sp-1);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .mode-posterior-label {
-  font-family: var(--sans);
-  font-size: var(--fs-2xs);
-  letter-spacing: var(--track);
-  color: var(--muted);
+  display: none;
 }
 
 .mode-posterior-bar {
@@ -2030,7 +2221,9 @@ input {
   display: block;
   border-radius: inherit;
   height: 100%;
-  background: var(--line-strong);
+  /* A fill has to read against the --line track: --line-strong was 1.33:1
+     there, --ink-soft clears 5.9:1 in both themes. */
+  background: var(--ink-soft);
   /* The width snap is deliberate: it is a value change, not a layout tween. */
   transition: none;
 }
@@ -2040,7 +2233,7 @@ input {
 }
 
 .mode-row:hover {
-  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  background: var(--panel);
 }
 
 .mode-row.is-focused {
@@ -2050,8 +2243,9 @@ input {
 
 .mode-code {
   font-family: var(--mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.03em;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
   color: var(--muted);
 }
 
@@ -2064,12 +2258,13 @@ input {
   grid-row: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-1);
   min-width: 0;
 }
 
 .mode-name {
   font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   letter-spacing: var(--track);
   color: var(--ink);
   min-width: 0;
@@ -2079,10 +2274,9 @@ input {
 }
 
 .mode-example {
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
-  letter-spacing: 0.005em;
   min-width: 0;
   /* One line per row: the disease examples are a hover/focus reveal, not a
      third of the panel's height. The full string is in the row's title. */
@@ -2098,8 +2292,8 @@ input {
   min-width: 0;
   margin-top: 2px;
   font-family: var(--mono);
-  font-size: 0.75rem;
-  line-height: 1.35;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
@@ -2116,9 +2310,10 @@ input {
   display: none;
 }
 
-/* Same for the disease examples: one line on the focused row (or on hover),
-   nothing on the five others. Full text stays in the row's title. */
-.mode-row:not(.is-focused):not(:hover) .mode-example {
+/* Same for the disease examples: one line on the focused row (or on hover or
+   keyboard focus), nothing on the five others. Full text stays in the row's
+   title. */
+.mode-row:not(.is-focused):not(:hover):not(:focus-visible) .mode-example {
   display: none;
 }
 
@@ -2148,13 +2343,15 @@ input {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-2);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
 .person-genotypes {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink);
   text-align: right;
 }
@@ -2172,15 +2369,17 @@ input {
 
 .person-risk-grid > span {
   display: grid;
-  gap: 2px;
-  font-size: 0.75rem;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   letter-spacing: var(--track-label);
 }
 
 .person-risk-grid strong {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 600;
   color: var(--ink);
   letter-spacing: var(--track);
@@ -2194,7 +2393,8 @@ input {
   align-items: center;
   gap: var(--sp-1);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   padding: 2px 4px;
   border: 1px solid;
@@ -2226,7 +2426,7 @@ input {
   color: var(--ink-soft);
   background: var(--panel);
   border-color: var(--line);
-  border-style: solid;
+  border-style: dotted;
 }
 
 .mode-detail {
@@ -2266,12 +2466,13 @@ input {
   font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: var(--track);
+  line-height: var(--lh-sm);
 }
 
 .mode-explanation {
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
@@ -2283,7 +2484,8 @@ input {
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px dashed var(--line);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -2291,7 +2493,8 @@ input {
   font-family: var(--mono);
   /* A data value, not a heading: it keeps its 17px even though the section
      heading above it is now smaller. */
-  font-size: 1.0625rem;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
   font-weight: 600;
   color: var(--accent);
   letter-spacing: var(--track);
@@ -2300,8 +2503,8 @@ input {
 
 .panel-lede {
   margin: 8px 0 0;
-  font-size: 0.75rem;
-  line-height: 1.45;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -2309,7 +2512,8 @@ input {
   list-style: none;
   margin: 12px 0 0;
   padding: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .individual-list-head,
@@ -2329,7 +2533,8 @@ input {
 .individual-list-head {
   padding-bottom: 8px;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
   letter-spacing: var(--track-label);
   color: var(--muted);
@@ -2353,15 +2558,14 @@ input {
 
 .individual-row .tag {
   padding: 0 4px;
-  line-height: 15px;
   white-space: nowrap;
 }
 
 .individual-row .individual-genotype {
   min-width: 0;
   font-family: var(--mono);
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
@@ -2435,7 +2639,8 @@ input {
   background: transparent;
   color: var(--ink);
   text-align: left;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .individual-pick:focus-visible {
@@ -2454,7 +2659,7 @@ input {
 .evidence-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: var(--sp-1);
   margin-top: 4px;
 }
 
@@ -2468,15 +2673,15 @@ input {
   justify-content: center;
   min-width: 18px;
   height: 14px;
-  padding: 0 2px;
+  padding: 0 4px;
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   background: var(--panel);
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   font-weight: 600;
-  line-height: 1;
+  line-height: var(--lh-xs);
 }
 
 .evidence-chip.is-plain {
@@ -2521,7 +2726,8 @@ input {
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink);
   cursor: pointer;
 }
@@ -2535,7 +2741,8 @@ input {
 .conflict-label {
   display: block;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--alert);
   margin-bottom: 4px;
@@ -2549,7 +2756,8 @@ input {
 
 .conflict-chip {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   border: 1px solid var(--alert-line);
   background: var(--alert-soft);
   color: var(--alert);
@@ -2565,17 +2773,32 @@ input {
 
 .inline-warn {
   margin: 8px 0 0;
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--warn);
 }
 
+/* One empty-state pattern: a quiet bordered card with muted copy, sitting at
+   the top of the region it explains (canvas, Inspector panel, saved-chart
+   rail). The canvas card centres horizontally within the drawing area; the
+   rail cards follow their headings at the same 16px gap instead of floating
+   mid-column. */
+.empty-state,
+p.empty-note {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--muted);
+}
+
+/* The palette's "Nothing matches" row is a message, not a card: the shared
+   panel-empty box made it read as a disabled input inside the command list.
+   It is an li, so the card above is scoped to the p form the rails use. */
 .empty-note {
   margin: 12px 0 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  font-size: 0.8125rem;
-  line-height: 1.45;
   color: var(--muted);
 }
 
@@ -2587,13 +2810,15 @@ input {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
 .person-chip {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-xs);
@@ -2614,7 +2839,8 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .genotype-name {
@@ -2626,14 +2852,16 @@ input {
 
 .posterior-value {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
 
 .tag {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   padding: 2px 4px;
   border: 1px solid;
@@ -2684,13 +2912,15 @@ input {
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px dashed var(--line);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
 .risk-readout strong {
   font-family: var(--mono);
-  font-size: 1.0625rem;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
   font-weight: 600;
   color: var(--accent);
   letter-spacing: var(--track);
@@ -2712,15 +2942,17 @@ input {
 
 .offspring-head h3 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
+  line-height: var(--lh-sm);
 }
 
 .risk-table {
   width: 100%;
   border-collapse: collapse;
   margin-top: 8px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .risk-table th {
@@ -2728,7 +2960,8 @@ input {
   font-weight: 500;
   color: var(--muted);
   padding: 4px 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
 }
 
@@ -2746,8 +2979,8 @@ input {
 
 .footnote {
   margin: 8px 0 0;
-  font-size: 0.75rem;
-  line-height: 1.42;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -2762,13 +2995,15 @@ input {
   justify-content: space-between;
   align-items: baseline;
   gap: var(--sp-2);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink);
 }
 
 .slider-head output {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
@@ -2789,8 +3024,8 @@ input {
 }
 
 .slider-hint {
-  font-size: 0.75rem;
-  line-height: 1.35;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -2807,7 +3042,8 @@ input {
 
 .field > span {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -2820,14 +3056,15 @@ input {
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .field textarea {
   resize: vertical;
   min-height: 92px;
   font-family: var(--mono);
-  line-height: 1.5;
+  line-height: var(--lh-sm);
 }
 
 .field select {
@@ -2857,7 +3094,8 @@ input {
   background: transparent;
   padding: 8px 4px;
   min-height: 24px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
@@ -2904,7 +3142,8 @@ input[type='radio'] {
   border: 1px solid var(--line-control);
   background: var(--paper);
   padding: 4px 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   border-radius: var(--r-xs);
   cursor: pointer;
   user-select: none;
@@ -2933,7 +3172,8 @@ input[type='radio'] {
 
 .relationship-title {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -2952,7 +3192,8 @@ input[type='radio'] {
   margin: 0;
   padding: 4px 8px;
   border: 1px solid var(--line);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -2970,13 +3211,15 @@ input[type='radio'] {
   border: 1px solid var(--line-strong);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink);
 }
 
 .partner-sex {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -2992,8 +3235,8 @@ input[type='radio'] {
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
 }
 
 .partner-remove:hover {
@@ -3014,14 +3257,15 @@ input[type='radio'] {
   border: 1px solid var(--line-control);
   background: var(--paper);
   border-radius: var(--r-xs);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   cursor: pointer;
 }
 
 .relation-hint {
   margin: 0;
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -3042,8 +3286,8 @@ input[type='radio'] {
   padding: 12px 16px;
   border-top: 1px solid var(--line-strong);
   background: var(--panel-deep);
-  font-size: 0.8125rem;
-  line-height: 1.45;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
@@ -3059,7 +3303,8 @@ input[type='radio'] {
 
 .footer-meta {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
@@ -3079,7 +3324,7 @@ input[type='radio'] {
   border-radius: var(--r-sm);
   padding: var(--sp-2) var(--sp-3);
   font-size: var(--fs-sm);
-  line-height: 1.4;
+  line-height: var(--lh-sm);
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 180ms var(--ease), transform 180ms var(--ease);
@@ -3090,9 +3335,9 @@ input[type='radio'] {
 .toast.is-visible {
   opacity: 1;
   transform: none;
-  /* A visible error carries a Dismiss button, so the toast must accept the
-     click; the hidden one stays out of the way. */
-  pointer-events: auto;
+  /* The toast overlaps the canvas on a phone, so it stays click-through: only
+     its Dismiss control accepts the pointer. Otherwise a visible notice ate
+     drags and clicks on the chart underneath it. */
 }
 
 .toast.is-error {
@@ -3103,6 +3348,7 @@ input[type='radio'] {
 .toast .text-button {
   margin-left: 8px;
   padding: 2px 6px;
+  pointer-events: auto;
   color: inherit;
   border-color: color-mix(in srgb, currentColor 45%, transparent);
 }
@@ -3136,12 +3382,13 @@ input[type='radio'] {
   font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: var(--track);
+  line-height: var(--lh-xl);
 }
 
 .fatal-error-inner p {
   margin: 0 0 16px;
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
 }
 
@@ -3152,7 +3399,8 @@ input[type='radio'] {
   border: 1px solid var(--alert-line);
   color: var(--alert);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -3161,6 +3409,14 @@ input[type='radio'] {
   display: flex;
   gap: var(--sp-2);
   flex-wrap: wrap;
+}
+
+@media (min-width: 1321px) {
+  /* Long chart names scroll inside their own box instead of wrapping the
+     action row onto a second line and moving the whole chart down. */
+  .chart-name-row {
+    flex-wrap: nowrap;
+  }
 }
 
 /* ---------- Responsive ---------- */
@@ -3176,48 +3432,6 @@ input[type='radio'] {
 
   .workspace {
     padding: 16px 16px 12px;
-  }
-
-  /* The name is the content; the verdict chip is a repeat of the icon's
-     colour and the row's tooltip. Below 1320 the chip collapses to its 24px
-     icon so the six model names keep their room, and the posterior column
-     keeps a fixed 36px so the six numbers still align. */
-  .mode-row {
-    grid-template-columns: 24px minmax(120px, 1fr) 24px 40px;
-  }
-
-  .mode-tail {
-    grid-column: 3 / -1;
-    display: grid;
-    grid-template-columns: 24px 40px;
-    align-items: center;
-    gap: var(--sp-2);
-  }
-
-  .mode-posterior-label {
-    display: none;
-  }
-
-  .mode-tail .status {
-    /* The visually-hidden label below is absolute, so the chip must be its
-       containing block; `position: relative` with no offsets is inert in
-       layout and only gives the 1px label somewhere local to anchor. */
-    position: relative;
-    width: 24px;
-    justify-content: center;
-    padding: 2px 4px;
-  }
-
-  .mode-tail .status-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
   }
 }
 
@@ -3241,10 +3455,12 @@ input[type='radio'] {
 
   .brand-text .brand-name {
     font-size: var(--fs-md);
+    line-height: var(--lh-md);
   }
 
   .brand-text span {
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   .case-index {
@@ -3271,9 +3487,6 @@ input[type='radio'] {
     .case-blurb {
       flex: 0 1 auto;
       order: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
   }
 }
@@ -3498,7 +3711,8 @@ input[type='radio'] {
 
   .topbar-actions .text-button {
     padding: 4px 6px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   .topbar-actions .text-button.with-icon {
@@ -3526,10 +3740,6 @@ input[type='radio'] {
     border: 0;
   }
 
-  .toolbar-divider {
-    margin: 0 4px;
-  }
-
   .workspace {
     padding: 8px 12px 12px;
     gap: var(--sp-2);
@@ -3545,10 +3755,6 @@ input[type='radio'] {
     gap: var(--sp-1);
   }
 
-  .chart-owner-row .autosave-note {
-    font-size: 0.75rem;
-  }
-
   .chart-name-row {
     gap: var(--sp-2);
   }
@@ -3556,6 +3762,7 @@ input[type='radio'] {
   .chart-name-scroll,
   .chart-name-input {
     font-size: var(--fs-lg);
+    line-height: var(--lh-lg);
   }
 
   .chart-name-row .save-button {
@@ -3585,7 +3792,8 @@ input[type='radio'] {
 
   .summary-chip,
   .chip-count {
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   .summary-chip {
@@ -3593,11 +3801,8 @@ input[type='radio'] {
   }
 
   .summary-chip.is-lead .chip-count {
-    font-size: 0.8125rem;
-  }
-
-  .verdict-mode {
-    font-size: 0.75rem;
+    font-size: var(--fs-sm);
+    line-height: var(--lh-sm);
   }
 }
 
@@ -3650,7 +3855,6 @@ input[type='radio'] {
   .banner,
   .stale-banner,
   .link-banner,
-  .processing-note,
   .zoom-controls,
   .zoom-mode-overlay,
   .gx-overlay-bar,
@@ -3692,6 +3896,7 @@ input[type='radio'] {
     white-space: normal;
     border-bottom: 0;
     font-size: var(--fs-lg);
+    line-height: var(--lh-lg);
   }
 
   .chart-name-pencil {
@@ -3749,9 +3954,13 @@ input[type='radio'] {
    colour get an outline, bars get a frame, and the pedigree's affected /
    unaffected / unknown marks stay distinguishable as filled / open / dashed. */
 @media (forced-colors: active) {
-  :focus-visible {
+  :focus-visible:not([tabindex='-1']) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+
+  [tabindex='-1']:focus-visible {
+    outline: none;
   }
 
   .status,
@@ -3847,12 +4056,63 @@ input[type='radio'] {
    the load, so the warning never appears and disappears mid-load); the
    stale and link banners appear only on a failed solve or a link click,
    never on the preset-load path. */
+/* The mode line and its optional Cancel share one flex line at every width:
+   at narrow widths that line drops below the counts as one unit, so the
+   processing state does not add a third row and shift the canvas. */
+.verdict-tail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.verdict-tail .verdict-mode {
+  margin-left: 0;
+}
+
+.verdict-cancel {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
 .banner-slot {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
   flex: none;
-  min-height: 28px;
+  min-height: 35px;
+}
+
+/* The verdict strip's reserved height matches the empty placeholder so a
+   preset load swaps one for the other without moving the canvas. At 1120px
+   and below the strip wraps to its two rows (counts + mode) and reserves 67px
+   instead; Cancel stays on the mode row and fits inside that budget. */
+.banner-slot > .verdict-strip {
+  min-height: 35px;
+}
+
+.verdict-strip.is-placeholder {
+  visibility: hidden;
+}
+
+@media (max-width: 1120px) {
+  .banner-slot,
+  .banner-slot > .verdict-strip {
+    min-height: 67px;
+  }
+
+  .verdict-tail {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
 
 .banner-slot > .stale-banner,
@@ -3871,10 +4131,6 @@ input[type='radio'] {
     gap: var(--sp-2);
   }
 
-  .verdict-strip {
-    padding: 4px 0;
-  }
-
   .canvas-frame {
     min-height: 300px;
   }
@@ -3885,24 +4141,18 @@ input[type='radio'] {
 
   .case-note {
     padding-top: 8px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   .app-footer {
     padding: 4px 16px;
-    font-size: 0.75rem;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   .app-footer .footer-meta {
     display: none;
-  }
-
-  .panel {
-    padding: var(--sp-4);
-  }
-
-  .mode-row {
-    padding: 4px 8px;
   }
 
   .toast {
@@ -3923,7 +4173,8 @@ input[type='radio'] {
 .modal-actions .primary-button,
 .gx-dialog-actions .small-button,
 .gx-wizard-actions .small-button,
-.gx-wizard-actions .primary-button {
+.gx-wizard-actions .primary-button,
+.gx-wizard-actions .text-button {
   min-height: 36px;
   padding-top: 0;
   padding-bottom: 0;
@@ -3982,7 +4233,8 @@ input[type='radio'] {
   padding: 0 8px 0 12px;
   border-right: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
@@ -4051,7 +4303,7 @@ input[type='radio'] {
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--r-circle);
   background: var(--warn);
 }
 
@@ -4064,8 +4316,8 @@ input[type='radio'] {
   height: 24px;
   margin-right: -4px;
   padding: 0;
-  font-size: 0.875rem;
-  line-height: 1;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--muted);
   background: transparent;
   border: 0;
@@ -4094,7 +4346,8 @@ input[type='radio'] {
   height: 24px;
   margin-left: 4px;
   padding: 0 8px;
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--muted);
   background: var(--panel-deep);
   border: 1px solid transparent;
@@ -4110,15 +4363,10 @@ input[type='radio'] {
 /* --- The saved-chart rail --------------------------------------------------- */
 
 .library-empty {
-  margin: 4px 0 0;
-  font-size: 0.8125rem;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--muted);
-}
-
-/* An empty library at desktop is a heading over a long blank rail; centre
-   the note in the space that is left instead of leaving it at the top. */
-.library.is-empty .library-empty {
-  margin: auto 0;
 }
 
 /* Collapsed-by-default disclosures inside the inspector (focused-mode detail,
@@ -4150,12 +4398,14 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 }
 .mode-detail-summary-hint {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 .mode-detail-posterior {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 .partner-summary,
@@ -4166,7 +4416,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   min-height: 24px;
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
   list-style: none;
@@ -4186,7 +4437,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 
 .library-group-title {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
   letter-spacing: var(--track-label);
   color: var(--muted);
@@ -4242,7 +4494,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink);
 }
 
@@ -4252,7 +4505,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
 
 .family-meta {
   flex: 0 0 auto;
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   color: var(--muted);
 }
 
@@ -4276,7 +4530,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   padding: 8px 12px;
   text-align: left;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink);
   background: transparent;
   border: 0;
@@ -4284,10 +4539,16 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   cursor: pointer;
 }
 
-.family-context-menu button:hover,
+.family-context-menu button:hover {
+  background: var(--accent-soft);
+}
+
+/* The tint alone is ~1.2:1, far under the 3:1 a focus indicator needs, so
+   keyboard focus keeps a real ring (drawn inside, or the menu clips it). */
 .family-context-menu button:focus-visible {
   background: var(--accent-soft);
-  outline: none;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .family-context-menu button.is-danger {
@@ -4300,7 +4561,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   gap: var(--sp-2);
   flex-wrap: wrap;
   padding: var(--sp-2);
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink);
 }
 
@@ -4309,13 +4571,15 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   align-items: center;
   gap: var(--sp-2);
   flex-wrap: wrap;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink);
 }
 
 .danger-button {
   padding: 4px 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--paper);
   background: var(--alert);
   border: 0;
@@ -4355,6 +4619,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   background: transparent;
   text-align: left;
   font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .theme-menu button:hover {
@@ -4400,7 +4665,8 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   align-items: center;
   gap: var(--sp-2);
   padding: 4px 12px;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--ink-soft);
   background: var(--panel);
   border: 1px solid var(--line-control);
@@ -4438,16 +4704,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
-  animation: menu-fade 180ms var(--ease);
-}
-
-@keyframes menu-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  animation: menu-in 180ms var(--ease);
 }
 
 .preset-menu-item {
@@ -4479,13 +4736,14 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-items: start center;
   padding: var(--sp-6);
   background: var(--paper);
 }
 
 .canvas-empty-inner {
   max-width: 380px;
+  width: 100%;
   text-align: center;
 }
 
@@ -4494,13 +4752,14 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: var(--track);
+  line-height: var(--lh-lg);
   color: var(--ink);
 }
 
 .canvas-empty-inner p {
   margin: 0 0 16px;
-  font-size: 0.8125rem;
-  line-height: 1.5;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--muted);
 }
 
@@ -4525,8 +4784,11 @@ strong {
   font-weight: 600;
 }
 
-/* Avoid a one-word last line in prose; browsers without it ignore the rule. */
+/* Avoid a one-word last line in prose; browsers without it ignore the rule.
+   The margin is the paragraph rhythm, from the scale: the UA's 1em margins are
+   off it, and its top margin doubles every gap a flex column already sets. */
 p {
+  margin: 0 0 var(--sp-3);
   text-wrap: pretty;
 }
 
@@ -4545,7 +4807,8 @@ p {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
   letter-spacing: var(--track);
   color: var(--muted);
@@ -4598,11 +4861,13 @@ p {
   font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: var(--track);
+  line-height: var(--lh-xl);
 }
 
 .notebook-head p {
   margin: 4px 0 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -4659,7 +4924,8 @@ p {
   gap: var(--sp-1);
   min-height: 28px;
   padding: 4px 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
   background: transparent;
   border: 1px solid transparent;
@@ -4684,7 +4950,8 @@ p {
   gap: var(--sp-1);
   min-height: 27px;
   padding: 4px 8px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
   border: 1px solid transparent;
   border-radius: var(--r-xs);
@@ -4715,7 +4982,8 @@ p {
   min-width: 38px;
   text-align: center;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -4728,8 +4996,8 @@ p {
 .notebook-editor {
   min-height: 100%;
   outline: none;
-  font-size: 0.875rem;
-  line-height: 1.65;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--ink);
   overflow-wrap: break-word;
 }
@@ -4752,11 +5020,13 @@ p {
 
 .notebook-editor h1 {
   font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
   margin: 0.4em 0;
 }
 
 .notebook-editor h2 {
   font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
   margin: 0.5em 0;
 }
 
@@ -4775,7 +5045,8 @@ p {
   padding: 8px 16px;
   border-top: 1px solid var(--line);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -4790,7 +5061,8 @@ p {
 
 .quick-add-modal code {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   padding: 0 4px;
   border-radius: var(--r-xs);
   border: 1px solid var(--line);
@@ -4800,7 +5072,8 @@ p {
 .quick-add-preview {
   margin: 12px 0 0;
   padding-left: 16px;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   display: grid;
   gap: var(--sp-1);
   max-height: 140px;
@@ -4814,7 +5087,8 @@ p {
 .quick-add-preview {
   color: var(--ink-soft);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 /* --- Gene-informed model suggestions ------------------------------------- */
@@ -4828,7 +5102,8 @@ p {
 
 .gx-suggest-label {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track);
   color: var(--muted);
 }
@@ -4853,7 +5128,8 @@ p {
   min-height: 24px;
   cursor: pointer;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track-label);
   color: var(--muted);
 }
@@ -4871,7 +5147,8 @@ p {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .advisor-person {
@@ -4901,8 +5178,8 @@ details.panel > summary.panel-head::after {
   content: '+';
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 0.875rem;
-  line-height: 1;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--muted);
 }
 
@@ -4930,7 +5207,8 @@ details.panel[open] > summary.panel-head::after {
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
   background: var(--paper);
-  font-size: 0.875rem;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
 }
 
 .command-list {
@@ -4958,13 +5236,17 @@ details.panel[open] > summary.panel-head::after {
 
 .command-list .command-option.is-active {
   background: var(--accent-soft);
+  /* The tint is ~1.2:1 against paper; the inset accent bar is the state
+     indicator that actually clears 3:1. */
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .command-group {
   margin: 12px 0 2px;
   padding: 0 12px;
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
   letter-spacing: var(--track);
   color: var(--muted);
 }
@@ -4979,13 +5261,15 @@ details.panel[open] > summary.panel-head::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .command-list kbd,
 .shortcuts-sheet kbd {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
   border: 1px solid var(--line);
   border-bottom-width: 2px;
@@ -4997,7 +5281,8 @@ details.panel[open] > summary.panel-head::after {
 .command-foot {
   margin: 8px 0 0;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -5006,6 +5291,11 @@ details.panel[open] > summary.panel-head::after {
   max-width: 620px;
   max-height: min(80vh, 640px);
   overflow: auto;
+  /* The sheet scrolls (789px of content in a 640px cap); an overlay
+     scrollbar shows nothing at rest, so a short fade at the foot is the cue
+     that the table continues. 20px sits mostly in the 16px bottom padding. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+  scrollbar-color: var(--line-strong) var(--panel);
 }
 
 .shortcuts-head {
@@ -5023,7 +5313,8 @@ details.panel[open] > summary.panel-head::after {
   padding-bottom: 8px;
   text-align: left;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   letter-spacing: var(--track);
   color: var(--muted);
 }
@@ -5066,11 +5357,12 @@ details.panel[open] > summary.panel-head::after {
 .rail-tabs button {
   flex: 1 1 auto;
   min-height: 28px;
-  padding: 8px 2px;
+  padding: 8px 4px;
   border: 0;
   border-right: 1px solid var(--line);
   background: transparent;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
@@ -5082,10 +5374,13 @@ details.panel[open] > summary.panel-head::after {
   border-right: 0;
 }
 
+/* Selection reads the same in every segmented control: soft fill plus the
+   inset rule, because the tint alone is ~1.2:1 against paper. */
 .rail-tabs button.is-active {
   background: var(--accent-soft);
   color: var(--ink);
   font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .rail-person {
@@ -5093,7 +5388,8 @@ details.panel[open] > summary.panel-head::after {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-2);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   min-width: 0;
 }
 
@@ -5107,7 +5403,8 @@ details.panel[open] > summary.panel-head::after {
 .rail-person span {
   flex: 0 0 auto;
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
@@ -5115,8 +5412,8 @@ details.panel[open] > summary.panel-head::after {
 .form-error {
   margin: 0 0 8px;
   color: var(--alert);
-  font-size: 0.75rem;
-  line-height: 1.4;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 /* On a phone the teaching-case menu is wider than the space beside its
@@ -5147,51 +5444,6 @@ details.panel[open] > summary.panel-head::after {
   width: min(720px, 100%);
 }
 
-.ev-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.75rem;
-  color: var(--muted);
-}
-
-.ev-step {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
-.ev-step-index {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-circle);
-  font-family: var(--mono);
-  font-size: 0.6875rem;
-  line-height: 1;
-}
-
-.ev-step[aria-current='step'] {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.ev-step[aria-current='step'] .ev-step-index {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--paper);
-}
-
-.ev-step.is-done .ev-step-index {
-  border-color: var(--accent-line);
-  color: var(--accent);
-}
-
 .ev-section {
   display: flex;
   flex-direction: column;
@@ -5216,7 +5468,8 @@ details.panel[open] > summary.panel-head::after {
   border: 1px solid var(--line);
   border-radius: var(--r-xs);
   background: var(--panel);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .ev-chip-remove {
@@ -5229,8 +5482,8 @@ details.panel[open] > summary.panel-head::after {
   min-width: 24px;
   min-height: 24px;
   color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .ev-chip-remove:hover {
@@ -5239,7 +5492,8 @@ details.panel[open] > summary.panel-head::after {
 
 .ev-marker {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-weight: 600;
   /* A coordinate or a disambiguated VCF id is one long token; it must wrap
      inside the dialog instead of widening it. */
@@ -5347,8 +5601,8 @@ details.panel[open] > summary.panel-head::after {
   margin-left: auto;
   flex: 0 0 auto;
   font-family: var(--mono);
-  font-size: 0.875rem;
-  line-height: 1;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   color: var(--muted);
 }
 
@@ -5410,14 +5664,16 @@ details[open].gx-catalogue-genes > summary::after {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--muted);
 }
 
 .ev-mapping-controls input,
 .ev-mapping-controls select {
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   padding: 4px 8px;
   border: 1px solid var(--line-control);
   border-radius: var(--r-xs);
@@ -5431,7 +5687,8 @@ details[open].gx-catalogue-genes > summary::after {
 
 .ev-no-usable {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   color: var(--warn-deep);
   border-left: 2px solid var(--warn-line);
   padding-left: 8px;
@@ -5442,16 +5699,8 @@ details[open].gx-catalogue-genes > summary::after {
   align-items: baseline;
   gap: var(--sp-2);
   flex-wrap: wrap;
-  font-size: 0.75rem;
-}
-
-.ev-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
 }
 
 .ev-actions {
@@ -5459,6 +5708,7 @@ details[open].gx-catalogue-genes > summary::after {
   align-items: center;
   gap: var(--sp-2);
   flex-wrap: wrap;
+  margin-left: auto;
 }
 
 .ev-declared {
@@ -5566,7 +5816,8 @@ details[open].gx-catalogue-genes > summary::after {
 .ev-haplotype-vector,
 .gx-haplotype-vector {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }

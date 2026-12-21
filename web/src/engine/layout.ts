@@ -1,5 +1,6 @@
 import type { Person } from '../types/genetics';
 import { pairMemoKey } from './relationships';
+import { at } from '../utils/at';
 
 export interface Point {
   x: number;
@@ -13,7 +14,15 @@ export interface LayoutResult {
 
 const NODE_GAP = 92;
 const UNIT_GAP = 96;
-const ROW_HEIGHT = 152;
+/** Vertical distance between generation rows. */
+export const ROW_HEIGHT = 152;
+/** The y of generation 0's node centres; every row sits ROW_HEIGHT below. */
+export const ROW_ORIGIN_Y = 92;
+
+/** The node-centre y of a generation row. Canvas labels must use this too. */
+export function rowY(generation: number): number {
+  return ROW_ORIGIN_Y + generation * ROW_HEIGHT;
+}
 
 function romanValue(label: string): number | null {
   const match = /^([IVX]+)-\d+$/.exec(label.trim());
@@ -22,8 +31,10 @@ function romanValue(label: string): number | null {
   const values: Record<string, number> = { I: 1, V: 5, X: 10 };
   let total = 0;
   for (let i = 0; i < prefix.length; i += 1) {
-    const current = values[prefix[i]];
-    const next = values[prefix[i + 1]];
+    const current = values[at(prefix, i)] ?? 0;
+    // The lookahead is genuinely optional at the last character.
+    const nextChar = prefix[i + 1];
+    const next = nextChar === undefined ? 0 : (values[nextChar] ?? 0);
     total += next && next > current ? -current : current;
   }
   return total > 0 ? total - 1 : null;
@@ -78,13 +89,13 @@ export function computeGenerations(persons: Person[]): Map<string, number> {
     };
     push(start.id);
     while (stack.length) {
-      const frame = stack[stack.length - 1];
+      const frame = at(stack, stack.length - 1);
       if (frame.next >= frame.parents.length) {
         settle(frame.id, frame.parentDepths);
         stack.pop();
         continue;
       }
-      const parentId = frame.parents[frame.next];
+      const parentId = at(frame.parents, frame.next);
       const cached = memo.get(parentId);
       if (cached !== undefined) {
         frame.parentDepths.push(cached);
@@ -226,7 +237,7 @@ export function layoutPedigree(
       };
       return sexRank(a) - sexRank(b);
     });
-    unitsByGen[gen].push({ members, desired: Number.NaN });
+    at(unitsByGen, gen).push({ members, desired: Number.NaN });
   }
 
   // A null prototype, because a person id is user data: `__proto__` would
@@ -244,13 +255,15 @@ export function layoutPedigree(
   }
 
   for (let gen = 0; gen <= maxGen; gen += 1) {
-    const units = unitsByGen[gen];
+    const units = at(unitsByGen, gen);
     for (const unit of units) {
       const parentXs: number[] = [];
       for (const id of unit.members) {
         const p = byId.get(id);
         for (const parentId of [p?.mother_id, p?.father_id]) {
-          if (parentId && placedCenters.has(parentId)) parentXs.push(placedCenters.get(parentId)!);
+          if (!parentId) continue;
+          const center = placedCenters.get(parentId);
+          if (center !== undefined) parentXs.push(center);
         }
       }
       if (parentXs.length) {
@@ -277,26 +290,30 @@ export function layoutPedigree(
       const aVal = Number.isFinite(a.desired) ? a.desired : 1e9;
       const bVal = Number.isFinite(b.desired) ? b.desired : 1e9;
       if (aVal !== bVal) return aVal - bVal;
-      return a.members[0].localeCompare(b.members[0]);
+      return at(a.members, 0).localeCompare(at(b.members, 0));
     });
 
     // Twin group members stay side by side: after the usual ordering, pull the
     // co-twin's unit immediately after its twin's unit. A map from member id to
     // unit and from unit to its position in `ordered` replaces the scan of
     // every unit for every unit (O(n²) on a wide generation).
-    const adjacent = twinAdjacentOrder(ordered, (memberId) => byId.get(memberId)?.twin_id ?? null);
+    const adjacent = twinAdjacentOrder(ordered, (memberId) => byId.get(memberId)?.twin?.id ?? null);
 
     let cursor = 0;
     const widths = adjacent.map((u) => (u.members.length - 1) * NODE_GAP);
     for (let i = 0; i < adjacent.length; i += 1) {
-      const unit = adjacent[i];
-      const width = widths[i];
+      const unit = at(adjacent, i);
+      const width = at(widths, i);
       const desiredCenter = Number.isFinite(unit.desired) ? unit.desired : cursor + width / 2;
-      const minCenter = cursor + width / 2;
-      const center = Math.max(desiredCenter, minCenter);
+      // The first unit has nothing to its left, so it sits at its desired
+      // centre even when that is negative: a sibling group is centred on the
+      // parents' midpoint (a lone parent at 0 with three children desires
+      // -92, 0, 92), and clamping to 0 would pin the parent to the leftmost
+      // child. UNIT_GAP is only owed between consecutive units.
+      const center = i === 0 ? desiredCenter : Math.max(desiredCenter, cursor + width / 2);
       unit.members.forEach((id, index) => {
         const x = center + (index - (unit.members.length - 1) / 2) * NODE_GAP;
-        positions[id] = { x, y: 92 + gen * ROW_HEIGHT };
+        positions[id] = { x, y: rowY(gen) };
         placedCenters.set(id, x);
       });
       cursor = center + width / 2 + UNIT_GAP;
@@ -320,7 +337,8 @@ export function ancestorsOf(persons: Person[], id: string): Set<string> {
   const seen = new Set<string>();
   const stack = [id];
   while (stack.length) {
-    const current = stack.pop()!;
+    const current = stack.pop();
+    if (current === undefined) break;
     const p = byId.get(current);
     if (!p) continue;
     for (const parentId of [p.mother_id, p.father_id]) {

@@ -6,18 +6,20 @@ import {
 } from './evidence';
 import {
   canBePartners,
-  coupleFromKey,
   coupleKey,
   pairMemoKey,
   parentCycleProblem,
   partnerIds,
 } from './relationships';
 import { peel, type PeelModel, type PeelResult } from './peeling';
+import { at } from '../utils/at';
 import { formatPercent } from '../utils/percent';
+import { modeStatusOf } from '../utils/modeStatus';
 import {
   DEFAULT_CONFIG,
   MODES,
   isAffected,
+  isDiseaseDosage,
   isUnaffected,
   phenotypeLabel,
   type AnalysisReport,
@@ -27,7 +29,6 @@ import {
   type IndividualPosterior,
   type InheritanceMode,
   type ModeReport,
-  type ModeStatus,
   type PedigreeInput,
   type Person,
   type Sex,
@@ -512,40 +513,61 @@ export function formatValidAssignments(count: number): string {
   return count >= MAX_EXACT_ASSIGNMENTS ? '> 9e15' : count.toLocaleString('en-US');
 }
 
+/**
+ * How far the conflict ids can be trusted.
+ *
+ * `tested` means the ids are the phenotypes the search tested (or no
+ * attribution was needed). The others each explain why the ids are not a
+ * tested minimal set, and each has its own sentence in the explanation.
+ */
+type ConflictCaveat = 'tested' | 'budget' | 'size' | 'markers';
+
 function explanationFor(
-  report: Pick<ModeReport, 'status' | 'strictFeasible' | 'currentFeasible' | 'conflicts' | 'validAssignments'>,
+  report: Pick<
+    ModeReport,
+    'tooComplex' | 'strictFeasible' | 'currentFeasible' | 'conflicts' | 'validAssignments'
+  >,
   mode: InheritanceMode,
   persons: Person[],
   config: SolverConfig,
-  approximate = false,
+  caveat: ConflictCaveat = 'tested',
 ): string {
+  const status = modeStatusOf(report);
   const rule = MODES.find((m) => m.id === mode)?.rule ?? '';
   const blamed = blameText(persons, report.conflicts);
   const hint = specificHint(mode, persons, report.conflicts);
-  const conflictSentence = hint
-    ? `The observed phenotypes force a genetic contradiction under full penetrance. ${hint}`
-    : blamed
-      ? `The observed phenotypes force a genetic contradiction under full penetrance. The individuals whose phenotypes force the contradiction are ${blamed}.`
-      : 'No genotype assignment satisfies every observed phenotype under full penetrance.';
-  // Said only when the search stopped early, so the reader knows the names
-  // are a fallback list rather than a tested minimal set.
-  const approximateSentence = approximate
-    ? ' The conflict attribution is approximate: the relaxation budget ran out before every candidate phenotype was tested.'
-    : '';
+  // Dropping the marker calls made the strict solve feasible, so the
+  // phenotypes alone are consistent: blaming them would be false.
+  const conflictSentence =
+    caveat === 'markers'
+      ? 'The observed phenotypes are consistent with a genotype assignment, but none satisfies them together with the declared marker calls under full penetrance. The marker calls force the contradiction.'
+      : hint
+        ? `The observed phenotypes force a genetic contradiction under full penetrance. ${hint}`
+        : blamed
+          ? `The observed phenotypes force a genetic contradiction under full penetrance. The individuals whose phenotypes force the contradiction are ${blamed}.`
+          : 'No genotype assignment satisfies every observed phenotype under full penetrance.';
+  // Said only when the attribution is not a tested minimal set, so the reader
+  // knows how far the names can be trusted.
+  const caveatSentence =
+    caveat === 'budget'
+      ? ' The conflict attribution is approximate: the relaxation budget ran out before every candidate phenotype was tested.'
+      : caveat === 'size'
+        ? ' The conflict attribution is approximate: the pedigree is too large for the pairwise search, so no pair of phenotypes was tested.'
+        : '';
 
   if (report.strictFeasible) {
-    if (report.status === 'RuledOut') {
+    if (status === 'RuledOut') {
       // Full penetrance can explain the phenotypes, but the configured model
       // cannot (zero penetrance on an affected person, say). Saying the
       // assignment is "consistent" alone read as a verdict the status denies.
-      return `${rule} A complete genotype assignment is consistent with the observed phenotypes under full penetrance (${formatValidAssignments(report.validAssignments)} valid configurations), but the mode is ruled out under the configured parameters.${approximateSentence}`;
+      return `${rule} A complete genotype assignment is consistent with the observed phenotypes under full penetrance (${formatValidAssignments(report.validAssignments)} valid configurations), but the mode is ruled out under the configured parameters.${caveatSentence}`;
     }
     return `${rule} At least one complete genotype assignment is consistent with the observed phenotypes under full penetrance (${formatValidAssignments(report.validAssignments)} valid configurations).`;
   }
-  if (report.status === 'PossibleWithIncompletePenetranceOrDeNovo') {
-    return `${conflictSentence} It becomes possible only when incomplete penetrance (${formatPercent(config.penetrance)}), phenocopies (${formatPercent(config.phenocopy_rate)}) or de novo mutation (${formatPercent(config.de_novo_rate)}) are allowed.${approximateSentence}`;
+  if (status === 'PossibleWithIncompletePenetranceOrDeNovo') {
+    return `${conflictSentence} It becomes possible only when incomplete penetrance (${formatPercent(config.penetrance)}), phenocopies (${formatPercent(config.phenocopy_rate)}) or de novo mutation (${formatPercent(config.de_novo_rate)}) are allowed.${caveatSentence}`;
   }
-  return `${conflictSentence} ${rule}${approximateSentence}`;
+  return `${conflictSentence} ${rule}${caveatSentence}`;
 }
 
 /**
@@ -606,7 +628,8 @@ function childRiskFor(
   for (const [key, weight] of joint) {
     const parts = key.split('|');
     if (parts.length !== 2) continue;
-    const [genotypeA, genotypeB] = parts;
+    const genotypeA = at(parts, 0);
+    const genotypeB = at(parts, 1);
     if (aIsMother !== null) {
       const motherGeno = aIsMother ? genotypeA : genotypeB;
       const fatherGeno = aIsMother ? genotypeB : genotypeA;
@@ -741,7 +764,7 @@ export function mzTwinSexConflict(a: Person, b: Person, persons: Person[]): bool
  * the solver does not have.
  */
 export function mzTwinSexConflictHint(a: Person, b: Person, persons: Person[]): boolean {
-  return a.twin_zygosity === 'MZ' && b.twin_zygosity === 'MZ' && mzTwinSexConflict(a, b, persons);
+  return a.twin?.zygosity === 'MZ' && b.twin?.zygosity === 'MZ' && mzTwinSexConflict(a, b, persons);
 }
 
 /** One effective twin link: the zygosity is what the solver actually uses. */
@@ -800,7 +823,7 @@ export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLi
   // Everyone who names a given co-twin, in chart order.
   const claims = new Map<string, Person[]>();
   for (const person of persons) {
-    const twinId = person.twin_id;
+    const twinId = person.twin?.id;
     if (!twinId) continue;
     if (twinId === person.id) {
       warnings.push(`${personName(person)} is recorded as their own twin.`);
@@ -826,11 +849,14 @@ export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLi
   const pairs: TwinPair[] = [];
   const seen = new Set<string>();
   for (const person of persons) {
-    const twinId = person.twin_id;
+    const twinId = person.twin?.id;
     if (!twinId || twinId === person.id) continue;
     const twin = byId.get(twinId);
     if (!twin) continue;
-    if (twin.twin_id !== person.id) {
+    // An empty id is no person: the claims phase reads "" as no twin, so an
+    // empty-id record never forms a pair the solver could use.
+    if (!person.id || !twin.id) continue;
+    if (twin.twin?.id !== person.id) {
       warnings.push(
         `${personName(person)} is recorded as the twin of ${personName(twin)}, but ${personName(twin)} does not record ${personName(person)} as a twin.`,
       );
@@ -852,9 +878,9 @@ export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLi
     }
 
     let zygosity: TwinZygosity = 'DZ';
-    if (person.twin_zygosity === 'MZ' && twin.twin_zygosity === 'MZ') {
+    if (person.twin?.zygosity === 'MZ' && twin.twin?.zygosity === 'MZ') {
       zygosity = 'MZ';
-    } else if ((person.twin_zygosity === 'MZ') !== (twin.twin_zygosity === 'MZ')) {
+    } else if ((person.twin?.zygosity === 'MZ') !== (twin.twin?.zygosity === 'MZ')) {
       warnings.push(
         `${personName(person)} and ${personName(twin)} disagree about whether they are monozygotic; read as dizygotic.`,
       );
@@ -952,7 +978,8 @@ export function validatePedigree(persons: Person[], couples: CouplePair[] = []):
   // couple that cannot reproduce is the same contradiction as a child with two
   // same-sex parents - say it even when no child has been recorded yet.
   for (const pair of couples) {
-    if (!Array.isArray(pair) || pair.length !== 2) continue;
+    // An empty id is no couple: the model skips these too.
+    if (!Array.isArray(pair) || pair.length !== 2 || !pair[0] || !pair[1]) continue;
     const a = byIdForSex.get(pair[0]);
     const b = byIdForSex.get(pair[1]);
     if (!a || !b || a.id === b.id) continue;
@@ -985,13 +1012,12 @@ export function validatePedigree(persons: Person[], couples: CouplePair[] = []):
  * The individuals blamed for a contradiction, and how much the list can be
  * trusted.
  *
- * `approximate` is true when the relaxation budget ran out before every
- * candidate phenotype was tested: the ids are then the fallback list of
- * everyone affected, not a tested attribution.
+ * A caveat other than `tested` means the ids are a fallback list, not a
+ * tested attribution: the search stopped before it could name the set.
  */
 interface ConflictAttribution {
   ids: string[];
-  approximate: boolean;
+  caveat: ConflictCaveat;
 }
 
 /**
@@ -1005,8 +1031,8 @@ interface ConflictAttribution {
  *
  * The search is bounded: at most `maxRelaxations` solves per model, and
  * the pairwise stage only runs on pedigrees small enough to afford it. When
- * the budget runs out the affected people are returned as a best guess, with
- * `approximate` set so the explanation can say so.
+ * the budget runs out, or the pair stage is skipped, the affected people are
+ * returned as a best guess, with a caveat so the explanation can say so.
  */
 function findConflicts(
   mode: InheritanceMode,
@@ -1019,13 +1045,13 @@ function findConflicts(
 ): ConflictAttribution {
   // `strictZ` is a log likelihood: finite means at least one assignment.
   if (Number.isFinite(strictZ) || persons.length === 0) {
-    return { ids: [], approximate: false };
+    return { ids: [], caveat: 'tested' };
   }
 
   let budget = maxRelaxations;
   /** True once a solve was asked for after the budget had run out. */
   let exhausted = false;
-  const feasibleWithout = (ignored: Set<string>) => {
+  const feasibleWithout = (ignored: Set<string>, markerEvidence: MarkerEvidence[] | null) => {
     if (budget <= 0) {
       exhausted = true;
       return false;
@@ -1035,7 +1061,7 @@ function findConflicts(
     return Number.isFinite(
       peelMode(mode, persons, strictConfig, {
         ignorePhenotypes: ignored,
-        evidence,
+        evidence: markerEvidence,
         likelihoodOnly: true,
         sameGenotypePairs,
       }).logZ,
@@ -1046,14 +1072,14 @@ function findConflicts(
   // Stage one: a single phenotype carries the contradiction.
   const singles: string[] = [];
   for (const p of persons) {
-    if (feasibleWithout(new Set([p.id]))) singles.push(p.id);
+    if (feasibleWithout(new Set([p.id]), evidence)) singles.push(p.id);
   }
-  if (singles.length) return { ids: singles, approximate: false };
-  if (exhausted || budget <= 0) return { ids: affectedIds(), approximate: true };
+  if (singles.length) return { ids: singles, caveat: 'tested' };
+  if (exhausted || budget <= 0) return { ids: affectedIds(), caveat: 'budget' };
 
   // Stage two: no single phenotype is enough, so look for a pair.
   if (persons.length > MAX_PAIR_SEARCH_SIZE) {
-    return { ids: affectedIds(), approximate: false };
+    return { ids: affectedIds(), caveat: 'size' };
   }
   const affected = persons.filter(isAffected);
   const candidates = affected.length ? affected : persons;
@@ -1061,14 +1087,27 @@ function findConflicts(
   for (let i = 0; i < candidates.length; i += 1) {
     for (let j = i + 1; j < candidates.length; j += 1) {
       if (
-        feasibleWithout(new Set([candidates[i].id, candidates[j].id]))
+        feasibleWithout(new Set([at(candidates, i).id, at(candidates, j).id]), evidence)
       ) {
-        pairs.push(candidates[i].id, candidates[j].id);
+        pairs.push(at(candidates, i).id, at(candidates, j).id);
       }
     }
   }
-  if (pairs.length) return { ids: [...new Set(pairs)], approximate: exhausted };
-  return { ids: candidates.map((p) => p.id), approximate: exhausted };
+  if (pairs.length) {
+    return { ids: [...new Set(pairs)], caveat: exhausted ? 'budget' : 'tested' };
+  }
+  // Stage three: no tested phenotype set restored feasibility. When marker
+  // calls are declared, one solve without them separates the causes: if it is
+  // feasible, the phenotypes alone are consistent and the markers are what
+  // make the pedigree impossible.
+  const markerConflict =
+    evidence !== null && evidence.length > 0 && !exhausted
+      ? feasibleWithout(new Set(), [])
+      : false;
+  return {
+    ids: candidates.map((p) => p.id),
+    caveat: exhausted ? 'budget' : markerConflict ? 'markers' : 'tested',
+  };
 }
 
 /**
@@ -1158,7 +1197,7 @@ function evidenceFromInput(input: PedigreeInput, persons: Person[]): MarkerEvide
   for (const record of records) {
     const observations = new Map<string, number>();
     for (const [id, value] of Object.entries(record.observed_dosages ?? {})) {
-      if (!known.has(id) || !Number.isInteger(value) || value < 0 || value > 2) continue;
+      if (!known.has(id) || !isDiseaseDosage(value)) continue;
       observations.set(id, value);
     }
     // The table is indexed by disease-copy count, so a value keeps its
@@ -1501,8 +1540,10 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
   const modes = requestedModes.length ? requestedModes : ALL_MODES;
 
   // Explicit partner links are part of the model: a linked couple is a couple
-  // even when they share no child yet.
-  const coupleKeys: string[] = [];
+  // even when they share no child yet. The original pair is kept, not only its
+  // joined key: an id containing `|` makes the key ambiguous to read back, and
+  // dropping such a couple would silently lose a link the Rust engine keeps.
+  const couplePairs: CouplePair[] = [];
   const seenCouple = new Set<string>();
   const validIds = new Set(persons.map((p) => p.id));
   for (const pair of input.couples ?? []) {
@@ -1512,7 +1553,7 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
     const key = coupleKey(a, b);
     if (seenCouple.has(key)) continue;
     seenCouple.add(key);
-    coupleKeys.push(key);
+    couplePairs.push([a, b]);
   }
 
   // MZ twins share one genotype. The pair list comes from the same validator
@@ -1537,7 +1578,16 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
       ? input.target_individual_id
       : null;
   const targetPerson = targetId ? persons.find((p) => p.id === targetId) : undefined;
-  const targetPartners = targetId ? partnerIds(persons, coupleKeys, targetId) : [];
+  // Every partner: shared children first, then explicit links in input order,
+  // the order the Rust partner walk uses. The links are read from the kept
+  // pairs, so an id containing `|` cannot make one vanish.
+  const targetPartners = targetId ? partnerIds(persons, [], targetId) : [];
+  if (targetId) {
+    for (const [a, b] of couplePairs) {
+      if (a === targetId && !targetPartners.includes(b)) targetPartners.push(b);
+      if (b === targetId && !targetPartners.includes(a)) targetPartners.push(a);
+    }
+  }
   const partnerId =
     targetId && input.target_partner_id && targetPartners.includes(input.target_partner_id)
       ? input.target_partner_id
@@ -1561,12 +1611,7 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
   const allIds = persons.map((p) => p.id);
 
   // The model comparison uses the connected structure only, so that people
-  // outside it cannot bias one model against another. A key whose ids made it
-  // ambiguous reads back as null and is skipped, never guessed.
-  const couplePairs = coupleKeys.flatMap((key) => {
-    const pair = coupleFromKey(key);
-    return pair ? [pair] : [];
-  });
+  // outside it cannot bias one model against another.
   const core = corePhenotypeIds(persons, couplePairs);
   const nonCore = new Set(persons.filter((p) => !core.has(p.id)).map((p) => p.id));
 
@@ -1626,7 +1671,7 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
     // A refused solve has no answer to explain: searching for a conflicting
     // phenotype would spend the whole relaxation budget on solves that refuse
     // in the same place.
-    const attribution =
+    const attribution: ConflictAttribution =
       !strictFeasible && !strict.tooComplex && persons.length > 0
         ? findConflicts(
             mode,
@@ -1637,7 +1682,7 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
             options.conflictBudget ?? MAX_RELAXATIONS,
             sameGenotypePairs,
           )
-        : { ids: [], approximate: false };
+        : { ids: [], caveat: 'tested' };
     const conflicts = attribution.ids;
 
     // The likelihood used for the model comparison is taken over the connected
@@ -1691,13 +1736,6 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
     }
 
     const tooComplex = Boolean(current.tooComplex || strict.tooComplex);
-    const status: ModeStatus = tooComplex
-      ? 'TooComplex'
-      : !currentFeasible
-        ? 'RuledOut'
-        : strictFeasible
-          ? 'Compatible'
-          : 'PossibleWithIncompletePenetranceOrDeNovo';
 
     // Underflow-normalised marginals are already probabilities, so their total is 1.
     const marginalTotal = current.marginalsNormalized ? 1 : current.z;
@@ -1723,9 +1761,9 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
 
     const partial: Pick<
       ModeReport,
-      'status' | 'strictFeasible' | 'currentFeasible' | 'conflicts' | 'validAssignments'
+      'tooComplex' | 'strictFeasible' | 'currentFeasible' | 'conflicts' | 'validAssignments'
     > = {
-      status,
+      tooComplex,
       strictFeasible,
       currentFeasible,
       conflicts,
@@ -1744,7 +1782,7 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
             mode,
             persons,
             config,
-            attribution.approximate,
+            attribution.caveat,
           ),
       truncated: current.truncated || strict.truncated,
       ...(current.truncationReason || strict.truncationReason

@@ -1,3 +1,4 @@
+import { at, entry } from './at';
 import { describe, expect, it } from 'vitest';
 import { createFamily, emptyFamilyStore, persistFamilyStore, readFamilyStoreFrom, type FamilyStore } from './families';
 import { emptyChartState, makeTab, readTabsFrom } from './tabs';
@@ -104,7 +105,7 @@ describe('a saved chart keeps its genomic workbench', () => {
       ],
     });
     // A library save/load must not turn one group declaration into a bare marker.
-    expect(family.declaredMarkers[0].haplotype?.members).toEqual([
+    expect(at(family.declaredMarkers, 0).haplotype?.members).toEqual([
       { markerId: 'rs1', diseaseAllele: 'ALT', errorRate: 0.01, minQuality: 20 },
       { markerId: 'rs2', diseaseAllele: 'REF', errorRate: 0.02 },
     ]);
@@ -130,7 +131,7 @@ describe('a saved chart keeps its genomic workbench', () => {
       ],
     });
     expect(family.declaredMarkers.map((entry) => entry.markerId)).toEqual(['rs1', 'rs3']);
-    expect(family.declaredMarkers[1].errorRate).toBe(0.5);
+    expect(at(family.declaredMarkers, 1).errorRate).toBe(0.5);
   });
 
   it('round-trips through storage', () => {
@@ -153,9 +154,9 @@ describe('a saved chart keeps its genomic workbench', () => {
     persistFamilyStore(store, storage);
     const r = readFamilyStoreFrom(storage);
     const back = r.status === 'ok' ? r.store : emptyFamilyStore();
-    expect(back.families[0].workbenchId).toBe('wb-9');
-    expect(back.families[0].declaredMarkers[0].diseaseAllele).toBe('REF');
-    expect(back.families[0].weighByQuality).toBe(true);
+    expect(at(back.families, 0).workbenchId).toBe('wb-9');
+    expect(at(at(back.families, 0).declaredMarkers, 0).diseaseAllele).toBe('REF');
+    expect(at(back.families, 0).weighByQuality).toBe(true);
   });
 });
 
@@ -293,7 +294,7 @@ describe('cross-window workbench leases', () => {
   it('lets two windows share a workbench and drops only one lease at a time', () => {
     const first = renewWorkbenchLeases({}, ['wb-1'], 'window-a', 1000);
     const shared = renewWorkbenchLeases(first, ['wb-1'], 'window-b', 2000);
-    expect(Object.keys(shared['wb-1']).sort()).toEqual(['window-a', 'window-b']);
+    expect(Object.keys(entry(shared, 'wb-1')).sort()).toEqual(['window-a', 'window-b']);
     const afterA = dropWorkbenchLease(shared, 'wb-1', 'window-a');
     expect(afterA['wb-1']).toEqual({ 'window-b': 2000 });
     expect(dropWorkbenchLease(afterA, 'wb-1', 'window-b')).toEqual({});
@@ -523,7 +524,7 @@ describe('a tab carries its chart\u2019s workbench', () => {
         },
       ]),
     );
-    const [back] = r.status === 'ok' ? r.tabs : [];
+    const back = at(r.status === 'ok' ? r.tabs : [], 0);
     expect(back.workbenchId).toBe('wb-7');
     expect(back.declaredMarkers).toHaveLength(1);
     expect(back.weighByQuality).toBe(true);
@@ -542,8 +543,8 @@ describe('a tab carries its chart\u2019s workbench', () => {
     // chart on the first persist and orphans its genomic rows.
     expect(first.map((tab) => tab.workbenchId)).toEqual(['wb-t1', 'wb-t2']);
     expect(second.map((tab) => tab.workbenchId)).toEqual(['wb-t1', 'wb-t2']);
-    expect(first[0].workbenchId).not.toBe('');
-    expect(first[0].declaredMarkers).toEqual([]);
+    expect(at(first, 0).workbenchId).not.toBe('');
+    expect(at(first, 0).declaredMarkers).toEqual([]);
   });
 });
 
@@ -556,7 +557,7 @@ describe('ids from storage are data, not prototypes', () => {
     );
     writeWorkbenchLeases(leases, '__proto__', storage, 1000);
     const back = readWorkbenchLeases(storage);
-    expect(back['__proto__']['__proto__']).toBe(1000);
+    expect(entry(entry(back, '__proto__'), '__proto__')).toBe(1000);
     expect(leasedByOther(back, '__proto__', 'another-window', 1000)).toBe(true);
     expect(dropWorkbenchLease(back, '__proto__', '__proto__')).toEqual({});
   });
@@ -578,7 +579,7 @@ describe('history trimming and renewal throttling', () => {
       { past: [], present: { workbenchId: 'wb-x' }, future: [] },
       { past: [{ workbenchId: 'wb-x' }], present: { workbenchId: 'wb-y' }, future: [] },
     ];
-    expect(droppedWorkbenches([...shared, before[0]], shared)).toEqual([
+    expect(droppedWorkbenches([...shared, at(before, 0)], shared)).toEqual([
       'wb-now',
       'wb-old',
       'wb-redo',
@@ -612,7 +613,7 @@ describe('history trimming and renewal throttling', () => {
         return timers.length - 1;
       },
       clear: (handle) => {
-        timers[handle as number].run = null;
+        at(timers, handle as number).run = null;
       },
     });
     const fired: string[] = [];
@@ -621,14 +622,14 @@ describe('history trimming and renewal throttling', () => {
     // A second veto while the retry waits does not pile up.
     expect(queue.schedule('wb-1', run)).toBe(false);
     expect(queue.pending()).toEqual(['wb-1']);
-    timers[0].run?.();
+    at(timers, 0).run?.();
     expect(fired).toEqual(['wb-1']);
     expect(queue.pending()).toEqual([]);
 
     queue.schedule('wb-2', run);
     queue.cancel('wb-2');
     expect(queue.pending()).toEqual([]);
-    expect(timers[1].run).toBeNull();
+    expect(at(timers, 1).run).toBeNull();
   });
 
   it('keeps a retry re-scheduled inside run() when the timer fires synchronously', () => {
@@ -646,7 +647,7 @@ describe('history trimming and renewal throttling', () => {
       },
       clear: (handle) => {
         if (handle === -1) return;
-        waiting[handle as number].run = null;
+        at(waiting, handle as number).run = null;
       },
     });
     const fired: string[] = [];
@@ -661,7 +662,7 @@ describe('history trimming and renewal throttling', () => {
     expect(queue.pending()).toEqual(['wb-1']);
     expect(queue.schedule('wb-1', () => fired.push('third'))).toBe(false);
     queue.cancel('wb-1');
-    expect(waiting[0].run).toBeNull();
+    expect(at(waiting, 0).run).toBeNull();
     expect(queue.pending()).toEqual([]);
   });
 });

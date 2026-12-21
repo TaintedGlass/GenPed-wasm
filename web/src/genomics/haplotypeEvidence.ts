@@ -25,9 +25,10 @@
  * Nothing here decides pathogenicity: the disease allele is the user's
  * declaration, per marker, exactly as in the dosage reader.
  */
-import type { CallRow, Marker } from '../types/genomics';
+import { isObservedCall, type CallRow, type Marker } from '../types/genomics';
 import type { EvidenceDraft } from './evidenceWorkflow';
 import { allelesOf, normaliseMinQuality } from './markerEvidence';
+import { at } from '../utils/at';
 
 /** A group of declared markers read as one haplotype observation. */
 export interface HaplotypeGroupInput {
@@ -37,10 +38,23 @@ export interface HaplotypeGroupInput {
   rowsByMarker: Map<string, CallRow[]>;
   /** The user's declaration for each marker (last one for an id wins). */
   drafts: EvidenceDraft[];
+  /**
+   * The recorded sex of a person, when the caller knows it. On the X it is what
+   * says whether the locus is hemizygous (a male has one copy); without it, a
+   * heterozygous call is the only proof of two copies the calls themselves
+   * carry.
+   */
+  sexOf?: (personId: string) => 'Male' | 'Female' | 'Unknown' | null | undefined;
 }
 
 export interface HaplotypeGroupResult {
-  /** Person id → [P(0 copies), P(1 copy), P(2 copies)], each summing to 1. */
+  /**
+   * Person id → likelihood per disease-copy count, each vector summing to 1.
+   * The vector is indexed in the solver's ploidy space: [P(0), P(1), P(2)] on a
+   * diploid locus, [P(0), P(1)] where the most copies a person can hold is one
+   * (the Y, mitochondrial DNA, a male's X) - the solver only ever reads
+   * indices up to that maximum.
+   */
   likelihoods: Record<string, number[]>;
   /** The marker ids of the group, in position order. */
   markers: string[];
@@ -48,6 +62,13 @@ export interface HaplotypeGroupResult {
   persons: string[];
   /** One sentence per problem: group-level first, then per person. */
   warnings: string[];
+  /**
+   * Calls examined for a group marker that produced no read: a NoCall, a call
+   * below the quality floor, an allele the marker does not list, or an
+   * unphased heterozygous call. Not a row count of the whole input - a call
+   * after the kept one is a duplicate, not a second read.
+   */
+  unusable: number;
   /** True when at least one person has a usable vector. */
   viable: boolean;
 }
@@ -59,6 +80,7 @@ function emptyResult(): HaplotypeGroupResult {
     markers: [],
     persons: [],
     warnings: [],
+    unusable: 0,
     viable: false,
   };
 }
@@ -96,7 +118,7 @@ function readCall(
 ): { read: ReadCall | null; reason: string | null } {
   if (!row) return { read: null, reason: 'has no call' };
   const { call } = row;
-  if (call.status !== 'Called') {
+  if (!isObservedCall(call) || call.status !== 'Called') {
     return { read: null, reason: `has a ${call.status} call` };
   }
   if (!call.genotype) return { read: null, reason: 'has no genotype' };
@@ -113,29 +135,67 @@ function readCall(
   }
   const carries: [boolean, boolean] = [false, false];
   for (let index = 0; index < 2; index += 1) {
-    const allele = alleles[index].toUpperCase();
+    const allele = at(alleles, index).toUpperCase();
     if (allele !== ref && allele !== alt) {
       return {
         read: null,
-        reason: `has allele ${alleles[index]} in ${call.genotype}, which does not match ${ref}/${alt}`,
+        reason: `has allele ${at(alleles, index)} in ${call.genotype}, which does not match ${ref}/${alt}`,
       };
     }
     carries[index] = allele === disease;
   }
   return {
-    read: { carries, heterozygous: alleles[0].toUpperCase() !== alleles[1].toUpperCase() },
+    read: {
+      carries,
+      heterozygous: at(alleles, 0).toUpperCase() !== at(alleles, 1).toUpperCase(),
+    },
     reason: null,
   };
+}
+
+const isChrX = (chromosome: string) => /^(chr)?x$/i.test(chromosome.trim());
+const isChrY = (chromosome: string) => /^(chr)?y$/i.test(chromosome.trim());
+const isChrM = (chromosome: string) => /^(chr)?m(t)?$/i.test(chromosome.trim());
+
+/**
+ * The most disease copies this person's locus can hold: the ploidy ceiling the
+ * solver indexes the likelihood table by.
+ *
+ * Two on an autosome and on a diploid X (a female); one on the Y, the
+ * mitochondrial genome, and a hemizygous male X. Unknown sex on the X is read
+ * from the calls: a heterozygous call can only come from two copies, and with
+ * only homozygous calls a male's hemizygous read is assumed. A homozygous
+ * female then has no entry at index 2, which the solver reads as no evidence
+ * for a two-copy genotype - never as an impossible one.
+ */
+function maxCopiesFor(
+  chromosome: string,
+  person: string,
+  reads: readonly ReadCall[],
+  sexOf: HaplotypeGroupInput['sexOf'],
+): 1 | 2 {
+  if (isChrY(chromosome) || isChrM(chromosome)) return 1;
+  if (!isChrX(chromosome)) return 2;
+  const sex = sexOf?.(person);
+  if (sex === 'Male') return 1;
+  if (sex === 'Female') return 2;
+  return reads.some((read) => read.heterozygous) ? 2 : 1;
 }
 
 /**
  * Build the group's per-person likelihood vectors.
  *
- * For a haplotype `h` with disease burden `w(h)`, the likelihood of `k` disease
- * copies is the sum over `k`-subsets `S` of the two haplotypes of
- * `product(S, w) * product(not S, 1 - w)`. With two haplotypes that gives
- * `[ (1-w0)(1-w1), w0(1-w1) + w1(1-w0), w0*w1 ]`, normalised when its sum is
- * positive.
+ * For a haplotype `h` with disease burden `w(h)` on a diploid locus, the
+ * likelihood of `k` disease copies is the sum over `k`-subsets `S` of the two
+ * haplotypes of `product(S, w) * product(not S, 1 - w)`. With two haplotypes
+ * that gives `[ (1-w0)(1-w1), w0(1-w1) + w1(1-w0), w0*w1 ]`, normalised when
+ * its sum is positive.
+ *
+ * Where the most copies a person can hold is one (see {@link maxCopiesFor}),
+ * the vector is built in that one-copy space instead: `[1 - w, w]`. The solver
+ * indexes a direct table by disease copies, so a two-copy vector would put the
+ * disease mass at index 2, which it never reads for `aY` - silently zeroing the
+ * X-linked model.
  */
 export function buildHaplotypeGroup(input: HaplotypeGroupInput): HaplotypeGroupResult {
   const result = emptyResult();
@@ -181,50 +241,73 @@ export function buildHaplotypeGroup(input: HaplotypeGroupInput): HaplotypeGroupR
   // marker's rows are indexed once by person. The reader used to re-filter a
   // marker's whole row list (up to 50,000 rows) for every person × marker on
   // every draft change; this map is built once per marker and looked up per
-  // person, with the same "first call wins" rule (a duplicate is not two
-  // reads, like observeDosages).
-  const rowsByPerson = new Map<string, Map<string, CallRow>>();
+  // person. A person can have several rows at one marker, so the list is kept
+  // and read in order: the first call that can be read at the declared draft
+  // wins, and a NoCall first row no longer hides a later usable one.
+  const rowsByPerson = new Map<string, Map<string, CallRow[]>>();
   const candidates = new Set<string>();
   for (const entry of group) {
-    const byPerson = new Map<string, CallRow>();
+    const byPerson = new Map<string, CallRow[]>();
     for (const row of input.rowsByMarker.get(entry.marker.id) ?? []) {
       const individualId = row.call.individualId;
       candidates.add(individualId);
-      if (!byPerson.has(individualId)) byPerson.set(individualId, row);
+      const list = byPerson.get(individualId);
+      if (list) list.push(row);
+      else byPerson.set(individualId, [row]);
     }
     rowsByPerson.set(entry.marker.id, byPerson);
   }
 
+  const chromosome = chromosomes[0];
   let sawHeterozygous = false;
   for (const person of [...candidates].sort()) {
+    // A chromosome is read from the first declared marker; with no declared
+    // marker there is no candidate person either.
+    if (chromosome === undefined) continue;
     const personWarnings: string[] = [];
     const reads: ReadCall[] = [];
     let unphased = false;
 
     for (const { marker, draft } of group) {
-      const row = rowsByPerson.get(marker.id)?.get(person);
-      if (!row) {
+      const rows = rowsByPerson.get(marker.id)?.get(person) ?? [];
+      if (rows.length === 0) {
         personWarnings.push(`${marker.id}: ${person} has no call.`);
         continue;
       }
-      const { read, reason } = readCall(row, marker, draft.diseaseAllele, normaliseMinQuality(draft.minQuality));
-      if (!read) {
+      const floor = normaliseMinQuality(draft.minQuality);
+      let chosen: CallRow | null = null;
+      let chosenRead: ReadCall | null = null;
+      let firstReason: string | null = null;
+      for (const row of rows) {
+        const { read, reason } = readCall(row, marker, draft.diseaseAllele, floor);
+        if (read) {
+          chosen = row;
+          chosenRead = read;
+          break;
+        }
+        result.unusable += 1;
+        firstReason ??= reason;
+      }
+      if (!chosen || !chosenRead) {
         // A NoCall row has no phase to violate: skip it like any other
-        // unreadable row instead of dropping the whole person.
-        personWarnings.push(`${marker.id}: ${person} ${reason}.`);
+        // unreadable row instead of dropping the whole person. Every row was
+        // counted unusable above; the first reason is the one named.
+        personWarnings.push(`${marker.id}: ${person} ${firstReason ?? 'has no call'}.`);
         continue;
       }
-      if (!row.call.phased && read.heterozygous) {
+      // readCall only reads a Called row, so this is always an observed call.
+      if (isObservedCall(chosen.call) && !chosen.call.phased && chosenRead.heterozygous) {
         // Phase only matters when the two stored alleles differ; a homozygous
         // call reads the same either way.
         unphased = true;
+        result.unusable += 1;
         personWarnings.push(
           `${marker.id}: ${person}'s call is unphased, so the two haplotypes cannot be read.`,
         );
         continue;
       }
-      reads.push(read);
-      if (read.heterozygous) sawHeterozygous = true;
+      reads.push(chosenRead);
+      if (chosenRead.heterozygous) sawHeterozygous = true;
     }
 
     if (unphased) {
@@ -236,24 +319,33 @@ export function buildHaplotypeGroup(input: HaplotypeGroupInput): HaplotypeGroupR
       continue;
     }
 
-    const diseaseOn = [0, 0];
+    const diseaseOn: [number, number] = [0, 0];
     for (const read of reads) {
       if (read.carries[0]) diseaseOn[0] += 1;
       if (read.carries[1]) diseaseOn[1] += 1;
     }
     const w0 = diseaseOn[0] / reads.length;
     const w1 = diseaseOn[1] / reads.length;
-    const raw = [
-      (1 - w0) * (1 - w1),
-      w0 * (1 - w1) + w1 * (1 - w0),
-      w0 * w1,
-    ];
-    const sum = raw[0] + raw[1] + raw[2];
+    const maxCopies = maxCopiesFor(chromosome, person, reads, input.sexOf);
+    const raw =
+      maxCopies === 1
+        ? // One haplotype: the stored pair is one allele written twice, so the
+          // burden is read once. Averaging is only for a contradictory het.
+          [1 - (w0 + w1) / 2, (w0 + w1) / 2]
+        : [
+            (1 - w0) * (1 - w1),
+            w0 * (1 - w1) + w1 * (1 - w0),
+            w0 * w1,
+          ];
+    const sum = raw.reduce((total, value) => total + value, 0);
     if (!(sum > 0) || !raw.every((value) => Number.isFinite(value))) {
       warnings.push(...personWarnings, `${person}: the likelihood vector is all zeros; no vector was kept.`);
       continue;
     }
     warnings.push(...personWarnings);
+    // A one-copy vector is one short of the diploid one: the solver reads only
+    // indices up to the person's maximum, so no entry is ever left to mean
+    // "impossible" at an index it does read.
     result.likelihoods[person] = raw.map((value) => value / sum);
     result.persons.push(person);
   }

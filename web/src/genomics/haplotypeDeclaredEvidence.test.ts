@@ -6,6 +6,7 @@
  * group, carrying a direct likelihood table, and no individual member records
  * beside it.
  */
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import type { MarkerEvidenceRecord } from '../types/genetics';
 import { collectDeclaredEvidence, type DeclaredMarker } from './declaredEvidence';
@@ -109,9 +110,9 @@ describe('a haplotype group as one solver record', () => {
     ]);
     expect(evidence.requests.map((entry) => entry.markerId)).toEqual(['rs1']);
     expect(evidence.records).toHaveLength(1);
-    expect(evidence.records[0].marker_id).toBe('rs1');
-    expect(evidence.records[0].observed_dosages).toEqual({ p1: 1, p2: 1, p3: 0 });
-    expect(evidence.tables[0].warnings.join(' ')).not.toContain('not in the loaded dataset');
+    expect(at(evidence.records, 0).marker_id).toBe('rs1');
+    expect(at(evidence.records, 0).observed_dosages).toEqual({ p1: 1, p2: 1, p3: 0 });
+    expect(at(evidence.tables, 0).warnings.join(' ')).not.toContain('not in the loaded dataset');
   });
 
   it('drops an individual record for a marker already inside the group', async () => {

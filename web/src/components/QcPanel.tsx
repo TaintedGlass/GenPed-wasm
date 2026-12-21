@@ -34,9 +34,10 @@ export function QcPanel({ report, labelOf, sites }: Props) {
       <p className="gx-muted gx-small">
         {sites.toLocaleString()} autosomal site{sites === 1 ? '' : 's'} read
         {report.truncated ? ', part of the dataset' : ''}. Kinship is the KING-robust
-        coefficient: 0.25 for a parent and child, 0.5 for one sample read twice. Heterozygosity
-        and kinship need at least 20 comparable sites; fewer is shown as —. These are prompts to
-        re-check the sample map — not findings about a person.
+        coefficient: 0.25 for a parent and child, 0.5 for one sample read twice.
+        Heterozygosity is a share of a sample&apos;s called sites, and kinship a share of a
+        pair&apos;s comparable sites. Each needs at least 20 sites; below that the cell shows
+        —. These are prompts to re-check the sample map — not findings about a person.
       </p>
 
       {flagged && (

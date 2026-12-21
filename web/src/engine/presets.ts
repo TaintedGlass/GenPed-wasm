@@ -1,5 +1,6 @@
 import type { InheritanceMode, Person, Sex, SolverConfig } from '../types/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
+import { at } from '../utils/at';
 
 export interface Preset {
   id: string;
@@ -58,7 +59,7 @@ export const PRESETS: Preset[] = [
     name: 'Recessive, one generation skipped',
     tag: 'AR',
     blurb:
-      'Two unaffected parents have two affected grandchildren. The disease allele hides in carriers for a generation.',
+      'Two unaffected parents have two affected children. The disease allele hides in carriers for a generation.',
     expectation:
       'Autosomal recessive fits. Autosomal dominant is ruled out by the affected children of two unaffected parents, and X-linked recessive by the affected daughter of an unaffected father.',
     focusMode: 'AutosomalRecessive',
@@ -223,4 +224,4 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-export const DEFAULT_PRESET = PRESETS[0];
+export const DEFAULT_PRESET = at(PRESETS, 0);

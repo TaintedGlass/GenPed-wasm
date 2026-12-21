@@ -54,83 +54,110 @@ export function CatalogueNote({ rs }: Props) {
   }, [rs]);
 
   if (!rs) return null;
-  if (!note || note.rs !== rs) {
+  const answered = note && note.rs === rs ? note : null;
+  const marker = answered && !answered.failed ? answered.marker : null;
+  // One live region across every state. The "reading" line used to be the
+  // live region and it unmounted when the answer arrived, so the result was
+  // never announced: this node stays mounted and only its text changes.
+  const status = !answered
+    ? 'Reading the curated catalogue'
+    : answered.failed
+      ? 'The curated catalogue could not be read'
+      : marker
+        ? `Curated catalogue: ${significanceLabel(marker.significance)}`
+        : 'No curated catalogue entry for this marker';
+  const live = (
+    <p className="visually-hidden" aria-live="polite">
+      {status}
+    </p>
+  );
+
+  if (!answered) {
     return (
-      <p className="gx-muted gx-small" aria-live="polite">
-        Reading the curated catalogue…
-      </p>
+      <>
+        {live}
+        <p className="gx-muted gx-small">Reading the curated catalogue…</p>
+      </>
     );
   }
-  if (note.failed) {
+  if (answered.failed) {
     return (
-      <p className="gx-muted gx-small">
-        The curated catalogue could not be read, so it says nothing about {rs}. That is a failed
-        lookup, not a missing association.
-      </p>
+      <>
+        {live}
+        <p className="gx-muted gx-small">
+          The curated catalogue could not be read, so it says nothing about {rs}. That is a failed
+          lookup, not a missing association.
+        </p>
+      </>
     );
   }
-  if (!note.marker) {
+  if (!marker) {
     return (
-      <p className="gx-muted gx-small">
-        The curated catalogue holds no entry for {rs}. That means it has no recorded association
-        with a disease — not that the variant is harmless.
-      </p>
+      <>
+        {live}
+        <p className="gx-muted gx-small">
+          The curated catalogue holds no entry for {rs}. That means it has no recorded association
+          with a disease — not that the variant is harmless.
+        </p>
+      </>
     );
   }
 
-  const marker = note.marker;
   const modes = [...new Set(marker.inheritance)];
   return (
-    <div className="gx-catalogue">
-      <h4 className="gx-catalogue-head">Curated catalogue</h4>
-      <dl className="gx-catalogue-list">
-        <dt>Clinical significance</dt>
-        <dd>
-          {significanceLabel(marker.significance)}
-          {marker.reviewStatus ? (
-            <span className="gx-muted"> · {marker.reviewStatus}</span>
-          ) : null}
-          {marker.submitters ? (
-            <span className="gx-muted"> · {plural(marker.submitters, 'submitter')}</span>
-          ) : null}
-        </dd>
-        <dt>Mode of inheritance</dt>
-        <dd>
-          {modes.length > 0
-            ? modes.map((mode) => INHERITANCE_LABEL[mode]).join(', ')
-            : 'Not stated for the linked diseases'}
-        </dd>
-        {marker.diseases.length > 0 && (
-          <>
-            <dt>Linked diseases</dt>
-            <dd>
-              <ul className="gx-catalogue-diseases">
-                {marker.diseases.map((disease) => (
-                  <li key={disease.omim}>
-                    {disease.name}
-                    <span className="gx-muted"> · OMIM {disease.omim}</span>
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
-        {marker.coordinates && (
-          <>
-            <dt>Position</dt>
-            <dd className="gx-mono">
-              chr {marker.coordinates.chromosome}:{marker.coordinates.position.toLocaleString()}{' '}
-              {marker.coordinates.ref}&gt;{marker.coordinates.alt}{' '}
-              <span className="gx-muted">({marker.coordinates.assembly})</span>
-            </dd>
-          </>
-        )}
-      </dl>
-      <p className="gx-muted gx-small">
-        An association is not a diagnosis, and this catalogue says nothing about who in the chart
-        carries the variant. It is a reading aid: ClinVar for significance, MedGen and Orphanet for
-        the disease and its inheritance.
-      </p>
-    </div>
+    <>
+      {live}
+      <div className="gx-catalogue">
+        <h4 className="gx-catalogue-head">Curated catalogue</h4>
+        <dl className="gx-catalogue-list">
+          <dt>Clinical significance</dt>
+          <dd>
+            {significanceLabel(marker.significance)}
+            {marker.reviewStatus ? (
+              <span className="gx-muted"> · {marker.reviewStatus}</span>
+            ) : null}
+            {marker.submitters ? (
+              <span className="gx-muted"> · {plural(marker.submitters, 'submitter')}</span>
+            ) : null}
+          </dd>
+          <dt>Mode of inheritance</dt>
+          <dd>
+            {modes.length > 0
+              ? modes.map((mode) => INHERITANCE_LABEL[mode]).join(', ')
+              : 'Not stated for the linked diseases'}
+          </dd>
+          {marker.diseases.length > 0 && (
+            <>
+              <dt>Linked diseases</dt>
+              <dd>
+                <ul className="gx-catalogue-diseases">
+                  {marker.diseases.map((disease) => (
+                    <li key={disease.omim}>
+                      {disease.name}
+                      <span className="gx-muted"> · OMIM {disease.omim}</span>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
+          {marker.coordinates && (
+            <>
+              <dt>Position</dt>
+              <dd className="gx-mono">
+                chr {marker.coordinates.chromosome}:{marker.coordinates.position.toLocaleString()}{' '}
+                {marker.coordinates.ref}&gt;{marker.coordinates.alt}{' '}
+                <span className="gx-muted">({marker.coordinates.assembly})</span>
+              </dd>
+            </>
+          )}
+        </dl>
+        <p className="gx-muted gx-small">
+          An association is not a diagnosis, and this catalogue says nothing about who in the chart
+          carries the variant. It is a reading aid: ClinVar for significance, MedGen and Orphanet for
+          the disease and its inheritance.
+        </p>
+      </div>
+    </>
   );
 }

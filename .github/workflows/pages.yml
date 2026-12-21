@@ -11,12 +11,12 @@ on:
     branches: [master]
   workflow_dispatch:
 
-# Only the newest deployment may publish; an older run never rolls the site back.
+# Read-only by default. The deploy job below is the only place that may write
+# to Pages or mint an OIDC token.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Only the newest deployment may publish; an older run never rolls the site back.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -24,8 +24,21 @@ concurrency:
 jobs:
   build:
     name: Build the web app
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # workflow_run also fires for pull_request runs of CI, and a fork's PR head
+    # is untrusted code: it must never be built (or deployed) by a workflow that
+    # can publish. Only a CI run for a push to this repository qualifies; a
+    # manual dispatch may deploy any ref the user picks.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    # configure-pages reads the Pages site (never writes it); the artifact
+    # upload needs nothing more.
+    permissions:
+      contents: read
+      pages: read
     defaults:
       run:
         working-directory: web
@@ -62,6 +75,12 @@ jobs:
     name: Deploy
     needs: build
     runs-on: ubuntu-latest
+    # The only job that needs write access: it publishes the artifact and
+    # proves the deployment's identity with an OIDC token.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

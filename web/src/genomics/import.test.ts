@@ -1,3 +1,4 @@
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import {
   applySampleMap,
@@ -10,6 +11,7 @@ import {
   splitRecords,
   suggestSampleMap,
 } from './import';
+import { callGenotype } from '../types/genomics';
 
 const WIDE_CSV = `rsid,chromosome,position,gene,ref,alt,assembly,II-1,II-2,III-1
 rs1,17,43044295,BRCA1,A,G,GRCh38,AG,AA,GG
@@ -88,6 +90,21 @@ describe('resolveCell', () => {
     });
   });
 
+  it('carries a genotype and phase flag only on an observed call', () => {
+    // The union's invariant: a non-observing status has no genotype to read,
+    // so no consumer can pair the two by accident.
+    for (const token of ['A/G', '0/1', 'failed', '', '.', 'NC', 'NT', '-']) {
+      const resolved = resolveCell(token, 'A', 'G');
+      if (resolved.status === 'Called' || resolved.status === 'LowQuality') {
+        expect(typeof resolved.genotype).toBe('string');
+        expect(typeof resolved.phased).toBe('boolean');
+      } else {
+        expect(resolved).not.toHaveProperty('genotype');
+        expect(resolved).not.toHaveProperty('phased');
+      }
+    }
+  });
+
   it('calls a genuine genotype', () => {
     expect(resolveCell('A/G')).toEqual({
       genotype: 'AG',
@@ -100,7 +117,7 @@ describe('resolveCell', () => {
   it('never turns a junk token into a confident homozygote', () => {
     for (const junk of ['failed', 'HET', 'xyz', '1']) {
       const resolved = resolveCell(junk);
-      expect(resolved.genotype).toBeNull();
+      expect(resolved).not.toHaveProperty('genotype');
       expect(resolved.status).toBe('Missing');
       expect(resolved.unrecognised).toBe(true);
     }
@@ -135,9 +152,9 @@ describe('parseGenomicFile: wide CSV', () => {
   });
 
   it('keeps a gene it was given and leaves absent alleles absent', () => {
-    expect(parsed.markers[2].gene).toBe('CFTR');
-    expect(parsed.markers[2].ref).toBeNull();
-    expect(parsed.markers[2].alt).toBeNull();
+    expect(at(parsed.markers, 2).gene).toBe('CFTR');
+    expect(at(parsed.markers, 2).ref).toBeNull();
+    expect(at(parsed.markers, 2).alt).toBeNull();
   });
 
   it('separates no-call, not-tested and missing cells', () => {
@@ -177,7 +194,7 @@ describe('parseGenomicFile: long TSV', () => {
   it('marks a real quality failure as low quality', () => {
     const low = parsed.calls.find((call) => call.markerId === 'rs12');
     expect(low?.status).toBe('LowQuality');
-    expect(low?.genotype).toBe('AG');
+    expect(low && callGenotype(low)).toBe('AG');
   });
 
   it('does not state an assembly it was not given', () => {
@@ -198,14 +215,12 @@ describe('parseGenomicFile: long TSV', () => {
       genotype: 'AG',
       status: 'Called',
     });
-    expect(calls.find((call) => call.markerId === 'rs21')).toMatchObject({
-      genotype: null,
-      status: 'NoCall',
-    });
-    expect(calls.find((call) => call.markerId === 'rs22')).toMatchObject({
-      genotype: null,
-      status: 'Missing',
-    });
+    const noCall = calls.find((call) => call.markerId === 'rs21');
+    expect(noCall).toMatchObject({ status: 'NoCall' });
+    expect(noCall).not.toHaveProperty('genotype');
+    const missing = calls.find((call) => call.markerId === 'rs22');
+    expect(missing).toMatchObject({ status: 'Missing' });
+    expect(missing).not.toHaveProperty('genotype');
     expect(
       outcome.result.warnings.some((warning) => /could not be read/i.test(warning)),
     ).toBe(true);
@@ -248,7 +263,8 @@ describe('parseGenomicFile: VCF', () => {
 
   it('treats a missing sample cell as no-call, not as a genotype', () => {
     const noCall = parsed.calls.find((call) => call.markerId === 'rs200' && call.sample === 'III-1');
-    expect(noCall).toMatchObject({ genotype: null, status: 'NoCall' });
+    expect(noCall).toMatchObject({ status: 'NoCall' });
+    expect(noCall).not.toHaveProperty('genotype');
   });
 });
 
@@ -315,7 +331,7 @@ describe('applySampleMap', () => {
     expect(applied.calls).toHaveLength(6);
     // The id is length-prefixed per component, so a `:` inside an id cannot
     // collide with another marker/sample pair.
-    expect(applied.calls[0].id).toBe('3:rs1:p1');
+    expect(at(applied.calls, 0).id).toBe('3:rs1:p1');
     expect(warnings.some((warning) => /not mapped/.test(warning))).toBe(true);
   });
 
@@ -346,7 +362,7 @@ describe('parseGenomicFile: a second ALT allele', () => {
   it('records the unrepresentable call as missing and says why', () => {
     if (!outcome.ok) throw new Error(`expected a parse, got ${outcome.error}`);
     const call = outcome.result.calls.find((entry) => entry.markerId === 'rs1');
-    expect(call?.genotype).toBeNull();
+    expect(call && callGenotype(call)).toBeNull();
     expect(call?.status).toBe('Missing');
     expect(outcome.result.warnings.join(' ')).toContain('second ALT allele');
   });
@@ -366,7 +382,7 @@ describe('parseGenomicFile: heterozygous indels', () => {
         'rs1,1,100,A,AT,p2,1/1\n',
     );
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['A/AT', 'AT/AT']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['A/AT', 'AT/AT']);
   });
 });
 
@@ -379,7 +395,7 @@ describe('parseGenomicFile: repeated long-format marker', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['A/AT', 'A/AT']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['A/AT', 'A/AT']);
   });
 
   it('keeps a repeated id that describes a different variant under a new id', () => {
@@ -394,9 +410,9 @@ describe('parseGenomicFile: repeated long-format marker', () => {
     expect(outcome.result.markers).toHaveLength(2);
     expect(outcome.result.markers[0]).toMatchObject({ id: 'rs1', ref: 'A', alt: 'G' });
     expect(outcome.result.markers[1]).toMatchObject({ ref: 'A', alt: 'T' });
-    expect(outcome.result.markers[1].id).not.toBe('rs1');
+    expect(at(outcome.result.markers, 1).id).not.toBe('rs1');
     // Each call is read against its own record's alleles.
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'AT']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG', 'AT']);
     expect(outcome.result.warnings.join(' ')).toContain('coordinate-qualified ID');
   });
 });
@@ -417,10 +433,10 @@ describe('parseGenomicFile: VCF records sharing an ID', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(2);
-    expect(outcome.result.markers[0].id).toBe('rs1');
-    expect(outcome.result.markers[1].id).not.toBe('rs1');
+    expect(at(outcome.result.markers, 0).id).toBe('rs1');
+    expect(at(outcome.result.markers, 1).id).not.toBe('rs1');
     expect(outcome.result.markers[1]).toMatchObject({ rsid: 'rs1', position: 200, ref: 'C', alt: 'T' });
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG', 'CT']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG', 'CT']);
     expect(outcome.result.warnings.join(' ')).toContain('coordinate-qualified');
   });
 });
@@ -473,7 +489,7 @@ describe('parseGenomicFile: many colliding VCF marker IDs', () => {
     if (!outcome.ok) throw new Error(outcome.error);
     // 1,000 distinct positions (1000, 1002, ...) kept, 1,000 exact repeats skipped.
     expect(outcome.result.markers).toHaveLength(1000);
-    expect(outcome.result.markers[0].id).toBe('rsX');
+    expect(at(outcome.result.markers, 0).id).toBe('rsX');
     expect(new Set(outcome.result.markers.map((marker) => marker.id)).size).toBe(1000);
     expect(outcome.result.calls).toHaveLength(1000);
     expect(outcome.result.warnings.join(' ')).toContain('coordinate-qualified');
@@ -502,7 +518,7 @@ describe('parseGenomicFile: annotation-only repeats in a long table', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.markers[0].gene).toBe('BRCA1');
+    expect(at(outcome.result.markers, 0).gene).toBe('BRCA1');
     expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1', 'p2', 'p3']);
   });
 
@@ -513,7 +529,7 @@ describe('parseGenomicFile: annotation-only repeats in a long table', () => {
         'rs1,1,100,A,G,CFTR,p2,1/1\n',
     );
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.markers[0].gene).toBe('CFTR');
+    expect(at(outcome.result.markers, 0).gene).toBe('CFTR');
     // The earlier call was read before the gene was stated, so it keeps none;
     // the point is that the later row was not dropped.
     expect(outcome.result.calls.map((call) => call.gene)).toEqual([null, 'CFTR']);
@@ -526,7 +542,7 @@ describe('parseGenomicFile: annotation-only repeats in a long table', () => {
         'rs1,1,100,A,G,CFTR,p2,1/1\n',
     );
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.markers[0].gene).toBe('BRCA1');
+    expect(at(outcome.result.markers, 0).gene).toBe('BRCA1');
     expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1', 'p2']);
     expect(outcome.result.warnings.join(' ')).toContain('different gene annotation');
   });
@@ -542,7 +558,7 @@ describe('parseGenomicFile: assembly conflicts', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.markers[0].assembly).toBe('GRCh38');
+    expect(at(outcome.result.markers, 0).assembly).toBe('GRCh38');
     expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1']);
     expect(outcome.result.warnings.join(' ')).toContain('different assembly');
   });
@@ -634,7 +650,7 @@ describe('parseGenomicFile: repeated variant under another label', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.markers[0].id).toBe('rs1');
+    expect(at(outcome.result.markers, 0).id).toBe('rs1');
     expect(outcome.result.calls.map((call) => [call.markerId, call.sample])).toEqual([
       ['rs1', 'p1'],
       ['rs1', 'p2'],
@@ -647,7 +663,7 @@ describe('parseGenomicFile: repeated variant under another label', () => {
     const outcome = parseGenomicFile('chromosome,position,ref,alt,S1\n1,100,a,g,AG\n1,100,A,G,AA\n');
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.markers).toHaveLength(1);
-    expect(outcome.result.markers[0].id).toBe('1:100:A>G');
+    expect(at(outcome.result.markers, 0).id).toBe('1:100:A>G');
   });
 });
 
@@ -667,7 +683,7 @@ describe('parseGenomicFile: wide rows repeating a marker', () => {
   it('still keeps the first call when both rows carry one', () => {
     const outcome = parseGenomicFile('chromosome,position,S1\n1,100,AG\n1,100,AA\n');
     if (!outcome.ok) throw new Error(outcome.error);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG']);
   });
 });
 
@@ -703,7 +719,7 @@ describe('detectDelimiter', () => {
     const outcome = parseGenomicFile(text, { delimiter: '\t' });
     if (!outcome.ok) throw new Error(outcome.error);
     expect(outcome.result.samples).toEqual(['S1, a, b, c, d, e']);
-    expect(outcome.result.calls.map((call) => call.genotype)).toEqual(['AG']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual(['AG']);
   });
 });
 

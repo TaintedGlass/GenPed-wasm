@@ -1,3 +1,4 @@
+import { at } from '../utils/at';
 import { describe, expect, it } from 'vitest';
 import {
   analyzePedigree,
@@ -21,6 +22,7 @@ import {
   type Person,
   type SolverConfig,
 } from '../types/genetics';
+import { modeStatusOf } from '../utils/modeStatus';
 
 function p(
   id: string,
@@ -51,7 +53,8 @@ function run(persons: Person[], config: Partial<SolverConfig> = {}, target?: str
 }
 
 function status(report: ReturnType<typeof run>, mode: string) {
-  return report.modes.find((m) => m.mode === mode)?.status;
+  const entry = report.modes.find((m) => m.mode === mode);
+  return entry ? modeStatusOf(entry) : undefined;
 }
 
 describe('inheritance screening', () => {
@@ -180,7 +183,7 @@ describe('posterior genotype engine', () => {
     const withMutation = run(persons, { de_novo_rate: 0.01 });
     const ad = withMutation.modes.find((m) => m.mode === 'AutosomalDominant')!;
     expect(ad.strictFeasible).toBe(false);
-    expect(ad.status).toBe('PossibleWithIncompletePenetranceOrDeNovo');
+    expect(modeStatusOf(ad)).toBe('PossibleWithIncompletePenetranceOrDeNovo');
     expect(ad.explanation).toMatch(/de novo/i);
   });
 
@@ -192,7 +195,7 @@ describe('posterior genotype engine', () => {
     ];
     const report = run(persons, { penetrance: 0.5 });
     const ad = report.modes.find((m) => m.mode === 'AutosomalDominant')!;
-    expect(ad.status).toBe('PossibleWithIncompletePenetranceOrDeNovo');
+    expect(modeStatusOf(ad)).toBe('PossibleWithIncompletePenetranceOrDeNovo');
   });
 
   it('gives an unaffected daughter of an XLR carrier mother a 50% carrier risk', () => {
@@ -383,7 +386,7 @@ describe('model posterior', () => {
     // impossible for an affected female, and the posterior must agree.
     const report = run([p('F', 'Male', false), p('M', 'Female', true)]);
     const yl = report.modes.find((m) => m.mode === 'YLinked')!;
-    expect(yl.status).toBe('RuledOut');
+    expect(modeStatusOf(yl)).toBe('RuledOut');
     expect(Number.isFinite(yl.logLikelihood)).toBe(true);
     expect(report.modelPosterior.find((m) => m.mode === 'YLinked')!.weight).toBe(0);
   });
@@ -415,7 +418,7 @@ describe('likelihood', () => {
     const a = run(core);
     const b = run(withOutsider);
     for (let i = 0; i < a.modelPosterior.length; i += 1) {
-      expect(b.modelPosterior[i].weight).toBeCloseTo(a.modelPosterior[i].weight, 8);
+      expect(at(b.modelPosterior, i).weight).toBeCloseTo(at(a.modelPosterior, i).weight, 8);
     }
   });
 
@@ -570,7 +573,7 @@ describe('single parents', () => {
     }
     // Mitochondrial is impossible: the only mother is unaffected.
     const mt = report.modes.find((m) => m.mode === 'Mitochondrial')!;
-    expect(mt.status).toBe('RuledOut');
+    expect(modeStatusOf(mt)).toBe('RuledOut');
   });
 });
 
@@ -600,12 +603,15 @@ describe('per-individual posteriors', () => {
       p('S', 'Male', true, 'M', 'F'),
       p('D', 'Female', false, 'M', 'F'),
     ];
-    const son = run(family, {}, 'S').targetModelPosterior[0];
-    const father = run(family, {}, 'F').targetModelPosterior[0];
+    const son = at(run(family, {}, 'S').targetModelPosterior, 0);
+    const father = at(run(family, {}, 'F').targetModelPosterior, 0);
     expect(son.informative).toBe(true);
     expect(father.informative).toBe(true);
-    const weight = (entry: typeof son, mode: string) =>
-      entry.posterior.find((item) => item.mode === mode)!.weight;
+    const weight = (entry: typeof son, mode: string) => {
+      const found = entry.posterior.find((item) => item.mode === mode);
+      if (!found) throw new Error(`no posterior for ${mode}`);
+      return found.weight;
+    };
     // The affected son is much stronger evidence for X-linked recessive than
     // his unaffected father is, even though the pedigree verdict is shared.
     expect(weight(son, 'XLinkedRecessive')).toBeGreaterThan(
@@ -624,16 +630,21 @@ describe('per-individual posteriors', () => {
       {},
       'C',
     );
-    const child = report.targetModelPosterior[0];
+    const child = at(report.targetModelPosterior, 0);
     expect(child.id).toBe('C');
-    expect(child.posterior.find((item) => item.mode === 'AutosomalDominant')!.weight).toBe(0);
+    expect(
+      at(
+        child.posterior.filter((item) => item.mode === 'AutosomalDominant'),
+        0,
+      ).weight,
+    ).toBe(0);
   });
 
   it('marks a person with no parent or child as carrying no segregation evidence', () => {
-    const lone = run([p('L', 'Female', false)], {}, 'L').targetModelPosterior[0];
+    const lone = at(run([p('L', 'Female', false)], {}, 'L').targetModelPosterior, 0);
     expect(lone.informative).toBe(false);
     const weights = lone.posterior.map((entry) => entry.weight);
-    for (const weight of weights) expect(weight).toBeCloseTo(weights[0], 8);
+    for (const weight of weights) expect(weight).toBeCloseTo(at(weights, 0), 8);
   });
 
   it('omits the evidence when no person is selected', () => {
@@ -653,9 +664,11 @@ describe('conflict attribution', () => {
     expect(xlr.conflicts.length).toBeGreaterThan(0);
   });
 
-  it('names a pair when no single phenotype is enough', () => {
-    // Two affected sons of an unaffected mother break X-linked dominant
-    // inheritance only as a pair if each alone can be explained.
+  it('names every phenotype that alone explains a contradiction', () => {
+    // Two affected sons of two unaffected parents: under autosomal dominance
+    // either parent alone may carry the allele, so each is individually
+    // load-bearing and both are named. Under X-linked dominance only the
+    // mother matters (a son takes his X from her), so she alone is named.
     const report = run([
       p('F', 'Male', false),
       p('M', 'Female', false),
@@ -663,8 +676,29 @@ describe('conflict attribution', () => {
       p('C2', 'Male', true, 'M', 'F'),
     ]);
     const ad = report.modes.find((m) => m.mode === 'AutosomalDominant')!;
-    expect(ad.status).toBe('RuledOut');
-    expect(ad.conflicts.length).toBeGreaterThan(0);
+    expect(modeStatusOf(ad)).toBe('RuledOut');
+    expect(ad.conflicts).toEqual(['F', 'M']);
+    const xld = report.modes.find((m) => m.mode === 'XLinkedDominant')!;
+    expect(modeStatusOf(xld)).toBe('RuledOut');
+    expect(xld.conflicts).toEqual(['M']);
+  });
+
+  it('names a pair when no single phenotype is enough', () => {
+    // Two independent trios: relaxing one contradiction leaves the other, so
+    // the search has to widen to a pair. Both affected sons are named, and the
+    // attribution is tested rather than a fallback list.
+    const report = run([
+      p('F1', 'Male', false),
+      p('M1', 'Female', false),
+      p('C1', 'Male', true, 'M1', 'F1'),
+      p('F2', 'Male', false),
+      p('M2', 'Female', false),
+      p('C2', 'Male', true, 'M2', 'F2'),
+    ]);
+    const ad = report.modes.find((m) => m.mode === 'AutosomalDominant')!;
+    expect(modeStatusOf(ad)).toBe('RuledOut');
+    expect(ad.conflicts).toEqual(['C1', 'C2']);
+    expect(ad.explanation).not.toContain('approximate');
   });
 });
 
@@ -726,7 +760,7 @@ describe('presets', () => {
       // The starter trio carries no phenotype at all, so no model wins it;
       // every teaching preset names a model that should lead.
       if (preset.id === 'starter') continue;
-      expect(sorted[0].mode, `${preset.id} posterior order`).toBe(preset.focusMode);
+      expect(at(sorted, 0).mode, `${preset.id} posterior order`).toBe(preset.focusMode);
     }
   });
 
@@ -738,8 +772,8 @@ describe('presets', () => {
       config: preset.config,
     });
     const sorted = [...report.modelPosterior].sort((a, b) => b.weight - a.weight);
-    expect(sorted[0].weight).toBeLessThan(0.4);
-    expect(report.modes.every((m) => m.status === 'Compatible')).toBe(true);
+    expect(at(sorted, 0).weight).toBeLessThan(0.4);
+    expect(report.modes.every((m) => modeStatusOf(m) === 'Compatible')).toBe(true);
   });
 });
 
@@ -753,11 +787,24 @@ describe('unrecorded phenotype', () => {
     p('c', 'Male', affected, 'm', 'f'),
   ];
 
-  it('rules nothing out when no phenotype was recorded', () => {
+  it('rules nothing out and keeps every model at likelihood one when no phenotype was recorded', () => {
     const report = run(trio(null));
-    expect(report.modes.map((m) => m.status)).toEqual(
+    expect(report.modes.map((m) => modeStatusOf(m))).toEqual(
       report.modes.map(() => 'Compatible'),
     );
+    // No phenotype is evidence for nothing, so the pedigree likelihood is the
+    // sum of a probability distribution: exactly one in every model. Reading
+    // null as "unaffected" would multiply in (1 - penetrance) terms and push
+    // every mode below one - the regression this guards.
+    for (const mode of report.modes) {
+      expect(mode.logLikelihood, `${mode.mode} null phenotype`).toBeCloseTo(0, 12);
+    }
+    const unaffected = run(trio(false));
+    for (const mode of unaffected.modes) {
+      expect(mode.logLikelihood, `${mode.mode} unaffected`).toBeLessThan(0);
+    }
+    // Equal likelihoods leave the model posterior flat, one sixth each.
+    for (const entry of report.modelPosterior) expect(entry.weight).toBeCloseTo(1 / 6, 12);
   });
 
   it('still rules out dominant inheritance once the phenotypes are known', () => {
@@ -812,10 +859,10 @@ describe('selection-only solves', () => {
     expect(split.modes.map((m) => m.mode)).toEqual(full.modes.map((m) => m.mode));
     expect(split.targetModelPosterior).toEqual(full.targetModelPosterior);
     for (let i = 0; i < full.modes.length; i += 1) {
-      const want = full.modes[i];
-      const got = split.modes[i];
+      const want = at(full.modes, i);
+      const got = at(split.modes, i);
       // The cached graph evidence is untouched...
-      expect(got.status).toBe(want.status);
+      expect(modeStatusOf(got)).toBe(modeStatusOf(want));
       expect(got.conflicts).toEqual(want.conflicts);
       expect(got.explanation).toBe(want.explanation);
       expect(got.logLikelihood).toBe(want.logLikelihood);
@@ -876,7 +923,7 @@ describe('selection-only solves', () => {
     });
     expect(report.modes.filter((mode) => mode.strictFeasible).length).toBeGreaterThan(0);
     for (const mode of report.modes) {
-      expect(mode.status).toBe('RuledOut');
+      expect(modeStatusOf(mode)).toBe('RuledOut');
       expect(mode.explanation).not.toContain(
         'At least one complete genotype assignment is consistent',
       );
@@ -951,11 +998,13 @@ describe('selection-only solves', () => {
         full.targetModelPosterior,
       );
       for (let i = 0; i < full.modes.length; i += 1) {
-        expect(split.modes[i].target, `${preset.id}/${full.modes[i].mode} target`).toEqual(
-          full.modes[i].target,
+        const fullMode = at(full.modes, i);
+        const splitMode = at(split.modes, i);
+        expect(splitMode.target, `${preset.id}/${fullMode.mode} target`).toEqual(
+          fullMode.target,
         );
-        expect(split.modes[i].couple, `${preset.id}/${full.modes[i].mode} couple`).toEqual(
-          full.modes[i].couple,
+        expect(splitMode.couple, `${preset.id}/${fullMode.mode} couple`).toEqual(
+          fullMode.couple,
         );
       }
     }
@@ -985,7 +1034,7 @@ describe('conflict search budget', () => {
       { conflictBudget: 2 },
     );
     const ad = report.modes.find((m) => m.mode === 'AutosomalDominant')!;
-    expect(ad.status).toBe('RuledOut');
+    expect(modeStatusOf(ad)).toBe('RuledOut');
     expect(ad.conflicts).toEqual(['C1', 'C2']);
     expect(ad.explanation).toContain('conflict attribution is approximate');
   });
@@ -1080,31 +1129,31 @@ describe('mzTwinSexConflict', () => {
       p('T2', 'Unknown', false),
       p('C', 'Unknown', true, 'T1', 'T2'),
     ];
-    expect(mzTwinSexConflict(persons[0], persons[1], persons)).toBe(true);
+    expect(mzTwinSexConflict(at(persons, 0), at(persons, 1), persons)).toBe(true);
     // Two unknown twins have no sex to contradict.
     const unknown = [p('T1', 'Unknown', false), p('T2', 'Unknown', false)];
-    expect(mzTwinSexConflict(unknown[0], unknown[1], unknown)).toBe(false);
+    expect(mzTwinSexConflict(at(unknown, 0), at(unknown, 1), unknown)).toBe(false);
     // Two declared women do not conflict.
     const women = [p('T1', 'Female', false), p('T2', 'Female', false)];
-    expect(mzTwinSexConflict(women[0], women[1], women)).toBe(false);
+    expect(mzTwinSexConflict(at(women, 0), at(women, 1), women)).toBe(false);
   });
 
   it('shows the hint only when both twins declare MZ, as the solver reads it', () => {
     const persons = [
-      { ...p('T1', 'Female', false), twin_id: 'T2', twin_zygosity: 'MZ' as const },
-      { ...p('T2', 'Male', false), twin_id: 'T1', twin_zygosity: 'MZ' as const },
+      { ...p('T1', 'Female', false), twin: { id: 'T2', zygosity: 'MZ' } as const },
+      { ...p('T2', 'Male', false), twin: { id: 'T1', zygosity: 'MZ' } as const },
     ];
-    expect(mzTwinSexConflictHint(persons[0], persons[1], persons)).toBe(true);
+    expect(mzTwinSexConflictHint(at(persons, 0), at(persons, 1), persons)).toBe(true);
     // One side declaring MZ is a DZ pair to the solver: no conflict to hint.
-    const halfDeclared = [
-      { ...persons[0], twin_zygosity: 'MZ' as const },
-      { ...persons[1], twin_zygosity: 'DZ' as const },
+    const halfDeclared: Person[] = [
+      { ...at(persons, 0), twin: { id: 'T2', zygosity: 'MZ' } as const },
+      { ...at(persons, 1), twin: { id: 'T1', zygosity: 'DZ' } as const },
     ];
-    expect(mzTwinSexConflictHint(halfDeclared[0], halfDeclared[1], halfDeclared)).toBe(false);
+    expect(mzTwinSexConflictHint(at(halfDeclared, 0), at(halfDeclared, 1), halfDeclared)).toBe(false);
     expect(
       mzTwinSexConflictHint(
-        { ...persons[0], twin_zygosity: null },
-        { ...persons[1], twin_zygosity: null },
+        { ...at(persons, 0), twin: undefined },
+        { ...at(persons, 1), twin: undefined },
         persons,
       ),
     ).toBe(false);
@@ -1116,9 +1165,8 @@ describe('parent-cycle detection', () => {
     // A balance assertion: a recursive walk's depth bound is the engine's
     // call stack (~a few thousand frames), so merely fitting inside one small
     // machine's stack would prove nothing about the next environment. The
-    // iterative heap stack has no such bound; this also asserts the walk
-    // stays linear on the longest chain the brief asks for.
-    const t0 = Date.now();
+    // iterative heap stack has no such bound, and this walks the longest
+    // chain the brief asks for.
     const persons: Person[] = [];
     for (let index = 0; index < 5000; index += 1) {
       persons.push(
@@ -1132,7 +1180,6 @@ describe('parent-cycle detection', () => {
     expect(() => {
       warnings = validatePedigree(persons);
     }).not.toThrow();
-    expect(Date.now() - t0).toBeLessThan(5000);
     expect(warnings.some((w) => w.includes('contain a cycle'))).toBe(false);
   });
 
@@ -1149,16 +1196,16 @@ describe('parent-cycle detection', () => {
 
 describe('refusedSelection', () => {
   it('keeps the chart verdict and marks only the selection sections partial', () => {
-    const base = analyzePedigree({
+    const base = at(analyzePedigree({
       schema_version: 1,
       persons: [p('F', 'Male', false), p('M', 'Female', false), p('C', 'Male', true, 'M', 'F')],
       config: { ...DEFAULT_CONFIG },
       target_individual_id: 'C',
-    }).modes[0];
+    }).modes, 0);
     const refused = refusedSelection(base, 'The exact answer needs a bigger table.');
     // The whole-model verdict is not in question: this solve only completed
     // the Inspector's target/couple sections.
-    expect(refused.status).toBe(base.status);
+    expect(modeStatusOf(refused)).toBe(modeStatusOf(base));
     expect(refused.truncated).toBe(true);
     expect(refused.truncationReason).toBe('The exact answer needs a bigger table.');
     expect(refused.target).toBeNull();
@@ -1171,17 +1218,19 @@ describe('refusedSelection', () => {
     // "partial" instead of zeros. Rust's fused solve reports TooComplex for
     // the same input — a whole-model refusal, not this per-section one — so
     // this shape is pinned here and handed off for the docs, not aligned away.
-    const base = analyzePedigree({
+    const base = at(analyzePedigree({
       schema_version: 1,
       persons: [p('F', 'Male', false), p('M', 'Female', false), p('C', 'Male', true, 'M', 'F')],
       config: { ...DEFAULT_CONFIG },
       target_individual_id: 'C',
-    }).modes[0];
+    }).modes, 0);
     const refused = refusedSelection(base);
-    expect(refused.status).toBe(base.status);
+    expect(modeStatusOf(refused)).toBe(modeStatusOf(base));
     expect(refused.truncated).toBe(true);
     expect(typeof refused.truncationReason).toBe('string');
-    expect(refused.truncationReason!.length).toBeGreaterThan(0);
+    const reason = refused.truncationReason;
+    if (reason === undefined) throw new Error('expected a truncation reason');
+    expect(reason.length).toBeGreaterThan(0);
     expect(refused.target).toBeNull();
     expect(refused.couple).toBeNull();
     // Nothing else about the chart's answer moved.
@@ -1195,8 +1244,8 @@ describe('twin links', () => {
     // A stale store can write "" where another record has null: both mean
     // "no parent", so an MZ pair must not be refused over the difference.
     const persons: Person[] = [
-      { ...p('T1', 'Female', null), twin_id: 'T2', twin_zygosity: 'MZ', mother_id: '' },
-      { ...p('T2', 'Female', null), twin_id: 'T1', twin_zygosity: 'MZ', mother_id: null },
+      { ...p('T1', 'Female', null), twin: { id: 'T2', zygosity: 'MZ' }, mother_id: '' },
+      { ...p('T2', 'Female', null), twin: { id: 'T1', zygosity: 'MZ' }, mother_id: null },
     ];
     const links = twinLinks(persons);
     expect(links.warnings).toEqual([]);

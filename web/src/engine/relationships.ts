@@ -1,4 +1,5 @@
 import type { Person, Sex } from '../types/genetics';
+import { at } from '../utils/at';
 
 /** A partner edge stored as a stable, direction-free key. */
 export type CoupleEdge = [string, string];
@@ -86,7 +87,7 @@ export function parentCycleProblem(
     };
     push(start.id);
     while (stack.length) {
-      const frame = stack[stack.length - 1];
+      const frame = at(stack, stack.length - 1);
       const parentId = frame.parents[frame.next];
       frame.next += 1;
       // An empty id is no link, the same rule the Rust validator applies; a

@@ -6,6 +6,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# This workflow runs pull-request code, including forks' code: keep the token
+# read-only whatever the repository's default permissions are. Nothing here
+# writes to the repository; build outputs are uploaded as artifacts.
+permissions:
+  contents: read
+
 jobs:
   web:
     name: Web (typecheck, test, build)

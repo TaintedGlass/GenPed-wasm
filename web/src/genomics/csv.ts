@@ -7,7 +7,7 @@
  * the session otherwise loses the fact that it was filtered.
  */
 import type { GenomicFilter } from './filters';
-import type { CallRow } from '../types/genomics';
+import { isObservedCall, type CallRow } from '../types/genomics';
 
 /** Hard ceiling on one export, so a 60k-call dataset cannot lock the tab. */
 export const EXPORT_LIMIT = 20_000;
@@ -16,14 +16,31 @@ export const EXPORT_LIMIT = 20_000;
 const UNSAFE_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/g;
 
 /**
+ * Double a leading apostrophe run that sits before a guarded leader.
+ *
+ * The importer removes exactly one apostrophe from such a cell
+ * (`unescapeFormulaGuard`), so a literal `'=x` has to be written `''=x` to come
+ * back unchanged. Both writers' output is re-parsed, so both apply this; only
+ * `csvCell` adds the guard itself on top.
+ */
+function protectLeadingApostrophes(text: string): string {
+  const blanks = /^\s*/.exec(text)![0];
+  const rest = text.slice(blanks.length);
+  const apostrophes = /^'*/.exec(rest)![0].length;
+  if (apostrophes === 0 || !/^[=+@|%-]/.test(rest.slice(apostrophes))) return text;
+  return `${blanks}${"'".repeat(apostrophes + 1)}${rest.slice(apostrophes)}`;
+}
+
+/**
  * Quote a cell when it contains the delimiter, a quote or a line break.
  *
  * A raw writer has no spreadsheet guard: the guard exists only for files that
  * leave the app, and re-parsing a guarded cell would otherwise turn `-5` into
- * `'-5` for fields the parser does not unguard.
+ * `'-5` for fields the parser does not unguard. It still escapes a literal
+ * apostrophe run before a guarded leader, because re-parsing removes one.
  */
 export function rawCell(value: unknown): string {
-  const text = value === null || value === undefined ? '' : String(value);
+  const text = protectLeadingApostrophes(value === null || value === undefined ? '' : String(value));
   // A leading `#` would be read back as a comment line by `splitRecords`, so
   // a marker id like `#rs1` has to be quoted even though it holds no comma.
   const needsQuote = /[",\n\r]/.test(text) || text.startsWith('#');
@@ -44,12 +61,7 @@ export function csvCell(value: unknown): string {
     // A run of apostrophes before a guard leader is data, not the guard. Write
     // one more apostrophe than the value holds, so unescapeFormulaGuard can
     // count them back unambiguously (`'=x` → `''=x`, `''=x` → `'''=x`).
-    const blanks = /^\s*/.exec(text)![0];
-    const rest = text.slice(blanks.length);
-    const apostrophes = /^'*/.exec(rest)![0].length;
-    if (apostrophes > 0 && /^[=+@|%-]/.test(rest.slice(apostrophes))) {
-      text = `${blanks}${"'".repeat(apostrophes + 1)}${rest.slice(apostrophes)}`;
-    }
+    text = protectLeadingApostrophes(text);
   }
   // A cell beginning with =, +, -, @, | or % is a formula to a spreadsheet
   // (| and % are DDE leaders in some locales). Labels are user text, so
@@ -155,7 +167,9 @@ export function viewToCsv(input: ViewExportInput): string {
         row.marker?.alt ?? '',
         row.marker?.assembly ?? '',
         row.call.status,
-        genotypeForExport(row.call.genotype, row.call.phased),
+        isObservedCall(row.call)
+          ? genotypeForExport(row.call.genotype, row.call.phased)
+          : genotypeForExport(null, false),
         row.call.quality ?? '',
       ]),
     );

@@ -6,7 +6,7 @@
  * always states how many records match, and the sort is applied by the store
  * before the window is sliced.
  */
-import type { CallRow } from '../types/genomics';
+import { callGenotype, isObservedCall, type CallRow } from '../types/genomics';
 import type { SortDir, SortKey } from '../genomics/filters';
 import { statusChip, CountFooter, GxEmpty } from './GenomicControls';
 import { IconChevronDown, IconChevronUp, IconSort } from './icons';
@@ -117,12 +117,12 @@ export function MarkerTable({
 
   return (
     <div className="gx-table-wrap">
-      <div className="gx-table-scroll">
+      <div className="gx-table-scroll gx-marker-scroll">
         <table className="gx-table gx-marker-table">
           <caption className="visually-hidden">{caption}</caption>
           <thead>
             <tr>
-              {showIndividual && <th scope="col" className="gx-col-individual">Individual</th>}
+              {showIndividual && <th scope="col" className="gx-col-individual">Person</th>}
               {COLUMNS.map((column) => (
                 <SortButton
                   key={column.key}
@@ -175,15 +175,22 @@ export function MarkerTable({
                     {row.call.position.toLocaleString()}
                   </td>
                   <td className="gx-col-genotype">
-                    {row.call.genotype ?? <span className="gx-muted">—</span>}
+                    {callGenotype(row.call) ?? <span className="gx-muted">—</span>}
                   </td>
                   <td className="gx-col-status">
                     {statusChip(row.call.status, null)}
                     {note && <span className="gx-row-note">{note}</span>}
                   </td>
-                  <td className="is-numeric gx-col-quality">{row.call.quality ?? <span className="gx-muted">—</span>}</td>
+                  {/* One decimal, the same format as the mean quality in the QC table. */}
+                  <td className="is-numeric gx-col-quality">
+                    {row.call.quality === null ? (
+                      <span className="gx-muted">—</span>
+                    ) : (
+                      row.call.quality.toFixed(1)
+                    )}
+                  </td>
                   <td className="gx-nowrap gx-muted gx-col-phased">
-                    {row.call.phased
+                    {isObservedCall(row.call) && row.call.phased
                       ? 'phased (order not kept)'
                       : row.call.status === 'Called'
                         ? ''

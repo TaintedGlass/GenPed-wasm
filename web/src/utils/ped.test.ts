@@ -1,3 +1,4 @@
+import { at } from './at';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, type Person } from '../types/genetics';
 import { coupleKey } from '../engine/relationships';
@@ -91,13 +92,13 @@ describe('parsePed', () => {
   it('refuses an unrecognised sex code rather than reading it as unknown', () => {
     // The JSON import refuses an invalid sex; PED used to read "3" as unknown.
     expect(() => parsePed('F 1 0 0 3 0')).toThrow(/unrecognised sex code "3"/);
-    expect(parsePed('F 1 0 0 0 0').persons[0].sex).toBe('Unknown');
-    expect(parsePed('F 1 0 0 -9 0').persons[0].sex).toBe('Unknown');
+    expect(at(parsePed('F 1 0 0 0 0').persons, 0).sex).toBe('Unknown');
+    expect(at(parsePed('F 1 0 0 -9 0').persons, 0).sex).toBe('Unknown');
   });
 
   it('refuses an unrecognised phenotype code rather than reading it as not recorded', () => {
     expect(() => parsePed('F 1 0 0 1 7')).toThrow(/unrecognised phenotype code "7"/);
-    expect(parsePed('F 1 0 0 1 -9').persons[0].affected).toBeNull();
+    expect(at(parsePed('F 1 0 0 1 -9').persons, 0).affected).toBeNull();
   });
 
   it('reports a same-sex parent before a cycle, the order the JSON import uses', () => {
@@ -213,16 +214,14 @@ describe('pedRoundTripLosses', () => {
         obligate_carrier: true,
         deceased: true,
         generation: 0,
-        twin_id: 'b',
-        twin_zygosity: 'MZ',
+        twin: { id: 'b', zygosity: 'MZ' },
       }),
       person({
         id: 'b',
         label: 'I-2',
         sex: 'Female',
         generation: 0,
-        twin_id: 'a',
-        twin_zygosity: 'MZ',
+        twin: { id: 'a', zygosity: 'MZ' },
       }),
       person({ id: 'c', label: 'II-1', sex: 'Female', mother_id: 'b', father_id: 'a' }),
       person({ id: 'd', label: 'II-2', sex: 'Male' }),
@@ -254,10 +253,9 @@ describe('pedRoundTripLosses', () => {
         obligate_carrier: true,
         deceased: true,
         generation: 0,
-        twin_id: 'b',
-        twin_zygosity: 'MZ',
+        twin: { id: 'b', zygosity: 'MZ' },
       }),
-      person({ id: 'b', label: 'I-2', sex: 'Female', twin_id: 'a', twin_zygosity: 'MZ' }),
+      person({ id: 'b', label: 'I-2', sex: 'Female', twin: { id: 'a', zygosity: 'MZ' } }),
       person({ id: 'c', label: 'II-1', sex: 'Female', mother_id: 'b', father_id: 'a' }),
       person({ id: 'd', label: 'II-2', sex: 'Male' }),
       person({ id: 'e', label: 'II-3', sex: 'Female' }),
@@ -270,7 +268,7 @@ describe('pedRoundTripLosses', () => {
         p.obligate_carrier,
         p.deceased,
         p.generation ?? null,
-        p.twin_id ?? null,
+        p.twin?.id ?? null,
       ]),
     ).toEqual([
       ['a', 'a', false, false, null, null],

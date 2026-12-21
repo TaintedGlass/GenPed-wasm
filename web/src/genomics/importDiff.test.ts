@@ -7,19 +7,21 @@ const call = (
   individualId: string,
   genotype: string | null,
   status: GenotypeCall['status'] = 'Called',
-): GenotypeCall => ({
-  id: `${individualId}-${markerId}`,
-  scope: 'chart-a',
-  individualId,
-  markerId,
-  chromosome: '1',
-  position: 1,
-  gene: null,
-  status,
-  genotype,
-  phased: false,
-  quality: null,
-});
+): GenotypeCall => {
+  const identity = {
+    id: `${individualId}-${markerId}`,
+    scope: 'chart-a',
+    individualId,
+    markerId,
+    chromosome: '1',
+    position: 1,
+    gene: null,
+    quality: null,
+  };
+  return status === 'Called' || status === 'LowQuality'
+    ? { ...identity, status, genotype: genotype ?? '', phased: false }
+    : { ...identity, status };
+};
 
 const markers = (ids: string[]) => ({ before: ids, after: ids });
 
