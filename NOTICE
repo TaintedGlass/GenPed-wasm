@@ -1,0 +1,43 @@
+NOTICE
+
+GenPed
+Copyright (c) the GenPed authors. Code under the MIT License (see LICENSE).
+
+This repository also SHIPS DERIVED DATA, and the MIT License covers the code
+only, not that data.
+
+What ships
+
+  web/src/genomics/curated-genes.json         the curated gene/marker catalogue
+  web/src/genomics/curated-markers/*.json      the same catalogue, sharded by
+                                              rsID range for lazy loading
+  web/src/genomics/curated-marker-shards.ts    the shard index
+
+These files are derived tables: gene symbols, marker rsIDs, chromosome and
+position (GRCh37 and GRCh38), reference/alternate alleles, ClinVar
+significance and review status, disease names, and mode of inheritance.
+Generation date: 2026-12-13 (also recorded in the JSON header). No upstream
+file is redistributed here; only derived identifiers, names and inheritance
+rows.
+
+Upstream sources
+
+  ClinVar          https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/
+                   variant_summary.txt.gz (rsID, gene, significance, review
+                   status, coordinates, REF/ALT)
+  MedGen           MGREL_*.csv.gz, NAMES.csv.gz, mim2gene_medgen
+                   https://www.ncbi.nlm.nih.gov/medgen/
+  Orphanet / ORDO  inheritance rows fetched through EBI OLS4
+                   https://www.ebi.ac.uk/ols4/
+
+OMIM identifiers and disease names reach this repository only through
+MedGen's mim2gene_medgen and NAMES files. OMIM content is not licensed by this
+repository, and anyone redistributing or reusing this catalogue further must
+check OMIM's own terms (https://www.omim.org/help/agreement) for that portion.
+
+ClinVar and MedGen are US government works; their terms are at the URLs above.
+Orphanet's terms for its nomenclature and inheritance data are at
+https://www.orphadata.com/ and https://www.orphanet.net/. Where this NOTICE
+does not state a licence, none is asserted: check the upstream page.
+
+The regeneration recipe is in docs/data-provenance.md.

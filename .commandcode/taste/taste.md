@@ -1,1 +1,0 @@
-- Prefers the work done in a single agent thread without subagents, to conserve tokens; only uses subagents when they explicitly grant permission. Confidence: 0.65

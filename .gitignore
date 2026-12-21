@@ -5,6 +5,12 @@ target/
 *.wasm
 *.wasm.map
 
+# The built web bundle: CI rebuilds it for Pages, so it is not a source file.
+web/dist/
+
+# The README GIF's frames: intermediate output of web/scripts/gif.mjs.
+docs/img/frames/
+
 # The generated Wasm solver is a build input of the web bundle, so it is kept.
 !web/src/wasm/generated/*.wasm
 

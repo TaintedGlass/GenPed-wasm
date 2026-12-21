@@ -1,0 +1,586 @@
+[
+  {
+    "name": "trio_AD_ruled_out",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "C",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "C"
+    },
+    "analytic": {
+      "mode": "AutosomalRecessive",
+      "target": "C",
+      "genotype": "aa",
+      "value": 1.0,
+      "derivation": "All parents-hidden: the affected son of unaffected parents must be aa in AR."
+    },
+    "note": "AR: both parents must be carriers; the affected son is aa with probability 1."
+  },
+  {
+    "name": "AR_skipped_generation",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "A",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        },
+        {
+          "id": "B",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        },
+        {
+          "id": "W",
+          "label": "II-3",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "S",
+          "label": "III-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "A",
+          "mother_id": "W"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "S"
+    },
+    "analytic": {
+      "mode": "AutosomalRecessive",
+      "target": "S",
+      "genotype": "aa",
+      "value": 1.0,
+      "derivation": "An affected person is aa with probability 1 under AR."
+    }
+  },
+  {
+    "name": "XLR_affected_son",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "S1",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "M"
+        },
+        {
+          "id": "D",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {
+        "allele_freq_q": 0.001
+      },
+      "target_individual_id": "M"
+    },
+    "analytic": {
+      "mode": "XLinkedRecessive",
+      "target": "M",
+      "genotype": "Aa",
+      "value": null,
+      "derivation": "Carrier-mother posterior is 1/(1+q), not 2/3: only one affected son is observed here and the XLR prior is ~2q."
+    },
+    "note": "With q small the mother is a carrier with probability ~2/3 given one affected son (Bayes: 1/2 prior carrier -> 1/2 * 1/2 / (1/2*1/2 + 1/2*q))."
+  },
+  {
+    "name": "XLD_father_to_daughters",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": true
+        },
+        {
+          "id": "W",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "D1",
+          "label": "II-1",
+          "sex": "Female",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "W"
+        },
+        {
+          "id": "D2",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "W"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "D1"
+    },
+    "note": "XLD: an affected father passes his only X to every daughter, so each daughter is at risk with probability 1 -- but her genotype is Aa or aa depending on the mother, so there is no single closed-form genotype to pin. Covered by the enumerator comparison, not a closed form."
+  },
+  {
+    "name": "Y_linked",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": true
+        },
+        {
+          "id": "W",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "S",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "W"
+        },
+        {
+          "id": "D",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "W"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "S"
+    },
+    "analytic": {
+      "mode": "YLinked",
+      "target": "S",
+      "genotype": "aY",
+      "value": 1.0,
+      "derivation": "An affected father passes aY to every son."
+    }
+  },
+  {
+    "name": "mitochondrial",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": true
+        },
+        {
+          "id": "W",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "S",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "W",
+          "mother_id": "M"
+        },
+        {
+          "id": "D",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": true,
+          "father_id": "W",
+          "mother_id": "M"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "S"
+    },
+    "note": "Mitochondrial: the mother transmits to every child; the father's genotype is irrelevant.",
+    "analytic": {
+      "mode": "Mitochondrial",
+      "target": "S",
+      "genotype": "a",
+      "value": 1.0,
+      "derivation": "An affected mother must be 'a' (penetrance 1, phenocopy 0) and passes a to every child, so the son is 'a' with probability 1. The daughter is affected too: an unaffected child of an affected mother is impossible under this model."
+    }
+  },
+  {
+    "name": "first_cousin_consanguinity",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F1",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M1",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "F2",
+          "label": "I-3",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M2",
+          "label": "I-4",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "A",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": false,
+          "father_id": "F1",
+          "mother_id": "M1"
+        },
+        {
+          "id": "B",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": false,
+          "father_id": "F2",
+          "mother_id": "M2"
+        },
+        {
+          "id": "C",
+          "label": "III-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F1",
+          "mother_id": "M1"
+        },
+        {
+          "id": "D",
+          "label": "III-2",
+          "sex": "Female",
+          "affected": false,
+          "father_id": "F2",
+          "mother_id": "M2"
+        },
+        {
+          "id": "E",
+          "label": "IV-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "C",
+          "mother_id": "D"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "E"
+    },
+    "note": "A loop in the graph: the solver must use variable elimination here, not tree peeling.",
+    "analytic": {
+      "mode": "AutosomalRecessive",
+      "target": "E",
+      "genotype": "aa",
+      "value": 1.0,
+      "derivation": "An affected person is aa with probability 1 under AR, consanguineous or not."
+    }
+  },
+  {
+    "name": "incomplete_penetrance",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": true
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "C1",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        },
+        {
+          "id": "C2",
+          "label": "II-2",
+          "sex": "Female",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {
+        "penetrance": 0.8,
+        "allele_freq_q": 0.01
+      },
+      "target_individual_id": "C1"
+    },
+    "note": "AD with p=0.8: an affected father and two unaffected children still leave him more likely a heterozygote than a homozygote."
+  },
+  {
+    "name": "de_novo",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "C",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {
+        "de_novo_rate": 0.0001,
+        "allele_freq_q": 0.01
+      },
+      "target_individual_id": "C"
+    }
+  },
+  {
+    "name": "penetrance_phenocopy_denovo",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": true
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "C",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {
+        "penetrance": 0.7,
+        "phenocopy_rate": 0.05,
+        "de_novo_rate": 1e-05,
+        "allele_freq_q": 0.02,
+        "founder_inbreeding": 0.01
+      },
+      "target_individual_id": "C"
+    }
+  },
+  {
+    "name": "mz_twins",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "T1",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "M",
+          "twin_id": "T2",
+          "twin_zygosity": "MZ"
+        },
+        {
+          "id": "T2",
+          "label": "II-2",
+          "sex": "Male",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M",
+          "twin_id": "T1",
+          "twin_zygosity": "MZ"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "T2"
+    }
+  },
+  {
+    "name": "unknown_sex",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Unknown",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "C",
+          "label": "II-1",
+          "sex": "Unknown",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "C"
+    }
+  },
+  {
+    "name": "obligate_carrier",
+    "input": {
+      "schema_version": 1,
+      "persons": [
+        {
+          "id": "F",
+          "label": "I-1",
+          "sex": "Male",
+          "affected": false
+        },
+        {
+          "id": "M",
+          "label": "I-2",
+          "sex": "Female",
+          "affected": false
+        },
+        {
+          "id": "C",
+          "label": "II-1",
+          "sex": "Male",
+          "affected": true,
+          "father_id": "F",
+          "mother_id": "M"
+        },
+        {
+          "id": "S",
+          "label": "II-2",
+          "sex": "Male",
+          "affected": false,
+          "father_id": "F",
+          "mother_id": "M"
+        }
+      ],
+      "config": {},
+      "target_individual_id": "S"
+    },
+    "note": "S is unaffected; with an affected brother and unaffected parents, his AR carrier risk is the textbook 2/3.",
+    "analytic": {
+      "mode": "AutosomalRecessive",
+      "carrierRisk": 0.6666666666666666,
+      "derivation": "Unchanged textbook result: both parents must be carriers (they have an affected son), so an unaffected son is aa with prob 1/4 and Aa with prob 1/2 -> 2/3."
+    }
+  }
+]
