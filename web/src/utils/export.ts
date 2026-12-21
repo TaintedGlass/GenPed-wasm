@@ -440,9 +440,6 @@ export function exportPed(persons: Person[], familyId = 'FAM'): void {
   downloadText(`${familyId.toLowerCase()}-pedigree.ped`, pedText(persons, familyId), 'text/plain');
 }
 
-// Re-exported from the shared types so the two declarations cannot drift.
-export type { CouplePair };
-
 export interface PedigreeFile {
   schema_version: number;
   persons: Person[];

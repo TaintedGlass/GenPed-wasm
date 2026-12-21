@@ -1162,8 +1162,6 @@ function searchMarkers(markers: Marker[], text: string, limit: number): MarkerSe
   return { ids, truncated: false };
 }
 
-export { searchMarkers, RSID };
-
 /* ------------------------------------------------------------------ */
 /* IndexedDB backend                                                   */
 /* ------------------------------------------------------------------ */
