@@ -9,6 +9,13 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: {
+    // The default 500 kB warning is about JS code that ships eagerly. The only
+    // chunk above it is curated-genes, a lazily imported JSON data chunk
+    // (1.36 MB raw, ~307 kB gzip) that is fetched on demand by
+    // src/genomics/catalogue.ts and never blocks the app shell. Every code
+    // chunk stays well under 500 kB. Set the ceiling just above the data chunk
+    // so a real code regression or uncontrolled data growth still warns.
+    chunkSizeWarningLimit: 1500,
     rolldownOptions: {
       output: {
         // Vite 8 bundles with Rolldown. The React runtime is shared by the
@@ -29,8 +36,12 @@ export default defineConfig({
     },
   },
   test: {
+    // The engine and data suites are .ts and run in node. The shell's
+    // component tests are .tsx and opt into jsdom with a per-file
+    // `// @vitest-environment jsdom` docblock, so one run keeps both.
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    setupFiles: ['./src/test/setup.ts'],
     coverage: {
       provider: 'v8',
       // The solver and the code around it: the engine, the genomic data layer,
@@ -44,6 +55,8 @@ export default defineConfig({
       ],
       exclude: [
         '**/*.test.ts',
+        '**/*.test.tsx',
+        'src/test/**',
         'src/wasm/generated/**',
         // A React hook needs a DOM renderer this suite does not have (the
         // Chrome checks drive it instead). Excluded so the threshold measures

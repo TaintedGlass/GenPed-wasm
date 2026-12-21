@@ -22,8 +22,9 @@ Median of 3 runs, one full report (conflict attribution included), one affected
 person so the attribution actually runs. `solve` is the six-mode inference
 alone. Loop pedigrees close a first-cousin mating, so the solver takes its
 variable-elimination path instead of tree peeling. Reproduce with
-`cd web && bun scripts/bench.mjs`; method and the raw table in
-[docs/benchmarks.md](docs/benchmarks.md).
+`cd web && bun scripts/bench.mjs` for the native numbers and
+`bun scripts/bench-browser.mjs` for the Wasm-in-Chrome table; method and the
+raw tables in [docs/benchmarks.md](docs/benchmarks.md).
 
 | shape | people | loop | TS solve (ms) | TS full (ms) | Rust native full (ms) |
 |---|---:|:---:|---:|---:|---:|
@@ -35,9 +36,12 @@ variable-elimination path instead of tree peeling. Reproduce with
 | loop | 19 | yes | 45.9 | 82.6 | 55.6 |
 | loop | 31 | yes | 163.8 | 354.0 | 164.7 |
 
-The native numbers include process start-up and the JSON round trip, which is
-why they do not beat the warmed TypeScript engine: the work is milliseconds,
-the process is not.
+The native numbers include process start-up and the JSON round trip, so on
+small pedigrees they mostly measure the process, not the solver; at the
+largest tree the Rust solver is still about 2.4x faster than the TypeScript
+engine. The Wasm build the app actually runs in the browser is timed too:
+about 2x faster than the TypeScript engine in-page, with solves at 30+ people
+handed to a worker. See [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Run it
 
@@ -59,8 +63,8 @@ bun run build       # production bundle in web/dist
 ```
 
 No native toolchain, account, key, or network service is needed at runtime. No
-terminal? `start server/starter-guide.html` launches everything with a
-double-click.
+terminal? [start server/starter-guide.html](start%20server/starter-guide.html)
+launches everything with a double-click.
 
 ## Evidence
 
@@ -68,12 +72,20 @@ double-click.
   clippy/fmt/coverage gates and headless-Chrome interaction checks in CI.
 - **Two engines, cross-checked**: the TypeScript reference engine and the
   Rust/Wasm solver agree on every fixture, every build.
-- **An independent enumerator**: a from-scratch Python brute-force implementation
-  agrees with the solver on 91 fields across 13 cases, and 6 closed-form
-  textbook results agree too. See
+- **An independent enumerator, and pedprobr**: a from-scratch Python
+  brute-force implementation agrees with the solver on 91 fields across 13
+  cases, and 6 closed-form textbook results agree too. Where the models
+  overlap, R's pedsuite `pedprobr` (peeling with loop breaking, X-linked)
+  agrees on 53 more fields across 5 cases, largest difference 3.5e-18. See
   [docs/external-validation.md](docs/external-validation.md).
 - **Exact, not approximate**: factor-graph peeling, variable elimination where
   consanguinity closes a loop, posteriors normalised over the whole model.
+
+The pedprobr cross-check covers only what pedprobr can express as marker
+genotypes: full penetrance, no phenocopy, no de novo mutation, autosomal or
+X-linked inheritance, known sexes, no twins. Y-linked, mitochondrial,
+unknown-sex, twin, and non-default-penetrance cases are validated by the
+independent enumerator and closed forms only; MERLIN and LINKAGE were not run.
 
 ## More
 
@@ -83,6 +95,8 @@ double-click.
 - [docs/external-validation.md](docs/external-validation.md) — the independent check
 - [docs/validation-cases.md](docs/validation-cases.md) — hand-solved regression cases
 - [NOTICE](NOTICE) / [docs/data-provenance.md](docs/data-provenance.md) — where the bundled catalogue comes from
+- [CONTRIBUTING.md](CONTRIBUTING.md) — setup, tests, the parity fixture rule, review workflow
+- [SECURITY.md](SECURITY.md) — data handling and how to report a vulnerability
 
 ## Model assumptions
 

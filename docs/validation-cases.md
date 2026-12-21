@@ -5,7 +5,7 @@ Hand-solved cases used by the automated regression suite in
 
 ```bash
 cd web
-npm test
+bun run test
 ```
 
 All posteriors are computed with the stated configuration. "Compatible" means at least one complete

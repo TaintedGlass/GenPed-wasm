@@ -181,7 +181,7 @@ notes say what the fix is.
 
 ## Verification
 
-`npm test` (Vitest), `npm run typecheck` (tsc --noEmit), `npm run build`, `cargo test` (the Rust
+`bun run test` (Vitest), `bun run typecheck` (tsc --noEmit), `bun run build`, `cargo test` (the Rust
 cross-check against the TypeScript fixtures), `cargo clippy --all-targets -- -D warnings`, three
 headless-Chrome passes over the built app — `check-app` for rendering and layout,
 `check-interactions` for interaction, `check-tabs` for the tab strip, the saved-chart rail and

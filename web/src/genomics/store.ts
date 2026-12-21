@@ -65,6 +65,15 @@ import {
   type SortDir,
   type SortKey,
 } from './filters';
+import {
+  backupRecord,
+  type BackupProgress,
+  type LibraryBackupSection,
+  type LibraryChartRowsBackup,
+  type LibraryDatasetBackup,
+  type LibraryRestoreResult,
+} from './backup';
+import { at } from '../utils/at';
 
 export const DB_NAME = 'genped-genomics';
 export const DB_VERSION = 5;
@@ -389,6 +398,78 @@ function legacyMarkerRange(scope: string): IDBKeyRange {
   return IDBKeyRange.bound(prefix, `${prefix.slice(0, -1)};`, false, true);
 }
 
+/**
+ * A paint between backup chunks: a macrotask, so the browser can render.
+ *
+ * The store's own operations are short, but a backup walks every dataset and a
+ * restore writes every row: without yielding, a large library blocks typing
+ * and scrolling for the whole export.
+ */
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Master rows written per transaction during a restore. */
+const WRITE_BATCH = 10_000;
+
+/** A master call without its storage-only dataset field, for a backup. */
+function plainMasterCall(row: GenotypeCall & { datasetId?: string }): GenotypeCall {
+  const { datasetId: _datasetId, ...call } = row;
+  return call;
+}
+
+/** A master marker without its composite key and scope, for a backup. */
+function plainMasterMarker(
+  row: Marker & { markerId?: string; datasetId?: string; scope?: string },
+): Marker {
+  const { markerId, datasetId: _datasetId, scope: _scope, ...marker } = row;
+  return { ...marker, id: markerId ?? row.id };
+}
+
+/** A chart marker without its composite key and scope, for a backup. */
+function plainChartMarker(row: StoredMarker & { markerId?: string }): Marker {
+  const { markerId, scope: _scope, ...marker } = row;
+  return { ...marker, id: markerId ?? row.id };
+}
+
+/** Re-key one backup marker into `scope`'s chart rows. */
+function chartMarkerRow(scope: string, marker: Marker): StoredMarker & { markerId: string } {
+  return {
+    ...marker,
+    id: markerKey(scope, marker.id),
+    markerId: marker.id,
+    scope,
+  };
+}
+
+/** Re-key one backup call into a dataset's master rows. */
+function masterCallRow(
+  datasetId: string,
+  call: GenotypeCall,
+): GenotypeCall & { datasetId: string } {
+  const scope = datasetScope(datasetId);
+  return {
+    ...call,
+    scope,
+    id: callKey(scope, call.markerId, call.individualId),
+    datasetId,
+  };
+}
+
+/** Re-key one backup marker into a dataset's master rows. */
+function masterMarkerRow(
+  datasetId: string,
+  marker: Marker,
+): StoredMarker & { markerId: string; datasetId: string } {
+  return {
+    ...marker,
+    id: markerKey(datasetId, marker.id),
+    markerId: marker.id,
+    datasetId,
+    scope: datasetScope(datasetId),
+  };
+}
+
 export interface LoadedGenomics {
   dataset: DatasetRecord | null;
   summaries: Record<string, IndividualGenomicSummary>;
@@ -425,6 +506,27 @@ export interface GenomicStore {
   listDatasets(): Promise<DatasetRecord[]>;
   /** One dataset record by id, without attaching it. */
   getDataset(id: string): Promise<DatasetRecord | null>;
+  /**
+   * Everything a workspace backup needs from the genomic library, across
+   * every chart: each dataset with its master rows, each chart attachment,
+   * and chart rows that are the only copy of a pre-library record.
+   *
+   * Read-only and chunked: it yields between datasets, so a large library
+   * does not block the page, and reports progress for the busy line.
+   */
+  exportLibraryForBackup(
+    onProgress?: (progress: BackupProgress) => void,
+  ): Promise<LibraryBackupSection>;
+  /**
+   * Merge a backup's library back in. Additive: an existing dataset record or
+   * attachment is kept untouched, a missing one is written, and an added
+   * attachment materialises its chart's rows from the dataset. It never
+   * deletes anything.
+   */
+  restoreLibraryFromBackup(
+    section: LibraryBackupSection,
+    onProgress?: (progress: BackupProgress) => void,
+  ): Promise<LibraryRestoreResult>;
   /**
    * Attach a library dataset to this chart. The chart's existing rows are
    * replaced; the library copy is not touched. Samples the mapping does not
@@ -929,6 +1031,147 @@ export class MemoryGenomicStore implements GenomicStore {
 
   async getDataset(id: string): Promise<DatasetRecord | null> {
     return this.db.datasets.get(id) ?? null;
+  }
+
+  async exportLibraryForBackup(
+    onProgress?: (progress: BackupProgress) => void,
+  ): Promise<LibraryBackupSection> {
+    const records = await this.listDatasets();
+    const datasets: LibraryDatasetBackup[] = [];
+    for (let index = 0; index < records.length; index += 1) {
+      const record = at(records, index);
+      const calls = [...(this.db.datasetCalls.get(record.id) ?? [])];
+      const markers = [...(this.db.datasetMarkers.get(record.id) ?? [])];
+      let chartRows: LibraryChartRowsBackup | undefined;
+      // A pre-library record has no master copy: its chart's scoped rows are
+      // the only one, and without them a restore would produce an empty dataset.
+      if (calls.length === 0 && record.callCount > 0) {
+        const scope = record.scope ?? '';
+        const chartCalls = this.db.calls.filter((call) => call.scope === scope);
+        const chartMarkers = this.db.markers.filter((marker) => marker.scope === scope);
+        if (chartCalls.length > 0 || chartMarkers.length > 0) {
+          chartRows = {
+            scope,
+            calls: chartCalls.map((call) => ({ ...call })),
+            markers: chartMarkers.map(plainChartMarker),
+          };
+        }
+      }
+      datasets.push({
+        record: backupRecord(record),
+        calls,
+        markers,
+        ...(chartRows ? { chartRows } : {}),
+      });
+      onProgress?.({
+        label: `Reading “${record.name}”`,
+        done: index + 1,
+        total: records.length,
+      });
+      await yieldToUi();
+    }
+    return {
+      datasets,
+      attachments: [...this.db.attachments.values()].sort((a, b) =>
+        a.scope.localeCompare(b.scope),
+      ),
+    };
+  }
+
+  async restoreLibraryFromBackup(
+    section: LibraryBackupSection,
+    onProgress?: (progress: BackupProgress) => void,
+  ): Promise<LibraryRestoreResult> {
+    const total = section.datasets.length + section.attachments.length;
+    let done = 0;
+    const result: LibraryRestoreResult = {
+      datasetsAdded: 0,
+      datasetsKept: 0,
+      attachmentsAdded: 0,
+      attachmentsKept: 0,
+      attachmentsSkipped: 0,
+    };
+    for (const entry of section.datasets) {
+      if (this.db.datasets.has(entry.record.id)) {
+        result.datasetsKept += 1;
+      } else {
+        this.db.datasets.set(entry.record.id, entry.record);
+        this.db.datasetCalls.set(
+          entry.record.id,
+          entry.calls.map((call) => ({ ...call })),
+        );
+        this.db.datasetMarkers.set(
+          entry.record.id,
+          entry.markers.map((marker) => ({ ...marker })),
+        );
+        if (entry.chartRows) {
+          const scope = entry.chartRows.scope;
+          const hasCalls = this.db.calls.some((call) => call.scope === scope);
+          const hasMarkers = this.db.markers.some((marker) => marker.scope === scope);
+          if (!hasCalls && !hasMarkers) {
+            this.db.calls.push(
+              ...entry.chartRows.calls.map((call) => ({ ...call, scope })),
+            );
+            this.db.markers.push(
+              ...entry.chartRows.markers.map((marker) => ({ ...marker, scope })),
+            );
+          }
+        }
+        result.datasetsAdded += 1;
+      }
+      done += 1;
+      onProgress?.({ label: `Restoring “${entry.record.name}”`, done, total });
+      await yieldToUi();
+    }
+    for (const attachment of section.attachments) {
+      if (this.db.attachments.has(attachment.scope)) {
+        result.attachmentsKept += 1;
+      } else if (!this.db.datasets.has(attachment.datasetId)) {
+        result.attachmentsSkipped += 1;
+      } else if (this.materialiseMemoryAttachment(attachment)) {
+        this.db.attachments.set(attachment.scope, attachment);
+        result.attachmentsAdded += 1;
+      } else {
+        // The chart already holds rows but no attachment: reconnecting it
+        // here would pair those rows with another dataset's provenance, so
+        // both sides are left alone.
+        result.attachmentsKept += 1;
+      }
+      done += 1;
+      onProgress?.({
+        label: `Restoring the attachment for “${attachment.scope}”`,
+        done,
+        total,
+      });
+      await yieldToUi();
+    }
+    return result;
+  }
+
+  /**
+   * Copy one attachment's dataset into its chart's scoped rows.
+   *
+   * A chart that already has rows keeps them: a restore is a merge, so it must
+   * not overwrite what this browser already shows. Returns whether the chart
+   * can take the attachment.
+   */
+  private materialiseMemoryAttachment(attachment: DatasetAttachment): boolean {
+    const scope = attachment.scope;
+    if (
+      this.db.calls.some((call) => call.scope === scope) ||
+      this.db.markers.some((marker) => marker.scope === scope)
+    ) {
+      return false;
+    }
+    for (const marker of this.db.datasetMarkers.get(attachment.datasetId) ?? []) {
+      this.db.markers.push({ ...marker, scope });
+    }
+    for (const call of this.db.datasetCalls.get(attachment.datasetId) ?? []) {
+      const person = personForSample(call.individualId, attachment.sampleMap);
+      if (!person) continue;
+      this.db.calls.push(chartCall(call, person, scope));
+    }
+    return true;
   }
 
   /**
@@ -1917,6 +2160,222 @@ export class IndexedDbGenomicStore implements GenomicStore {
     return ((await request(transaction.objectStore('dataset').get(id))) as
       | DatasetRecord
       | undefined) ?? null;
+  }
+
+  async exportLibraryForBackup(
+    onProgress?: (progress: BackupProgress) => void,
+  ): Promise<LibraryBackupSection> {
+    const records = await this.listDatasets();
+    const datasets: LibraryDatasetBackup[] = [];
+    for (let index = 0; index < records.length; index += 1) {
+      const record = at(records, index);
+      const db = await this.open();
+      const transaction = db.transaction(
+        ['datasetCalls', 'datasetMarkers', 'calls', 'markers'],
+        'readonly',
+      );
+      const masterCalls = (await request(
+        transaction
+          .objectStore('datasetCalls')
+          .index('datasetId')
+          .getAll(IDBKeyRange.only(record.id)),
+      )) as (GenotypeCall & { datasetId?: string })[];
+      const masterMarkers = (await request(
+        transaction
+          .objectStore('datasetMarkers')
+          .index('datasetId')
+          .getAll(IDBKeyRange.only(record.id)),
+      )) as (Marker & { markerId?: string; datasetId?: string; scope?: string })[];
+      let chartRows: LibraryChartRowsBackup | undefined;
+      // A pre-library record has no master copy: its chart's scoped rows are
+      // the only one, and without them a restore would produce an empty dataset.
+      if (masterCalls.length === 0 && record.callCount > 0) {
+        const scope = record.scope ?? '';
+        const chartCalls = await this.callsForScope(
+          transaction,
+          scope,
+          scope === LEGACY_SCOPE,
+        );
+        const chartMarkers = await this.markersForScope(transaction, scope);
+        if (chartCalls.length > 0 || chartMarkers.length > 0) {
+          chartRows = {
+            scope,
+            calls: chartCalls.map((call) => ({ ...call })),
+            markers: chartMarkers.map(plainChartMarker),
+          };
+        }
+      }
+      datasets.push({
+        record: backupRecord(record),
+        calls: masterCalls.map(plainMasterCall),
+        markers: masterMarkers.map(plainMasterMarker),
+        ...(chartRows ? { chartRows } : {}),
+      });
+      onProgress?.({
+        label: `Reading “${record.name}”`,
+        done: index + 1,
+        total: records.length,
+      });
+      await yieldToUi();
+    }
+    const db = await this.open();
+    const transaction = db.transaction('attachment', 'readonly');
+    const attachments = (await request(
+      transaction.objectStore('attachment').getAll(),
+    )) as DatasetAttachment[];
+    attachments.sort((a, b) => a.scope.localeCompare(b.scope));
+    return { datasets, attachments };
+  }
+
+  async restoreLibraryFromBackup(
+    section: LibraryBackupSection,
+    onProgress?: (progress: BackupProgress) => void,
+  ): Promise<LibraryRestoreResult> {
+    const total = section.datasets.length + section.attachments.length;
+    let done = 0;
+    const result: LibraryRestoreResult = {
+      datasetsAdded: 0,
+      datasetsKept: 0,
+      attachmentsAdded: 0,
+      attachmentsKept: 0,
+      attachmentsSkipped: 0,
+    };
+    for (const entry of section.datasets) {
+      const db = await this.open();
+      const read = db.transaction('dataset', 'readonly');
+      const existing = await request(read.objectStore('dataset').get(entry.record.id));
+      if (existing) {
+        result.datasetsKept += 1;
+      } else {
+        // Master rows first, in batches with a paint between them, and the
+        // record last: if the restore is interrupted, the library does not
+        // claim a dataset it only half wrote, and a retry overwrites the same
+        // keys. One transaction of 250k puts would block the page.
+        for (let start = 0; start < entry.calls.length; start += WRITE_BATCH) {
+          const transaction = db.transaction('datasetCalls', 'readwrite');
+          const callStore = transaction.objectStore('datasetCalls');
+          for (const call of entry.calls.slice(start, start + WRITE_BATCH)) {
+            callStore.put(masterCallRow(entry.record.id, call));
+          }
+          await finished(transaction);
+          await yieldToUi();
+        }
+        for (let start = 0; start < entry.markers.length; start += WRITE_BATCH) {
+          const transaction = db.transaction('datasetMarkers', 'readwrite');
+          const markerStore = transaction.objectStore('datasetMarkers');
+          for (const marker of entry.markers.slice(start, start + WRITE_BATCH)) {
+            markerStore.put(masterMarkerRow(entry.record.id, marker));
+          }
+          await finished(transaction);
+          await yieldToUi();
+        }
+        const transaction = db.transaction(
+          ['dataset', 'calls', 'markers'],
+          'readwrite',
+        );
+        if (entry.chartRows) await this.restoreChartRows(transaction, entry.chartRows);
+        transaction.objectStore('dataset').put(entry.record);
+        await finished(transaction);
+        result.datasetsAdded += 1;
+      }
+      done += 1;
+      onProgress?.({ label: `Restoring “${entry.record.name}”`, done, total });
+      await yieldToUi();
+    }
+    for (const attachment of section.attachments) {
+      const db = await this.open();
+      const read = db.transaction('attachment', 'readonly');
+      const existing = await request(read.objectStore('attachment').get(attachment.scope));
+      if (existing) {
+        result.attachmentsKept += 1;
+      } else {
+        const transaction = db.transaction(
+          ['dataset', 'attachment', 'datasetCalls', 'datasetMarkers', 'calls', 'markers'],
+          'readwrite',
+        );
+        const record = await request(
+          transaction.objectStore('dataset').get(attachment.datasetId),
+        );
+        if (!record) {
+          result.attachmentsSkipped += 1;
+        } else if (await this.materialiseAttachmentRows(transaction, attachment)) {
+          transaction.objectStore('attachment').put(attachment);
+          result.attachmentsAdded += 1;
+        } else {
+          // The chart already holds rows but no attachment: reconnecting it
+          // here would pair those rows with another dataset's provenance, so
+          // both sides are left alone.
+          result.attachmentsKept += 1;
+        }
+        await finished(transaction);
+      }
+      done += 1;
+      onProgress?.({
+        label: `Restoring the attachment for “${attachment.scope}”`,
+        done,
+        total,
+      });
+      await yieldToUi();
+    }
+    return result;
+  }
+
+  /** Write one chart's scoped rows from a restored attachment's dataset. */
+  private async materialiseAttachmentRows(
+    transaction: IDBTransaction,
+    attachment: DatasetAttachment,
+  ): Promise<boolean> {
+    const scope = attachment.scope;
+    const callStore = transaction.objectStore('calls');
+    const markerStore = transaction.objectStore('markers');
+    const hasCalls =
+      (await request(callStore.index('scope').count(IDBKeyRange.only(scope)))) > 0;
+    const hasMarkers =
+      (await request(markerStore.count(markerRange(scope)))) +
+        (await request(markerStore.count(legacyMarkerRange(scope)))) >
+      0;
+    // A chart that already has rows keeps them: a restore is a merge.
+    if (hasCalls || hasMarkers) return false;
+    const masterCalls = (await request(
+      transaction
+        .objectStore('datasetCalls')
+        .index('datasetId')
+        .getAll(IDBKeyRange.only(attachment.datasetId)),
+    )) as (GenotypeCall & { datasetId?: string })[];
+    const masterMarkers = (await request(
+      transaction
+        .objectStore('datasetMarkers')
+        .index('datasetId')
+        .getAll(IDBKeyRange.only(attachment.datasetId)),
+    )) as (Marker & { markerId?: string; datasetId?: string; scope?: string })[];
+    for (const row of masterMarkers) {
+      markerStore.put(chartMarkerRow(scope, plainMasterMarker(row)));
+    }
+    for (const row of masterCalls) {
+      const person = personForSample(row.individualId, attachment.sampleMap);
+      if (!person) continue;
+      callStore.put(chartCall(plainMasterCall(row), person, scope));
+    }
+    return true;
+  }
+
+  /** Write a pre-library record's only copy of its chart rows back. */
+  private async restoreChartRows(
+    transaction: IDBTransaction,
+    chartRows: LibraryChartRowsBackup,
+  ): Promise<void> {
+    const scope = chartRows.scope;
+    const callStore = transaction.objectStore('calls');
+    const markerStore = transaction.objectStore('markers');
+    const hasCalls =
+      (await request(callStore.index('scope').count(IDBKeyRange.only(scope)))) > 0;
+    const hasMarkers =
+      (await request(markerStore.count(markerRange(scope)))) +
+        (await request(markerStore.count(legacyMarkerRange(scope)))) >
+      0;
+    if (hasCalls || hasMarkers) return;
+    for (const call of chartRows.calls) callStore.put(scoped(call, scope));
+    for (const marker of chartRows.markers) markerStore.put(chartMarkerRow(scope, marker));
   }
 
   async attachDataset(

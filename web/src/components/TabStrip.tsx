@@ -29,12 +29,15 @@ const TAB_MENU_HEIGHT = 128;
  *
  * Follows the desktop app pattern: a row of tabs under the title bar, the
  * active one marked with an underline, a dot on any tab with unsaved edits,
- * and a close button that appears on hover. Middle-click closes a tab too.
+ * and a close control that appears on hover. Middle-click closes a tab too.
  *
- * The tab is the only control inside the tab's own element: the close button
- * and the unsaved dot are siblings in a presentational wrapper, so the tab
- * announces one name instead of swallowing a button. The dot is described by
- * aria-describedby rather than being a second labelled control.
+ * The tablist owns only tabs: the close affordance is a presentational span,
+ * not a focusable button, and the unsaved dot is a sibling in the same
+ * presentational wrapper, so neither is a second control owned by the
+ * tablist. The tab announces one name. Keyboard users close the focused tab
+ * with Delete/Backspace, the context menu, or a middle click; the span keeps
+ * the mouse affordance. The dot is described by aria-describedby rather than
+ * being a second labelled control.
  *
  * Right-clicking a tab (or Shift+F10 / the context-menu key on it) opens the
  * same move-left / move-right / close menu as the saved-chart rail; it is
@@ -327,16 +330,13 @@ export function TabStrip({ tabs, activeTabId, onSelect, onClose, onNew, onMoveTa
                   <span className="visually-hidden">Unsaved changes</span>
                 </span>
               )}
-              <button
-                type="button"
+              <span
                 className="tab-close"
-                tabIndex={active ? 0 : -1}
-                aria-label={`Close ${label}`}
                 title="Close chart"
                 onClick={() => closeAndRefocus(tab.id)}
               >
                 <IconX />
-              </button>
+              </span>
             </div>
           );
         })}

@@ -1,6 +1,7 @@
 [
   {
     "name": "trio_AD_ruled_out",
+    "pedprobr": true,
     "input": {
       "schema_version": 1,
       "persons": [
@@ -39,6 +40,7 @@
   },
   {
     "name": "AR_skipped_generation",
+    "pedprobr": true,
     "input": {
       "schema_version": 1,
       "persons": [
@@ -98,6 +100,7 @@
   },
   {
     "name": "XLR_affected_son",
+    "pedprobr": true,
     "input": {
       "schema_version": 1,
       "persons": [
@@ -140,12 +143,13 @@
       "target": "M",
       "genotype": "Aa",
       "value": null,
-      "derivation": "Carrier-mother posterior is 1/(1+q), not 2/3: only one affected son is observed here and the XLR prior is ~2q."
+      "derivation": "1, not 1/(1+q): M is recorded unaffected, and an aa female is affected under XLR, so aa is impossible and she is Aa exactly. With her phenotype unrecorded the posterior would be 1-q, not the AR 2/3."
     },
-    "note": "With q small the mother is a carrier with probability ~2/3 given one affected son (Bayes: 1/2 prior carrier -> 1/2 * 1/2 / (1/2*1/2 + 1/2*q))."
+    "note": "pedprobr agrees (XLR z = 0.000998001, M is Aa with probability 1). The textbook 2/3 is the autosomal recessive sib result, not this one."
   },
   {
     "name": "XLD_father_to_daughters",
+    "pedprobr": true,
     "input": {
       "schema_version": 1,
       "persons": [
@@ -276,6 +280,7 @@
   },
   {
     "name": "first_cousin_consanguinity",
+    "pedprobr": true,
     "input": {
       "schema_version": 1,
       "persons": [

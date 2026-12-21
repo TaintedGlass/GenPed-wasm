@@ -2,9 +2,13 @@
 //
 // Builds synthetic pedigrees of a named shape and reports how long one full
 // `analyzePedigree` takes in the TypeScript reference engine and (when the
-// release binary exists) in the native Rust solver. The numbers in
-// docs/benchmarks.md come from here, so they can be re-run rather than
-// believed.
+// release binary exists) in the native Rust solver. The TypeScript and native
+// numbers in docs/benchmarks.md come from here, so they can be re-run rather
+// than believed.
+//
+// The shape builders are exported: bench-browser.mjs draws the same pedigrees
+// to time the Wasm path in a real browser, so both tables describe the same
+// inputs.
 //
 // Usage (from web/):
 //   bun scripts/bench.mjs [--runs 3] [--bin ../../solver-core/target/release/genped]
@@ -43,7 +47,7 @@ function person(id, sex, extra = {}) {
 let serial = 0;
 const nextId = (prefix) => `${prefix}${serial++}`;
 
-function tree(limit) {
+export function tree(limit) {
   serial = 0;
   const persons = [person(nextId('f'), 'male'), person(nextId('m'), 'female')];
   let couples = [[persons[0].id, persons[1].id]];
@@ -64,7 +68,7 @@ function tree(limit) {
   return persons;
 }
 
-function loop(limit) {
+export function loop(limit) {
   serial = 0;
   // founders -> brother and sister -> their children marry (first cousins)
   const f0 = person(nextId('f'), 'male');
@@ -93,7 +97,7 @@ function loop(limit) {
 }
 
 /** True when some person's two parents share an ancestor. */
-function closesLoop(persons) {
+export function closesLoop(persons) {
   const byId = new Map(persons.map((x) => [x.id, x]));
   const ancestorsOf = (id) => {
     const seen = new Set();
@@ -130,17 +134,9 @@ function input(persons) {
 
 // --- timing --------------------------------------------------------------------
 
-const args = process.argv.slice(2);
-const argOf = (name, fallback) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : fallback;
-};
-const bin = resolve(webDir, argOf('--bin', '../solver-core/target/release/genped'));
-const runs = Number(argOf('--runs', '3'));
-
 const median = (v) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
 
-function timeTs(persons, budget) {
+function timeTs(persons, budget, runs) {
   const times = [];
   for (let i = 0; i < runs; i++) {
     const t0 = performance.now();
@@ -159,7 +155,7 @@ function wire(persons) {
   });
 }
 
-function timeCli(persons) {
+function timeCli(persons, bin, runs) {
   const payload = wire(persons);
   const times = [];
   for (let i = 0; i < runs; i++) {
@@ -170,33 +166,48 @@ function timeCli(persons) {
   return median(times);
 }
 
-// warm the JIT with the smallest shape so the first row is not measuring module load
-timeTs(tree(12));
-timeTs(tree(12), 0);
+/** The benchmark proper: only runs when this file is executed, not imported. */
+function main() {
+  const args = process.argv.slice(2);
+  const argOf = (name, fallback) => {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : fallback;
+  };
+  const bin = resolve(webDir, argOf('--bin', '../solver-core/target/release/genped'));
+  const runs = Number(argOf('--runs', '3'));
 
-const shapes = [
-  ['tree', 12],
-  ['tree', 24],
-  ['tree', 48],
-  ['tree', 96],
-  ['loop', 12],
-  ['loop', 20],
-  ['loop', 32],
-];
+  // warm the JIT with the smallest shape so the first row is not measuring module load
+  timeTs(tree(12), undefined, runs);
+  timeTs(tree(12), 0, runs);
 
-console.log(`${process.version} / bun ${Bun.version}, median of ${runs} runs, bin ${existsSync(bin) ? bin : '(missing: TS only)'}`);
-console.log('');
-console.log('`solve` = conflict attribution switched off (`conflictBudget: 0`), i.e. the six-mode inference only.');
-console.log('`full`  = the whole report, conflict attribution included.');
-console.log('');
-console.log('| shape | people | loop | TS solve (ms) | TS full (ms) | Rust native full (ms) |');
-console.log('|---|---:|:---:|---:|---:|---:|');
-for (const [name, limit] of shapes) {
-  const persons = name === 'tree' ? tree(limit) : loop(limit);
-  const solve = timeTs(persons, 0);
-  const full = timeTs(persons);
-  const cli = existsSync(bin) ? timeCli(persons) : null;
-  console.log(
-    `| ${name} | ${persons.length} | ${closesLoop(persons) ? 'yes' : 'no'} | ${solve.toFixed(1)} | ${full.toFixed(1)} | ${cli === null ? 'n/a' : cli.toFixed(1)} |`,
-  );
+  const shapes = [
+    ['tree', 12],
+    ['tree', 24],
+    ['tree', 48],
+    ['tree', 96],
+    ['loop', 12],
+    ['loop', 20],
+    ['loop', 32],
+  ];
+
+  console.log(`${process.version} / bun ${Bun.version}, median of ${runs} runs, bin ${existsSync(bin) ? bin : '(missing: TS only)'}`);
+  console.log('');
+  console.log('`solve` = conflict attribution switched off (`conflictBudget: 0`), i.e. the six-mode inference only.');
+  console.log('`full`  = the whole report, conflict attribution included.');
+  console.log('');
+  console.log('| shape | people | loop | TS solve (ms) | TS full (ms) | Rust native full (ms) |');
+  console.log('|---|---:|:---:|---:|---:|---:|');
+  for (const [name, limit] of shapes) {
+    const persons = name === 'tree' ? tree(limit) : loop(limit);
+    const solve = timeTs(persons, 0, runs);
+    const full = timeTs(persons, undefined, runs);
+    const cli = existsSync(bin) ? timeCli(persons, bin, runs) : null;
+    console.log(
+      `| ${name} | ${persons.length} | ${closesLoop(persons) ? 'yes' : 'no'} | ${solve.toFixed(1)} | ${full.toFixed(1)} | ${cli === null ? 'n/a' : cli.toFixed(1)} |`,
+    );
+  }
 }
+
+const isMain =
+  process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();
