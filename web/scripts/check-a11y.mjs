@@ -218,13 +218,17 @@ try {
     failures.push('the chart never drew any nodes');
   }
 
-  // The three workspaces.
+  // The three workspaces, switched through the topbar dropdown.
   for (const workspace of ['Pedigree', 'Genomics', 'Inheritance']) {
+    await page.evaluate(`document.querySelector('.workspace-picker-trigger')?.click()`);
+    const listed = await waitFor(page, `document.getElementById('ws-tab-${workspace}')`, 5000);
+    if (!listed) failures.push(`the workspace menu never listed ${workspace}`);
     await page.evaluate(`document.getElementById('ws-tab-${workspace}')?.click()`);
     const shown = await waitFor(
       page,
       `document.getElementById('ws-panel-${workspace}') && !document.getElementById('ws-panel-${workspace}').hidden &&
-        document.getElementById('ws-tab-${workspace}')?.getAttribute('aria-selected') === 'true'`,
+        document.querySelector('.workspace-picker-trigger')?.textContent?.includes('${workspace}') &&
+        document.querySelector('.workspace-picker-trigger')?.getAttribute('aria-expanded') === 'false'`,
     );
     if (!shown) failures.push(`the ${workspace} workspace never became visible`);
     // The Genomics and Inheritance workspaces are lazy: give the chunk a

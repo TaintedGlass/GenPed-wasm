@@ -146,10 +146,9 @@ export function AppShell() {
         )}
       </button>
       {/*
-        The page's one main landmark. The workspaces below keep their
-        tabpanel role, but as sections: an explicit role on <main> replaces
-        the implicit landmark, which left the app with nested tabpanels and
-        no main at all.
+        The page's one main landmark. Each workspace is a labelled section:
+        an explicit role on <main> replaces the implicit landmark, which left
+        the app with nested tabpanels and no main at all.
       */}
       <main className="main-column">
         <div className="main-column-banners">
@@ -222,8 +221,7 @@ export function AppShell() {
             className="workspace gx-main"
             hidden={workspace !== 'Genomics'}
             id="ws-panel-Genomics"
-            role="tabpanel"
-            aria-labelledby="ws-tab-Genomics"
+            aria-label="Genomics workspace"
             tabIndex={-1}
           >
             {activeTab && visitedWorkspaces.has('Genomics') && (
@@ -250,8 +248,7 @@ export function AppShell() {
             className="workspace gx-main"
             hidden={workspace !== 'Inheritance'}
             id="ws-panel-Inheritance"
-            role="tabpanel"
-            aria-labelledby="ws-tab-Inheritance"
+            aria-label="Inheritance workspace"
             tabIndex={-1}
           >
             {visitedWorkspaces.has('Inheritance') && (

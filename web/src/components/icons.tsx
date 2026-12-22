@@ -62,6 +62,14 @@ export function IconPlus(props: IconProps) {
   );
 }
 
+export function IconBolt(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M13 3 5 13.5h5.5L9.5 21l8-10.5h-5.5L13 3z" />
+    </svg>
+  );
+}
+
 export function IconTrash(props: IconProps) {
   return (
     <svg {...base(props)}>

@@ -14,10 +14,6 @@
 }
 
 @media (max-width: 780px) {
-  .workspace-nav {
-    padding: 2px;
-  }
-
   .gx-summary {
     grid-template-columns: minmax(0, 1fr);
   }

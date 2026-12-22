@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The three workspace tabs: rendering, the roving tab stop, and the keyboard
- * that moves between them.
+ * The workspace dropdown: opening, choosing a workspace, keyboard close and
+ * the "no dataset" notes on the data workspaces.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -21,80 +21,79 @@ function setup(active: Workspace = 'Pedigree', genomicsAvailable = false) {
 }
 
 describe('WorkspaceNav', () => {
-  it('renders the three workspaces as one tablist', () => {
-    setup();
-    const tablist = screen.getByRole('tablist', { name: 'Workspaces' });
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs).toHaveLength(3);
-    expect(tablist.contains(tabs[0] ?? null)).toBe(true);
-    expect(screen.getByRole('tab', { name: 'Pedigree' })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Genomics/ })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Inheritance/ })).toBeDefined();
-  });
-
-  it('marks the active workspace and keeps one tab stop', () => {
-    setup('Genomics');
-    expect(screen.getByRole('tab', { name: /Genomics/ }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tab', { name: 'Pedigree' }).getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByRole('tab', { name: /Genomics/ }).getAttribute('tabindex')).toBe('0');
-    expect(screen.getByRole('tab', { name: 'Pedigree' }).getAttribute('tabindex')).toBe('-1');
-    expect(screen.getByRole('tab', { name: /Inheritance/ }).getAttribute('tabindex')).toBe('-1');
-  });
-
-  it('switches workspace on click', async () => {
+  it('shows the active workspace on the trigger and lists all three in the menu', async () => {
     const user = userEvent.setup();
-    const { onChange } = setup();
-    await user.click(screen.getByRole('tab', { name: /Inheritance/ }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith('Inheritance');
+    setup('Pedigree');
+    const trigger = screen.getByRole('button', { name: 'Pedigree' });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const items = screen.getAllByRole('menuitemradio');
+    expect(items).toHaveLength(3);
+    expect(screen.getByRole('menuitemradio', { name: 'Pedigree' })).toBeDefined();
+    expect(screen.getByRole('menuitemradio', { name: /Genomics/ })).toBeDefined();
+    expect(screen.getByRole('menuitemradio', { name: /Inheritance/ })).toBeDefined();
   });
 
-  it('moves with the arrow keys, wrapping at both ends', async () => {
-    const user = userEvent.setup();
-    const { onChange } = setup('Pedigree');
-    screen.getByRole('tab', { name: 'Pedigree' }).focus();
-
-    await user.keyboard('{ArrowRight}');
-    expect(onChange).toHaveBeenLastCalledWith('Genomics');
-    await waitFor(() =>
-      expect(document.getElementById('ws-tab-Genomics')).toBe(document.activeElement),
-    );
-
-    await user.keyboard('{ArrowLeft}');
-    expect(onChange).toHaveBeenLastCalledWith('Pedigree');
-    await waitFor(() =>
-      expect(document.getElementById('ws-tab-Pedigree')).toBe(document.activeElement),
-    );
-
-    // The first tab's left arrow wraps to the last one, not out of the list.
-    await user.keyboard('{ArrowLeft}');
-    expect(onChange).toHaveBeenLastCalledWith('Inheritance');
-  });
-
-  it('jumps to the ends with Home and End', async () => {
+  it('marks the active workspace and switches on click', async () => {
     const user = userEvent.setup();
     const { onChange } = setup('Genomics');
-    screen.getByRole('tab', { name: /Genomics/ }).focus();
+    const trigger = screen.getByRole('button', { name: /Genomics/ });
+    await user.click(trigger);
+    expect(
+      screen.getByRole('menuitemradio', { name: /Genomics/ }).getAttribute('aria-checked'),
+    ).toBe('true');
+    expect(
+      screen.getByRole('menuitemradio', { name: 'Pedigree' }).getAttribute('aria-checked'),
+    ).toBe('false');
 
-    await user.keyboard('{Home}');
-    expect(onChange).toHaveBeenLastCalledWith('Pedigree');
+    await user.click(screen.getByRole('menuitemradio', { name: /Inheritance/ }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('Inheritance');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes on Escape and returns focus to the trigger', async () => {
+    const user = userEvent.setup();
+    setup('Pedigree');
+    const trigger = screen.getByRole('button', { name: 'Pedigree' });
+    await user.click(trigger);
     await waitFor(() =>
       expect(document.getElementById('ws-tab-Pedigree')).toBe(document.activeElement),
     );
-    await user.keyboard('{End}');
-    expect(onChange).toHaveBeenLastCalledWith('Inheritance');
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(trigger).toBe(document.activeElement));
   });
 
-  it('says when the data workspaces have no dataset', () => {
+  it('says when the data workspaces have no dataset', async () => {
+    const user = userEvent.setup();
     setup('Pedigree', false);
-    expect(screen.getByRole('tab', { name: /Genomics/ }).textContent).toContain('no dataset');
-    expect(screen.getByRole('tab', { name: /Inheritance/ }).textContent).toContain('no dataset');
-    expect(screen.getByRole('tab', { name: 'Pedigree' }).textContent).not.toContain('no dataset');
+    await user.click(screen.getByRole('button', { name: 'Pedigree' }));
+    expect(screen.getByRole('menuitemradio', { name: /Genomics/ }).textContent).toContain(
+      'no dataset',
+    );
+    expect(screen.getByRole('menuitemradio', { name: /Inheritance/ }).textContent).toContain(
+      'no dataset',
+    );
+    expect(screen.getByRole('menuitemradio', { name: 'Pedigree' }).textContent).not.toContain(
+      'no dataset',
+    );
   });
 
-  it('drops the note once a dataset exists', () => {
+  it('drops the note once a dataset exists', async () => {
+    const user = userEvent.setup();
     setup('Pedigree', true);
-    expect(screen.getByRole('tab', { name: /Genomics/ }).textContent).not.toContain('no dataset');
-    expect(screen.getByRole('tab', { name: /Inheritance/ }).textContent).not.toContain('no dataset');
+    await user.click(screen.getByRole('button', { name: 'Pedigree' }));
+    expect(screen.getByRole('menuitemradio', { name: /Genomics/ }).textContent).not.toContain(
+      'no dataset',
+    );
+    expect(screen.getByRole('menuitemradio', { name: /Inheritance/ }).textContent).not.toContain(
+      'no dataset',
+    );
   });
 });

@@ -91,20 +91,15 @@
   }
 }
 
-/* One slot above the frame for the verdict strip and every banner, all of
-   them in flow. The slot is as tall as its in-flow content (the verdict line,
-   28px, or the wrapped strip below 841px) and never shorter, so the canvas
-   sits at the same place whether or not the strip is showing. Every banner
-   used to overlay this slot absolutely — cheap for layout, but it clipped
-   wrapped warnings to the strip's height at narrow widths and covered the
-   interactive stale/link banners, whose buttons became illegible and
-   unclickable underneath the warning. In flow, each banner takes exactly
-   the height its text needs and nothing is ever covered. The preset-load
-   CLS this overlay was protecting against is handled by the tabId gate on
-   the warnings render (the previous chart's report is EMPTY_REPORT during
-   the load, so the warning never appears and disappears mid-load); the
-   stale and link banners appear only on a failed solve or a link click,
-   never on the preset-load path. */
+/* One slot above the frame for the stale, link and warning banners, all in
+   flow. Every banner takes exactly the height its text needs and nothing is
+   ever covered; the slot disappears when empty so the canvas extends up to the
+   chart head. The verdict strip floats inside the canvas frame. The preset-load
+   CLS this overlay was protecting against is handled by the tabId gate on the
+   warnings render (the previous chart's report is EMPTY_REPORT during the
+   load, so the warning never appears and disappears mid-load); the stale and
+   link banners appear only on a failed solve or a link click, never on the
+   preset-load path. */
 /* The mode line and its optional Cancel share one flex line at every width:
    at narrow widths that line drops below the counts as one unit, so the
    processing state does not add a third row and shift the canvas. */
@@ -137,27 +132,9 @@
   flex-direction: column;
   gap: var(--sp-2);
   flex: none;
-  min-height: 35px;
-}
-
-/* The verdict strip's reserved height matches the empty placeholder so a
-   preset load swaps one for the other without moving the canvas. At 1120px
-   and below the strip wraps to its two rows (counts + mode) and reserves 67px
-   instead; Cancel stays on the mode row and fits inside that budget. */
-.banner-slot > .verdict-strip {
-  min-height: 35px;
-}
-
-.verdict-strip.is-placeholder {
-  visibility: hidden;
 }
 
 @media (max-width: 1120px) {
-  .banner-slot,
-  .banner-slot > .verdict-strip {
-    min-height: 67px;
-  }
-
   .verdict-tail {
     flex: 1 1 100%;
     min-width: 0;

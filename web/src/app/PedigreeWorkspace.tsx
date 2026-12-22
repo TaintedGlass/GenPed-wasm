@@ -11,6 +11,7 @@ import { PedigreeCanvas, PedigreeKey } from '../components/PedigreeCanvas';
 import { WorkspaceInfo } from '../components/WorkspaceInfo';
 import {
   IconAlert,
+  IconBolt,
   IconCheck,
   IconChevronDown,
   IconChevronLeft,
@@ -198,8 +199,7 @@ export function PedigreeWorkspace() {
             className="workspace"
             hidden={workspace !== 'Pedigree'}
             id="ws-panel-Pedigree"
-            role="tabpanel"
-            aria-labelledby="ws-tab-Pedigree"
+            aria-label="Pedigree workspace"
             tabIndex={-1}
           >
           <div className="chart-head">
@@ -322,7 +322,7 @@ export function PedigreeWorkspace() {
                   onClick={() => setQuickAddOpen(true)}
                   title="Type a whole family, one person per line"
                 >
-                  Quick add
+                  <IconBolt /> Quick add
                 </button>
                 <button
                   type="button"
@@ -351,86 +351,9 @@ export function PedigreeWorkspace() {
             </div>
           </div>
 
-          {/* One slot for everything that sits between the chart head and
-              the canvas: the verdict strip, the stale and link banners, and
-              the report's warnings — all in flow, so no banner ever covers
-              another's text or buttons. */}
+          {/* One slot for the stale, link and warning banners in flow, so no
+              banner ever covers another's text or buttons. */}
           <div className="banner-slot">
-          {/* The verdict line's slot is reserved even on an empty chart, so
-              loading a preset paints the same-height strip instead of moving
-              the canvas below it. The placeholder is hidden and empty: it has
-              no text for the empty-state assertions to mistake for a verdict. */}
-          <div
-            className={`verdict-strip ${persons.length < 2 ? 'is-placeholder' : ''}`}
-            {...(persons.length >= 2
-              ? {
-                  role: 'status',
-                  'aria-live': 'polite',
-                  'aria-label': 'Mode summary',
-                  'aria-busy': isComputing,
-                }
-              : { 'aria-hidden': true })}
-          >
-            {persons.length >= 2 && (
-              <>
-                <p className="verdict-counts">
-                  <span className={`summary-chip ${leadCount > 0 && compatible === leadCount ? 'is-lead' : ''}`}>
-                    <span className="chip-count">{isComputing ? '…' : compatible}</span> compatible
-                  </span>
-                  <span className="verdict-sep" aria-hidden>
-                    ·
-                  </span>
-                  <span className={`summary-chip ${ruledOut > 0 ? 'chip-bad' : ''}`}>
-                    <span className="chip-count">{isComputing ? '…' : ruledOut}</span> ruled out
-                  </span>
-                  <span className="verdict-sep" aria-hidden>
-                    ·
-                  </span>
-                  <span className={`summary-chip ${conditional > 0 ? 'chip-warn' : ''}`}>
-                    <span className="chip-count">{isComputing ? '…' : conditional}</span> conditional
-                  </span>
-                  {tooComplex > 0 && (
-                    <>
-                      <span className="verdict-sep" aria-hidden>
-                        ·
-                      </span>
-                      <span className="summary-chip chip-warn">
-                        <span className="chip-count">{isComputing ? '…' : tooComplex}</span> too complex
-                      </span>
-                    </>
-                  )}
-                </p>
-                {reportIsStale && (
-                  <span
-                    className="summary-chip chip-warn"
-                    title="The last analysis could not be updated"
-                  >
-                    stale
-                  </span>
-                )}
-                <span className="verdict-tail">
-                  <span className="verdict-mode">
-                    {isComputing ? (
-                      <>
-                        Processing probability ·{' '}
-                        <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
-                      </>
-                    ) : (
-                      <>
-                        Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
-                      </>
-                    )}
-                  </span>
-                  {isComputing && (
-                    <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
-                      Cancel
-                    </button>
-                  )}
-                </span>
-              </>
-            )}
-          </div>
-
           {reportIsStale && (
             <div className="stale-banner" role="alert">
               <IconAlert />
@@ -503,6 +426,70 @@ export function PedigreeWorkspace() {
           </div>
 
           <div className="canvas-frame">
+            {persons.length >= 2 && (
+              <div
+                className="verdict-strip"
+                role="status"
+                aria-live="polite"
+                aria-label="Mode summary"
+                aria-busy={isComputing}
+              >
+                <p className="verdict-counts">
+                  <span className={`summary-chip ${leadCount > 0 && compatible === leadCount ? 'is-lead' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : compatible}</span> compatible
+                  </span>
+                  <span className="verdict-sep" aria-hidden>
+                    ·
+                  </span>
+                  <span className={`summary-chip ${ruledOut > 0 ? 'chip-bad' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : ruledOut}</span> ruled out
+                  </span>
+                  <span className="verdict-sep" aria-hidden>
+                    ·
+                  </span>
+                  <span className={`summary-chip ${conditional > 0 ? 'chip-warn' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : conditional}</span> conditional
+                  </span>
+                  {tooComplex > 0 && (
+                    <>
+                      <span className="verdict-sep" aria-hidden>
+                        ·
+                      </span>
+                      <span className="summary-chip chip-warn">
+                        <span className="chip-count">{isComputing ? '…' : tooComplex}</span> too complex
+                      </span>
+                    </>
+                  )}
+                </p>
+                {reportIsStale && (
+                  <span
+                    className="summary-chip chip-warn"
+                    title="The last analysis could not be updated"
+                  >
+                    stale
+                  </span>
+                )}
+                <span className="verdict-tail">
+                  <span className="verdict-mode">
+                    {isComputing ? (
+                      <>
+                        Processing probability ·{' '}
+                        <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
+                      </>
+                    ) : (
+                      <>
+                        Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
+                      </>
+                    )}
+                  </span>
+                  {isComputing && (
+                    <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
+                      Cancel
+                    </button>
+                  )}
+                </span>
+              </div>
+            )}
             <PedigreeCanvas
               key={activeTabId ?? 'none'}
               persons={persons}

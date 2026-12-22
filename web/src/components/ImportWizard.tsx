@@ -276,15 +276,15 @@ export function ImportWizard({ api, open, onClose }: Props) {
     // "Explore sample data" button that opened this wizard is gone (the empty
     // state it sat in is replaced by the populated workspace), so the shell's
     // tracked-opener restore has nothing connected to focus and the keyboard
-    // lands on <body>. Land on the Genomics workspace tab instead — a stable
-    // landmark that exists before and after the swap, and the tab stop the
-    // workspaces are reached from. Deferred a frame so the new workspace has
-    // rendered (the shell's own cleanup runs first and finds nothing).
+    // lands on <body>. Land on the workspace picker trigger instead — a stable
+    // landmark that exists before and after the swap. Deferred a frame so the
+    // new workspace has rendered (the shell's own cleanup runs first and finds
+    // nothing).
     const restoreToWorkspaceTab = committed.current;
     onClose();
     if (restoreToWorkspaceTab) {
       requestAnimationFrame(() =>
-        document.getElementById('ws-tab-Genomics')?.focus(),
+        document.getElementById('workspace-trigger')?.focus(),
       );
     }
   };

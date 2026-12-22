@@ -1,7 +1,8 @@
 /* ---------- Top bar ---------- */
 
 .topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: calc(var(--rail-w) - var(--sp-4)) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-4);
   min-height: 56px;
@@ -12,10 +13,35 @@
   z-index: var(--z-topbar);
 }
 
+/* The brand cell matches the saved-charts rail width below it, so the rail's
+   vertical divider lines up with the end of this cell. */
+.topbar-left {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+  border-right: 1px solid var(--line);
+}
+
+.topbar-history {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.topbar-history .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
+  min-width: 0;
 }
 
 .brand-mark {
@@ -25,8 +51,8 @@
 }
 
 .brand-mark svg {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .brand-text {
@@ -37,10 +63,10 @@
 
 .brand-text .brand-name {
   margin: 0;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-xl);
   font-weight: 700;
   letter-spacing: -0.01em;
-  line-height: var(--lh-lg);
+  line-height: var(--lh-xl);
 }
 
 .brand-text span {

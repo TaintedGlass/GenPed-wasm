@@ -22,37 +22,83 @@
 
 /* ---------- Workspace navigation ---------- */
 
-.workspace-nav {
-  display: flex;
-  gap: var(--sp-2);
+.workspace-picker {
+  position: relative;
+}
+
+.workspace-picker-trigger {
+  appearance: none;
+  display: inline-flex;
   align-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  min-width: 0;
-  overflow: visible;
+  gap: var(--sp-2);
+  min-height: 36px;
+  padding: 8px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  letter-spacing: var(--track);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms var(--ease), color 120ms var(--ease),
+    border-color 120ms var(--ease);
+}
+
+.workspace-picker-trigger:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.workspace-picker-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.workspace-picker-trigger .workspace-picker-chevron {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.workspace-menu {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 210px;
+  padding: var(--sp-1);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
+  animation: menu-in 180ms var(--ease);
 }
 
 .workspace-tab {
   appearance: none;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
   font: inherit;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   font-weight: 500;
   color: var(--ink-soft);
-  padding: 8px 16px;
-  border-radius: var(--r-pill);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
+  text-align: left;
   white-space: nowrap;
-  min-height: 36px;
-  transition: background 120ms var(--ease), color 120ms var(--ease),
-    border-color 120ms var(--ease);
+  cursor: pointer;
+  transition: background 120ms var(--ease), color 120ms var(--ease);
 }
 
 .workspace-tab-icon {
@@ -63,23 +109,21 @@
 .workspace-tab:hover {
   color: var(--ink);
   background: var(--panel);
-  border-color: var(--line-strong);
 }
 
 .workspace-tab.is-active {
   color: var(--ink);
   background: var(--accent-soft);
-  border-color: var(--accent-line);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .workspace-tab:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .workspace-tab-note {
+  margin-left: auto;
   font-size: var(--fs-2xs);
   line-height: var(--lh-2xs);
   font-weight: 400;
@@ -107,15 +151,8 @@
   }
 }
 
-/* The three workspace tabs and their "no data" notes are one row. On a phone
-   the notes are the first thing to give: the tabs themselves must not scroll
-   out of reach at 320. */
-@media (max-width: 460px) {
-  .workspace-nav {
-    padding: 2px;
-  }
-}
-
+/* On the narrowest phones the "no data" notes are the first thing to give:
+   the workspace choices themselves must stay reachable at 320. */
 @media (max-width: 380px) {
   .workspace-tab-note {
     display: none;

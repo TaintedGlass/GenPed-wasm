@@ -79,15 +79,39 @@ export function AppTopBar() {
         Skip to chart
       </a>
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden>
-            <Logo />
-          </span>
-          <span className="brand-text">
-            {/* The app shell has no other document title, so this is the h1. */}
-            <h1 className="brand-name">GenPed</h1>
-            <span>Pedigree workbench</span>
-          </span>
+        <div className="topbar-left">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden>
+              <Logo />
+            </span>
+            <span className="brand-text">
+              {/* The app shell has no other document title, so this is the h1. */}
+              <h1 className="brand-name">GenPed</h1>
+              <span>Pedigree workbench</span>
+            </span>
+          </div>
+          <div className="topbar-history">
+            <button
+              type="button"
+              className="icon-button"
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+            >
+              <IconUndo />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Redo"
+              title="Redo (Ctrl+Y)"
+            >
+              <IconRedo />
+            </button>
+          </div>
         </div>
 
         <div className="topbar-center">
@@ -96,13 +120,13 @@ export function AppTopBar() {
             onChange={setWorkspace}
             genomicsAvailable={genomicsAvailable}
           />
+        </div>
+
+        <div className="topbar-actions">
           <PresetPicker
             activePresetId={activeTab?.presetId ?? null}
             onOpen={openPreset}
           />
-        </div>
-
-        <div className="topbar-actions">
           <button
             type="button"
             className="palette-trigger"
@@ -111,27 +135,7 @@ export function AppTopBar() {
             aria-haspopup="dialog"
           >
             <IconSearch />
-            <span>Commands</span>
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={undo}
-            disabled={!canUndo}
-            aria-label="Undo"
-            title="Undo (Ctrl+Z)"
-          >
-            <IconUndo />
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={redo}
-            disabled={!canRedo}
-            aria-label="Redo"
-            title="Redo (Ctrl+Y)"
-          >
-            <IconRedo />
+            <span>Search commands…</span>
           </button>
           <div className="open-wrap" ref={openWrapRef}>
             <button

@@ -135,6 +135,19 @@ async function waitFor(expression, timeoutMs = 10000) {
   return false;
 }
 
+/** Pick a workspace from the topbar dropdown. */
+async function openWorkspace(name) {
+  await evaluate(`document.querySelector('.workspace-picker-trigger')?.click()`);
+  const listed = await waitFor(
+    `[...document.querySelectorAll('.workspace-tab')].some((b) => b.textContent.trim().startsWith('${name}'))`,
+    5000,
+  );
+  if (!listed) throw new Error(`the workspace menu never listed ${name}`);
+  await evaluate(
+    `[...document.querySelectorAll('.workspace-tab')].find((b) => b.textContent.trim().startsWith('${name}'))?.click()`,
+  );
+}
+
 /** Reload and wait for the new document, not the old one that still matches. */
 async function reloadPage() {
   await evaluate(`document.documentElement.dataset.reloadProbe = 'pending'; true`);
@@ -521,9 +534,7 @@ check(renamedHeader === 'Header rename', `the chart name reads "${renamedHeader}
 // --- 7. Genomics workspace ------------------------------------------------
 // The library, the import dialog and the delete confirmation, driven through
 // the bundled sample (the one import path that needs no file dialog).
-await evaluate(
-  `[...document.querySelectorAll('.workspace-tab')].find((b) => b.textContent.trim().startsWith('Genomics'))?.click()`,
-);
+await openWorkspace('Genomics');
 await sleep(350);
 const genomics = await evaluate(`({
   workspace: Boolean(document.querySelector('.gx-workspace')),
@@ -631,9 +642,7 @@ check(
 // --- 7b. The save prompt's other answer: Save to charts ---------------------
 // Only Discard was exercised above. Saving from the prompt must close it, add
 // the chart to the library and then run the pending action.
-await evaluate(
-  `[...document.querySelectorAll('.workspace-tab')].find((b) => b.textContent.trim().startsWith('Pedigree'))?.click()`,
-);
+await openWorkspace('Pedigree');
 await sleep(400);
 const rowsBeforePromptSave = await evaluate(`document.querySelectorAll('.family-row').length`);
 await evaluate(`
