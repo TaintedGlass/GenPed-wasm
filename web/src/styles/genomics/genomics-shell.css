@@ -66,8 +66,7 @@
 .workspace-menu {
   position: absolute;
   top: calc(100% + var(--sp-2));
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
   z-index: var(--z-popover);
   display: grid;
   gap: var(--sp-1);
@@ -148,6 +147,13 @@
   /* The phone shell is one column; is-wide's two columns would outrank it. */
   .shell.is-wide {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 460px) {
+  .workspace-menu {
+    left: auto;
+    right: 0;
   }
 }
 

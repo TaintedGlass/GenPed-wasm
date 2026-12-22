@@ -46,11 +46,6 @@
   line-height: var(--lh-lg);
 }
 
-.chart-head-row .autosave-note {
-  margin-left: 0;
-  flex: 0 0 auto;
-}
-
 .chart-head-row .save-button {
   flex: 0 0 auto;
   padding: 4px 8px;
@@ -98,47 +93,11 @@
   max-height: 60vh;
 }
 
-.chart-owner-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  min-height: 24px;
-}
-
-/* The case blurb used to be its own row under the name. It is a caption, so
-   it rides on the owner line and ellipsizes instead of costing the chart 40px.
-   It shrinks before it grows: at its natural width the owner row clusters
-   left at the 8px gap and the autosave note's auto margin alone carries the
-   status group right — a growing blurb would blast the status group off the
-   blurb's end and read as the row spreading items across the full width. */
-.case-blurb {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
-  /* Fixed at two lines whether the blurb is short or long: the chart head
-     keeps the same height when a preset replaces the empty chart, and the
-     full sentence is also in the Case note disclosure and the title. */
-  min-height: 2.9em;
-  color: var(--muted);
-}
-
-.case-blurb:empty {
-  display: none;
-}
-
-/* The two-line clamp is a small-screen budget, not a desktop one: from 1200
-   the chart head and the preset menu have the width to read the whole
-   teaching-case sentence, so it wraps instead of ending in an ellipsis
-   mid-sentence. Display returns to block because a -webkit-box with no clamp
-   still lays out as the old one-line-ish box. */
+/* The preset menu's blurb is a small-screen clamp: from 1200 it has the width
+   to read the whole teaching-case sentence, so it wraps instead of ending in
+   an ellipsis mid-sentence. Display returns to block because a -webkit-box
+   with no clamp still lays out as the old one-line-ish box. */
 @media (min-width: 1200px) {
-  .case-blurb,
   .preset-blurb {
     display: block;
     -webkit-line-clamp: none;
@@ -160,18 +119,6 @@
      preset swaps CUSTOM for a short tag such as TRIO. */
   min-width: 63px;
   text-align: center;
-}
-
-.chart-owner-row .autosave-note {
-  margin-left: auto;
-}
-
-.chart-name-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  flex-wrap: wrap;
 }
 
 /* The name is a plain underlined line, not a white input. Long names scroll
@@ -251,37 +198,6 @@
   border-bottom-color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-.chart-name-row .case-actions {
-  margin-left: auto;
-}
-
-.chart-owner-row .save-button {
-  flex: 0 0 auto;
-}
-
-
-
-
-
-
-
-
-
-.autosave-note {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  letter-spacing: var(--track-label);
-  color: var(--muted);
-  white-space: nowrap;
-  transition: color 180ms var(--ease);
-}
-
-.autosave-note.is-dirty {
-  color: var(--warn);
 }
 
 /* The save button is always present, so it needs a resting state: quiet

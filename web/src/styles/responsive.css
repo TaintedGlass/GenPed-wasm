@@ -26,10 +26,6 @@
     font-size: var(--fs-lg);
     line-height: var(--lh-lg);
   }
-
-  .chart-head-row .autosave-note {
-    display: none;
-  }
 }
 
 /* In the squeezed desktop band the full search label leaves the centered
@@ -91,12 +87,8 @@
     display: none;
   }
 
-  .case-index {
-    display: none;
-  }
-
-  /* The workspace nav lives in the top bar now; drop its data note in the
-     tightened width so the tabs, preset picker and actions still fit. */
+  /* The workspace picker trigger keeps the compact topbar row within the
+     tightened width. */
   .topbar-center {
     gap: var(--sp-2);
   }
@@ -109,10 +101,6 @@
   .chart-head-row {
     flex-wrap: wrap;
     row-gap: var(--sp-1);
-  }
-
-  .chart-head-row .autosave-note {
-    display: none;
   }
 
   @media (min-width: 841px) {
@@ -176,10 +164,6 @@
      to two extra lines and pushed the chart footer below the fold. The shapes
      are already visible in the drawing, so drop the sentence here. */
   .chart-footer .ped-key-shapes {
-    display: none;
-  }
-
-  .chart-head-row .autosave-note {
     display: none;
   }
 }
@@ -317,21 +301,11 @@
     gap: var(--sp-1);
   }
 
-
-
-
-
-  .autosave-note {
-    margin-left: 0;
-    text-align: center;
-  }
-
   .chart-footer {
     flex-direction: column;
     align-items: stretch;
     gap: var(--sp-2);
   }
-
 
 }
 
@@ -344,12 +318,6 @@
 @media (max-width: 460px) {
   .topbar {
     gap: var(--sp-2);
-  }
-
-  /* The blurb is a caption; on a 320px line the teaching-case menu already
-     carries it, and the owner row keeps its status and actions instead. */
-  .case-blurb {
-    display: none;
   }
 
   .brand {
@@ -377,7 +345,8 @@
 
   /* The command palette collapses to its icon on a phone. The label stays in
      the accessibility tree (the same recipe as .visually-hidden), so the
-     button still announces itself as "Commands"; it only stops taking width. */
+     button still announces itself as "Search commands…"; it only stops taking
+     width. */
   .topbar-actions .palette-trigger {
     width: 24px;
     min-width: 24px;

@@ -1,5 +1,6 @@
 /** The three workspaces: one dropdown, no nested navigation. */
 import { useRef, useState } from 'react';
+import { at } from '../utils/at';
 import { useMenuKeyboard } from '../utils/menuKeys';
 import { IconChevronDown, IconDna, IconInheritance, IconPedigree } from './icons';
 
@@ -43,8 +44,9 @@ export function WorkspaceNav({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const current = WORKSPACES.find((workspace) => workspace.id === active) ?? WORKSPACES[0];
-  if (!current) return null;
+  const current =
+    WORKSPACES.find((workspace) => workspace.id === active) ?? at(WORKSPACES, 0);
+  const CurrentIcon = current.Icon;
 
   const close = () => {
     setOpen(false);
@@ -70,7 +72,7 @@ export function WorkspaceNav({
         title={current.hint}
         onClick={() => setOpen((value) => !value)}
       >
-        <current.Icon className="workspace-tab-icon" width={16} height={16} />
+        <CurrentIcon className="workspace-tab-icon" width={16} height={16} />
         {current.label}
         <IconChevronDown className="workspace-picker-chevron" width={16} height={16} />
       </button>

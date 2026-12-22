@@ -16,20 +16,6 @@
   min-width: 0;
 }
 
-
-.case-index {
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: var(--muted);
-  letter-spacing: var(--track-label);
-  white-space: nowrap;
-  /* "Teaching case" and "Your chart" reserve the same column so loading a
-     preset does not move the blurb beside it. */
-  min-width: 97px;
-}
-
-
 .case-actions {
   display: flex;
   gap: var(--sp-1);
