@@ -9,7 +9,6 @@ import { emptyChartState, makeTab, persistTabs } from './tabs';
 import { persistFamilyStore, type FamilyStore } from './families';
 import {
   anyPersistFailed,
-  notebookStorageError,
   NO_PERSIST_FAILURES,
   recordPersist,
 } from './persist';
@@ -64,17 +63,4 @@ describe('tracking refused writes', () => {
     expect(anyPersistFailed(failures)).toBe(false);
   });
 
-  it('warns the notebook only about the store that holds the note', () => {
-    // The saved-chart library failed, but the notebook lives in the tab store.
-    const familiesOnly = recordPersist(NO_PERSIST_FAILURES, 'families', false);
-    expect(anyPersistFailed(familiesOnly)).toBe(true);
-    expect(notebookStorageError(familiesOnly)).toBe(false);
-    // A tab-store failure is the notebook's own.
-    const tabsOnly = recordPersist(NO_PERSIST_FAILURES, 'tabs', false);
-    expect(notebookStorageError(tabsOnly)).toBe(true);
-    // A later successful tabs write clears it even if families still fails.
-    expect(
-      notebookStorageError(recordPersist(tabsOnly, 'tabs', true)),
-    ).toBe(false);
-  });
 });

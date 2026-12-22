@@ -12,7 +12,7 @@ import {
  * the non-dismissible record of which automatic writes are failing.
  *
  * Kept apart deliberately: the banner can be dismissed, the failure flags
- * clear only when a write actually succeeds again (the notebook reads them).
+ * clear only when a write actually succeeds again.
  */
 export function usePersistenceNotices() {
   /**
@@ -24,7 +24,7 @@ export function usePersistenceNotices() {
   /**
    * Whether the automatic writes are currently failing, kept apart from the
    * banner above. The banner can be dismissed; this cannot, until a write
-   * actually succeeds again. The notebook reads this, not the banner.
+   * actually succeeds again.
    */
   const [persistFailures, setPersistFailures] = useState<PersistFailures>(NO_PERSIST_FAILURES);
   const storageFailed = anyPersistFailed(persistFailures);

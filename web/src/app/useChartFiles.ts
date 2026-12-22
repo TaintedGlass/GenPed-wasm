@@ -105,7 +105,6 @@ export function useChartFiles({
           overrides: {},
           selectedId:
             parsed.persons.find((p) => p.affected === true)?.id ?? parsed.persons[0]?.id ?? null,
-          notes: '',
         };
         // Importing the same file twice focuses the first copy rather than
         // adding another tab for the same chart. "The same file" means the

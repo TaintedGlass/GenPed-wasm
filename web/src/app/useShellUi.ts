@@ -43,7 +43,6 @@ export function useShellUi() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
-  const [notebookOpen, setNotebookOpen] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace>('Pedigree');
   const [canvasHintHidden, setCanvasHintHidden] = useState(false);
   /** Workspaces visited once stay mounted; their chunks load on first visit. */
@@ -135,8 +134,6 @@ export function useShellUi() {
     setTitleEditing,
     titleDraft,
     setTitleDraft,
-    notebookOpen,
-    setNotebookOpen,
     workspace,
     setWorkspace,
     canvasHintHidden,

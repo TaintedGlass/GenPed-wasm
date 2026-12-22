@@ -205,7 +205,7 @@ export function PersonRail({
                 edit({ label: event.target.value }, `label:${selected.id}:${labelSession.current}`)
               }
               onBlur={() => {
-                // An empty label would leave the rail, report and notes reading
+                // An empty label would leave the rail, report and exports reading
                 // "Person " with no name; fall back to the stable person id.
                 if (!selected.label.trim()) edit({ label: selected.id });
               }}

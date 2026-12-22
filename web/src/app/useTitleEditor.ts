@@ -15,7 +15,6 @@ interface Options {
   titleCancel: { current: boolean };
   titleFinishing: { current: boolean };
   titleFocusReturn: { current: boolean };
-  setNotebookOpen: (value: boolean) => void;
   commitChart: (patch: TabPatch, options?: { key?: string }) => void;
   endSessions: (
     end: (sessions: Map<string, { key: string; at: number }>) => Map<string, { key: string; at: number }>,
@@ -38,20 +37,13 @@ export function useTitleEditor({
   titleCancel,
   titleFinishing,
   titleFocusReturn,
-  setNotebookOpen,
   commitChart,
   endSessions,
 }: Options) {
-  // Switching charts closes an inline rename or the notebook, so neither can
-  // be left behind on a chart it does not belong to.
+  // Switching charts closes an inline rename, so it cannot be left behind on
+  // a chart it does not belong to.
   useEffect(() => {
     setTitleEditing(false);
-    setNotebookOpen(false);
-    // FINAL-FIX-STORAGE 3: closing the notebook (here, or by ×/Escape below)
-    // ends the `notes` session, so two separated note edits are two undo
-    // steps — the session must not coalesce every note edit for the tab's
-    // lifetime. Belt-and-braces with the `.notebook` focusout branch.
-    endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
   }, [activeTabId]);
 
   // Focus the inline rename field as soon as it appears.

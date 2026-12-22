@@ -119,7 +119,7 @@
       50  the teaching-case menu
       60  the toast
       80  the portalled library context menu
-    1000  modal backdrops (family, notebook, wizard)
+    1000  modal backdrops (family, wizard)
      A rule that needs a new layer adds a step here instead of a magic number. */
   --z-table-head: 1;
   --z-panel-head: 2;
@@ -470,10 +470,9 @@ input {
 .shell {
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr) 340px;
-  /* DOM order is chart-first (main, inspector, library) for keyboard and
-     screen-reader users; the named areas keep the desktop layout
-     library | main | inspector regardless of DOM order, and let a phone
-     stack main -> inspector -> library. */
+  /* DOM order is library, main, inspector. The named areas keep the desktop
+     layout library | main | inspector and let a phone stack
+     main -> inspector -> library. */
   grid-template-areas: 'library main inspector';
   min-height: 0;
   /* A grid item's default minimum size is its content size. Without this the
@@ -485,8 +484,10 @@ input {
 .main-column {
   grid-area: main;
   display: grid;
-  /* Workspace navigation, the chart tabs, then the active workspace. */
-  grid-template-rows: auto auto minmax(0, 1fr);
+  /* Banners, workspace navigation, the chart tabs, then the active workspace.
+     The banner container stays in the flow even when empty (height 0) so a
+     banner appearing never shifts the workspace onto the implicit row. */
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -499,7 +500,8 @@ input {
 }
 
 .main-column-banners:empty {
-  display: none;
+  padding: 0;
+  min-height: 0;
 }
 
 .skip-link {
@@ -781,10 +783,16 @@ input {
 
 .case-actions {
   display: flex;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   flex-wrap: wrap;
   justify-content: flex-end;
   flex: 0 0 auto;
+}
+
+/* Slightly tighter side padding than other small buttons so the four chart
+   actions and a long chart title share one row at 1440 without clipping. */
+.case-actions .small-button {
+  padding-inline: 9px;
 }
 
 .small-button {
@@ -1112,34 +1120,6 @@ input {
   text-align: center;
 }
 
-.notes-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 4px 8px;
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  letter-spacing: var(--track-label);
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--line-control);
-  border-radius: var(--r-xs);
-}
-
-.notes-chip:hover {
-  color: var(--accent);
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-}
-
-.notes-chip.has-notes {
-  color: var(--accent);
-  border-style: solid;
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-}
-
 .chart-owner-row .autosave-note {
   margin-left: auto;
 }
@@ -1235,11 +1215,8 @@ input {
   margin-left: auto;
 }
 
-.chart-name-row .save-button {
+.chart-owner-row .save-button {
   flex: 0 0 auto;
-  /* Save is anchored to the right edge, under the saved/unsaved status, so a
-     longer or shorter chart name never shifts it. */
-  margin-left: 0;
 }
 
 
@@ -1772,8 +1749,11 @@ input {
 
 .canvas-frame {
   position: relative;
-  flex: 1 1 auto;
-  min-height: 380px;
+  /* Zero basis + a low floor: the drawing takes whatever height is left after
+     the header, verdict strip and legend, so the footer never falls below the
+     fold on a short desktop viewport. */
+  flex: 1 1 0;
+  min-height: 200px;
   background-color: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-lg);
@@ -1974,6 +1954,7 @@ svg text[font-size='12'] {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-1);
+  min-width: 0;
   min-height: 24px;
   cursor: pointer;
   list-style: none;
@@ -1997,6 +1978,7 @@ details.inspector-case-note:not([open]) > :not(summary) {
 .case-note-summary .note-meta {
   margin-left: auto;
   min-width: 0;
+  flex: 0 1 auto;
   white-space: nowrap;
   font-size: var(--fs-2xs);
   line-height: var(--lh-2xs);
@@ -3411,14 +3393,6 @@ input[type='radio'] {
   flex-wrap: wrap;
 }
 
-@media (min-width: 1321px) {
-  /* Long chart names scroll inside their own box instead of wrapping the
-     action row onto a second line and moving the whole chart down. */
-  .chart-name-row {
-    flex-wrap: nowrap;
-  }
-}
-
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1320px) {
@@ -3539,6 +3513,13 @@ input[type='radio'] {
 
   .chart-footer .ped-key li {
     white-space: normal;
+  }
+
+  /* In the squeezed rail + main + inspector band the shapes sentence wrapped
+     to two extra lines and pushed the chart footer below the fold. The shapes
+     are already visible in the drawing, so drop the sentence here. */
+  .chart-footer .ped-key-shapes {
+    display: none;
   }
 
   .chart-owner-row .autosave-note {
@@ -3765,7 +3746,7 @@ input[type='radio'] {
     line-height: var(--lh-lg);
   }
 
-  .chart-name-row .save-button {
+  .save-button {
     padding: 4px 8px;
   }
 
@@ -3846,7 +3827,6 @@ input[type='radio'] {
   .case-actions,
   .chart-owner-row,
   .save-button,
-  .notes-chip,
   .chart-zoom,
   .grow-controls,
   .canvas-hint,
@@ -3865,9 +3845,6 @@ input[type='radio'] {
   .family-context-menu,
   .modal-backdrop,
   .gx-dialog-backdrop,
-  .notebook-backdrop {
-    display: none !important;
-  }
 
   .app,
   .shell,
@@ -3967,7 +3944,6 @@ input[type='radio'] {
   .tag,
   .evidence-chip,
   .summary-chip,
-  .notes-chip,
   .chart-owner,
   .gx-chip,
   .status-neutral {
@@ -4132,7 +4108,7 @@ input[type='radio'] {
   }
 
   .canvas-frame {
-    min-height: 300px;
+    min-height: 180px;
   }
 
   .canvas-hint {
@@ -4820,238 +4796,6 @@ p {
 
 .verdict-strip.is-empty {
   padding: 8px 0;
-}
-
-/* ---------- The per-chart notebook --------------------------------------- */
-.notebook-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(10px, 3vw, 34px);
-  background: var(--backdrop);
-  backdrop-filter: blur(2px);
-}
-
-.notebook {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  width: min(980px, 100%);
-  height: min(86vh, 800px);
-  background: var(--paper);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 26px 70px -24px color-mix(in srgb, var(--shadow-ink) 60%, transparent);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-}
-
-.notebook-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: 16px 16px 12px;
-  border-bottom: 1px solid var(--line);
-}
-
-.notebook-head h2 {
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: 600;
-  letter-spacing: var(--track);
-  line-height: var(--lh-xl);
-}
-
-.notebook-head p {
-  margin: 4px 0 0;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: var(--muted);
-}
-
-.notebook-history {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
-.notebook-close {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-left: 4px;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--line-control);
-  border-radius: var(--r-xs);
-}
-
-.notebook-close:hover {
-  color: var(--alert);
-  border-color: var(--alert-line);
-  background: var(--alert-soft);
-}
-
-.notebook-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: 8px 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-
-.note-tool-group {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-right: 8px;
-  border-right: 1px solid var(--line);
-}
-
-.note-tool-group:last-child {
-  border-right: 0;
-  padding-right: 0;
-}
-
-.note-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-height: 28px;
-  padding: 4px 8px;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: var(--ink-soft);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--r-xs);
-}
-
-.note-tool:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--paper);
-  border-color: var(--line-control);
-}
-
-.note-tool:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.note-colour {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-height: 27px;
-  padding: 4px 8px;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: var(--ink-soft);
-  border: 1px solid transparent;
-  border-radius: var(--r-xs);
-  cursor: pointer;
-}
-
-.note-colour:hover {
-  color: var(--accent);
-  background: var(--paper);
-  border-color: var(--line-control);
-}
-
-.note-colour input {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.note-zoom {
-  margin-left: auto;
-  gap: var(--sp-1);
-}
-
-.note-zoom-level {
-  min-width: 38px;
-  text-align: center;
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: var(--muted);
-}
-
-.notebook-scroll {
-  overflow: auto;
-  padding: 24px clamp(18px, 5vw, 58px);
-  background: var(--paper);
-}
-
-.notebook-editor {
-  min-height: 100%;
-  outline: none;
-  font-size: var(--fs-md);
-  line-height: var(--lh-md);
-  color: var(--ink);
-  overflow-wrap: break-word;
-}
-
-.notebook-editor:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.notebook-editor:empty::before {
-  content: attr(data-placeholder);
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.notebook-editor img {
-  max-width: 100%;
-  height: auto;
-}
-
-.notebook-editor h1 {
-  font-size: var(--fs-xl);
-  line-height: var(--lh-xl);
-  margin: 0.4em 0;
-}
-
-.notebook-editor h2 {
-  font-size: var(--fs-lg);
-  line-height: var(--lh-lg);
-  margin: 0.5em 0;
-}
-
-.notebook-editor blockquote {
-  margin: 0.6em 0;
-  padding-left: 12px;
-  border-left: 2px solid var(--line-strong);
-  color: var(--muted);
-}
-
-.notebook-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: 8px 16px;
-  border-top: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
-  color: var(--muted);
-}
-
-.notebook-count {
-  white-space: nowrap;
 }
 
 /* --- Quick add ------------------------------------------------------------ */

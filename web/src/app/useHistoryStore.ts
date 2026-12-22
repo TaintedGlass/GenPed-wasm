@@ -11,7 +11,6 @@ import {
   type HistorySession,
   type Snapshot,
 } from './history';
-import { notebookFocusOutEndsNotesSession } from './dom';
 import { droppedWorkbenches } from '../utils/workbench';
 import type { FamilyTab } from '../utils/tabs';
 
@@ -85,7 +84,7 @@ export function useHistoryStore() {
    *   window blurs or hides while the key is still held, the keyup is
    *   lost off-window, so `blur`/`visibilitychange(hidden)` end the
    *   session as the fallback (S3-3);
-   * - text fields (`title`, `notes`): their `focusout` (chart-name input
+   * - text fields (`title`): their `focusout` (chart-name input
    *   included — it sits outside `.inspector-column`, so the listener scope
    *   covers the chart header too).
    * Without the drag end, a `move:` session lived for the tab's lifetime and
@@ -121,21 +120,12 @@ export function useHistoryStore() {
         endSessions(() => new Map());
         return;
       }
-      // A text blur ends that field's own keyed session (title/notes typing):
+      // A text blur ends that field's own keyed session (title typing):
       // the chart-name input lives in the header, outside the inspector, so
       // its scope is the chart head — and a blur of any other field (search
       // boxes, dialogs) ends nothing.
-      if (target?.closest('.chart-head, .inspector-column') && target.matches('input, textarea, [contenteditable="true"]')) {
+      if (target?.closest('.chart-head, .inspector-column') && target.matches('input, textarea')) {
         endSessions((sessions) => endHistorySessionKey(sessions, 'title'));
-        endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
-      }
-      // FINAL-FIX-STORAGE 3: the notebook editor (`.notebook-editor` inside
-      // `.notebook-scroll`) is outside both scopes above, so the `notes`
-      // session never ended and every note edit for the tab's lifetime
-      // coalesced into one undo step. A focusout from anywhere inside
-      // `.notebook` ends it: two separated note edits are two undo steps.
-      if (notebookFocusOutEndsNotesSession(target)) {
-        endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
       }
     };
     const onPointerUp = () => {

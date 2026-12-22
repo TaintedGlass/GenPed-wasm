@@ -80,7 +80,7 @@ export function useShellKeyboard({
       );
       if (modifier && key === 'k') {
         event.preventDefault();
-        // `modalOpen` already covers Quick add, the notebook, the import
+        // `modalOpen` already covers Quick add, the import
         // wizard and every shell dialog.
         if (mayTogglePalette(modalOpen, paletteOpen, workspaceDialogOpen)) {
           if (!paletteOpen) {
@@ -107,7 +107,7 @@ export function useShellKeyboard({
       // it holds focus. (The command palette and the genomic import wizard
       // close on Escape themselves and stop propagation; if either is open
       // and this handler still sees the key, their close is the fallthrough
-      // below. The notebook traps its own focus with Escape.)
+      // below.)
       if (event.key === 'Escape') {
         if (pendingAction) {
           // Cancel means the pending action does not run, exactly as the

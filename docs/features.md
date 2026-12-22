@@ -28,12 +28,9 @@ this is every capability, as the app implements it.
 - **Saved-chart rail** — the charts you have saved, on the left, with pinned ones in their own
   group at the top. Right-click a row for rename, pin and delete; the menu floats above the chart
   so it is never clipped.
-- **Chart name and notes** — under the *MY* label the chart name is a plain underlined line.
-  Right-click it to rename; a long name scrolls sideways under the wheel instead of pushing the
-  layout, and *Save* sits immediately after it. A *Notes* chip opens a per-chart notepad with
-  bold/italic/colour/heading/list controls, pictures, mouse zoom and automatic saving. While the
-  notepad is open the rest of the app is deliberately inactive except for the notepad's own
-  undo/redo; only its × closes it, so a stray click cannot lose a note.
+- **Chart name** — in the chart header the chart name is a plain underlined line. Click
+  it (or double-click, or press F2) to rename; a long name scrolls sideways under the wheel instead
+  of pushing the layout, and *Save to charts* sits at the right edge of the chart header.
 - **Choosing a preset is not an edit.** Opening a teaching case fills the current chart without
   writing anything to the library, so skimming through the cases leaves the list clean. A chart
   with unsaved edits asks before it is replaced, closed or overwritten.
@@ -46,7 +43,9 @@ this is every capability, as the app implements it.
   link, a twin who is also a partner, or a pair with different parents is warned about rather than
   silently modelled (an MZ link with two parentages is refused; DZ twins stay ordinary siblings),
   and opposite recorded sexes downgrade MZ to DZ.
-- **Undo / redo** — the buttons beside *Open* and *Export* (and Ctrl+Z / Ctrl+Y) undo and redo every
+- **Open a chart file** — the *Open* button in the top bar (or Ctrl/Cmd+K → *Open a chart file*)
+  loads a pedigree JSON or PED file after validation.
+- **Undo / redo** — the top-bar buttons next to *Commands* (and Ctrl+Z / Ctrl+Y) undo and redo every
   chart change: people, relationships, children, sliders, node positions, model settings, the chart
   name and a loaded preset. One drag or slider pull is a single step.
 - **Arbitrary linking** — parent selects and *Link people* connect existing nodes across generations,

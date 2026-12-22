@@ -2,7 +2,6 @@ import type { InheritanceMode, Person, SolverConfig, TwinLink } from '../types/g
 import type { DeclaredMarker, HaplotypeMember } from '../genomics/declaredEvidence';
 import { DEFAULT_CONFIG } from '../types/genetics';
 import type { Point } from '../engine/layout';
-import { sanitiseNoteHtml } from './noteHtml';
 import { defaultStorage } from './storage';
 
 export const FAMILY_STORE_KEY = 'genped.families.v1';
@@ -56,8 +55,6 @@ export interface SavedFamily {
   focusedMode: InheritanceMode;
   selectedId: string | null;
   overrides: Record<string, Point>;
-  /** Rich-text notes that belong to this saved chart. */
-  notes: string;
   /** A pinned family stays at the top of the library. */
   pinned: boolean;
   /**
@@ -99,7 +96,6 @@ export interface NewFamilyInput {
   focusedMode?: InheritanceMode;
   selectedId?: string | null;
   overrides?: Record<string, Point>;
-  notes?: string;
   pinned?: boolean;
   workbenchId?: string;
   declaredMarkers?: DeclaredMarker[];
@@ -335,9 +331,6 @@ function normalizeFamily(raw: unknown): SavedFamily | null {
     focusedMode,
     selectedId,
     overrides: normalizeOverrides(family.overrides, persons),
-    // A saved note is untrusted HTML: it may predate the sanitizer or have
-    // been written by another build. The notebook assigns it with innerHTML.
-    notes: typeof family.notes === 'string' ? sanitiseNoteHtml(family.notes) : '',
     pinned: Boolean(family.pinned),
     // A chart saved before workbenches existed has no id, and an empty scope is
     // the legacy bucket rather than a guess at some other chart's calls.
@@ -439,7 +432,6 @@ export function createFamily(input: NewFamilyInput): SavedFamily {
         ? input.selectedId
         : (persons[0]?.id ?? null),
     overrides: normalizeOverrides(input.overrides ?? {}, persons),
-    notes: sanitiseNoteHtml(input.notes ?? ''),
     pinned: Boolean(input.pinned),
     workbenchId: input.workbenchId ?? '',
     declaredMarkers: normalizeDeclaredMarkers(input.declaredMarkers),
@@ -730,7 +722,7 @@ export function deleteFamilyFromStore(
   };
 }
 
-/** One family as the lease reader needs it: no notes, people or config. */
+/** One family as the lease reader needs it: no people, couples or config. */
 export interface FamilyHolder {
   id: string;
   name: string;

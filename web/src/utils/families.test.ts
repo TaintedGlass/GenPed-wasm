@@ -130,27 +130,6 @@ describe('reading the store', () => {
     expect((r3.status === 'ok' ? r3.store : emptyFamilyStore()).families).toEqual([]);
   });
 
-  it('treats a saved note as untrusted HTML', () => {
-    const r = readFamilyStoreFrom(
-      memoryStorage({
-        [FAMILY_STORE_KEY]: JSON.stringify({
-          version: 1,
-          families: [
-            {
-              id: 'x',
-              name: 'Note',
-              persons: [],
-              notes: '<p>kept</p><script>alert(1)</script><span style="background:url(javascript:x)">s</span>',
-            },
-          ],
-          activeId: 'x',
-        }),
-      }),
-    );
-    const store = r.status === 'ok' ? r.store : emptyFamilyStore();
-    expect(at(store.families, 0).notes).toBe('<p>kept</p><span>s</span>');
-  });
-
   it('drops invalid records and duplicate ids, and repairs what it can', () => {
     const r = readFamilyStoreFrom(
       memoryStorage({
@@ -488,7 +467,7 @@ describe('merging two windows’ libraries', () => {
       [FAMILY_STORE_KEY]: JSON.stringify({
         version: 1,
         families: [
-          { id: 'f1', name: 'One', workbenchId: 'wb-1', notes: '<p>not read</p>' },
+          { id: 'f1', name: 'One', workbenchId: 'wb-1', extra: 'not read' },
           { id: 'f2', name: 'Two' },
           { name: 'no id' },
           null,

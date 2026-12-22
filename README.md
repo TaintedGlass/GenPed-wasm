@@ -43,6 +43,10 @@ engine. The Wasm build the app actually runs in the browser is timed too:
 about 2x faster than the TypeScript engine in-page, with solves at 30+ people
 handed to a worker. See [docs/benchmarks.md](docs/benchmarks.md).
 
+## Screenshots
+
+![GenPed showing the Dominant with incomplete penetrance teaching case, the six-model verdict summary and the selected-person inspector](docs/img/workbench.png)
+
 ## Run it
 
 ```bash
@@ -50,17 +54,25 @@ cd web && bun install && bun run dev   # the app
 cd solver-core && cargo test           # the solver's own suite
 ```
 
-Or run the solver headless:
+Run the checks from `web/`:
 
 ```bash
-genped eval pedigree.json --pretty
-```
-
-```bash
+cd web
 bun run test        # Vitest: solver + import/export regression suite
 bun run typecheck   # strict TypeScript
 bun run build       # production bundle in web/dist
 ```
+
+Run the solver headless from `solver-core/` (no install step; Cargo builds it):
+
+```bash
+cd solver-core
+cargo run --quiet --bin genped -- eval /path/to/solver-input.json --pretty
+```
+
+Or install the binary once with `cargo install --path solver-core` and call
+`genped eval …` directly. Input shape, a worked example and exit codes are in
+[docs/cli.md](docs/cli.md).
 
 No native toolchain, account, key, or network service is needed at runtime. No
 terminal? [start server/starter-guide.html](start%20server/starter-guide.html)
@@ -68,7 +80,7 @@ launches everything with a double-click.
 
 ## Evidence
 
-- **1,223 web tests** (75 files) and **115 Rust tests** (11 suites), plus
+- **1,283 web tests** (82 files) and **115 Rust tests** (11 suites), plus
   clippy/fmt/coverage gates and headless-Chrome interaction checks in CI.
 - **Two engines, cross-checked**: the TypeScript reference engine and the
   Rust/Wasm solver agree on every fixture, every build.
@@ -97,6 +109,7 @@ independent enumerator and closed forms only; MERLIN and LINKAGE were not run.
 - [NOTICE](NOTICE) / [docs/data-provenance.md](docs/data-provenance.md) — where the bundled catalogue comes from
 - [CONTRIBUTING.md](CONTRIBUTING.md) — setup, tests, the parity fixture rule, review workflow
 - [SECURITY.md](SECURITY.md) — data handling and how to report a vulnerability
+- [LICENSE](LICENSE) — MIT
 
 ## Model assumptions
 

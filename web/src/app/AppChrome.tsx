@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { PresetPicker } from '../components/PresetPicker';
 import { ThemeMenu } from '../components/ThemeMenu';
-import { IconDownload, IconSearch, Logo } from '../components/icons';
+import { IconDownload, IconOpen, IconRedo, IconSearch, IconUndo, Logo } from '../components/icons';
 import type { Preset } from '../engine/presets';
 import type { Redaction } from '../repro/export';
 import type { FamilyTab } from '../utils/tabs';
@@ -20,6 +20,11 @@ interface TopBarProps {
   setExportOpen: Dispatch<SetStateAction<boolean>>;
   exportTriggerRef: RefObject<HTMLButtonElement | null>;
   exportMenuRef: RefObject<HTMLDivElement | null>;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onOpenFile: () => void;
   runExport: (action: () => void) => void;
   exportSvgFile: () => void;
   exportPngFile: () => Promise<void>;
@@ -49,6 +54,11 @@ export function AppTopBar({
   setExportOpen,
   exportTriggerRef,
   exportMenuRef,
+  undo,
+  redo,
+  canUndo,
+  canRedo,
+  onOpenFile,
   runExport,
   exportSvgFile,
   exportPngFile,
@@ -98,6 +108,35 @@ export function AppTopBar({
           >
             <IconSearch />
             <span>Commands</span>
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={undo}
+            disabled={!canUndo}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+          >
+            <IconUndo />
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={redo}
+            disabled={!canRedo}
+            aria-label="Redo"
+            title="Redo (Ctrl+Y)"
+          >
+            <IconRedo />
+          </button>
+          <button
+            type="button"
+            className="text-button with-icon"
+            onClick={onOpenFile}
+            title="Open a pedigree JSON or PED chart file"
+          >
+            <IconOpen />
+            <span>Open</span>
           </button>
           <ThemeMenu preference={theme} onChange={changeTheme} />
           <div className="export-wrap">

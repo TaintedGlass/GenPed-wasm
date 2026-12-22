@@ -12,19 +12,19 @@
       that script's text changes, recompute the hash (it is simply refused
       otherwise, and the theme flash comes back).
       style-src: 'unsafe-inline' is needed for inline style attributes - React
-      sets them for bar widths and zoom, and the notebook renders sanitised
-      style="color: ..." attributes from stored notes through innerHTML.
-      img-src: the favicon and notebook images are data: URLs; the PNG export
-      rasterises an SVG through a blob: URL.
+      sets them for bar widths and zoom.
+      img-src: the favicon is a data: URL; the PNG export rasterises an SVG
+      through a blob: URL.
       connect-src: the Wasm binary and the bundled sample CSV are fetched from
       this origin.
       worker-src: the solver runs in a same-origin module worker.
-      frame-ancestors is ignored when delivered in a meta element (it needs a
-      response header); it states the intent for any header deployment.
+      frame-ancestors is omitted: browsers ignore it in a meta element (it
+      needs a response header), and keeping it here only logs a console warning.
+      A header deployment can add `frame-ancestors 'none'` there.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-KIB4x+Qh2HRtHUIszbYqxqwdppaD5bHstbu1n2/nAZI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-KIB4x+Qh2HRtHUIszbYqxqwdppaD5bHstbu1n2/nAZI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta

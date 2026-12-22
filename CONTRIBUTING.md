@@ -99,13 +99,15 @@ bun run preview                              # http://127.0.0.1:4173/
 CHROME_PATH=/path/to/chrome bun run check:app -- http://127.0.0.1:4173/
 CHROME_PATH=/path/to/chrome bun run check:interactions -- http://127.0.0.1:4173/
 CHROME_PATH=/path/to/chrome bun run check:tabs -- http://127.0.0.1:4173/
+CHROME_PATH=/path/to/chrome bun run check:a11y -- http://127.0.0.1:4173/
 ```
 
 The scripts look for `CHROME_PATH`, then `/usr/bin/google-chrome`, `/usr/bin/chromium`,
 `/usr/bin/chromium-browser`. `check:app` verifies the page renders, the Wasm solver loads
 (instead of falling back), the chart draws, and the mode matrix is populated.
 `check:interactions` drives the real UI (zoom, linking, editing, undo/redo, autosave, export);
-`check:tabs` checks the tabs and the saved-chart rail.
+`check:tabs` checks the tabs and the saved-chart rail; `check:a11y` runs axe-core over the three
+workspaces and the main dialogs and fails on any serious or critical violation.
 
 Optional: `bun run shots` (screenshots into `shots/`, gitignored) and
 `bun scripts/bench.mjs` (the README benchmark table; the native column needs

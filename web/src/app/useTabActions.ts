@@ -161,7 +161,6 @@ export function useTabActions({
         focusedMode: preset.focusMode,
         overrides: {},
         selectedId: preset.probandId,
-        notes: '',
         // Evidence declarations belong to the pedigree being replaced. The
         // preset's person ids are a different family, so keeping them would
         // apply the old markers to the new chart.
@@ -230,7 +229,6 @@ export function useTabActions({
         focusedMode: family.focusedMode,
         overrides: { ...family.overrides },
         selectedId: family.selectedId,
-        notes: family.notes ?? '',
       };
       const tab = makeTab(state, {
         title: family.name,

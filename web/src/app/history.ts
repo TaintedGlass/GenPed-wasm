@@ -46,7 +46,6 @@ export function chartStateOf(tab: FamilyTab): ChartState {
     focusedMode: tab.focusedMode,
     overrides: tab.overrides,
     selectedId: tab.selectedId,
-    notes: tab.notes,
     declaredMarkers: tab.declaredMarkers,
     weighByQuality: tab.weighByQuality,
   };
@@ -61,7 +60,6 @@ export function snapshotOf(tab: FamilyTab): Snapshot {
     focusedMode: tab.focusedMode,
     overrides: { ...tab.overrides },
     selectedId: tab.selectedId,
-    notes: tab.notes,
     declaredMarkers: clone(tab.declaredMarkers),
     weighByQuality: tab.weighByQuality,
     title: tab.title,
@@ -142,7 +140,7 @@ export function endMoveSessions(
 
 /**
  * End the sessions held under one key (a text field blurred): typing under
- * `title`/`notes` coalesces by window while the field has focus, and the
+ * `title` coalesces by window while the field has focus, and the
  * blur is what ends that gesture — a session keyed session survives a blur
  * of a different control untouched (FIX-C 1). Returns the same map when no
  * session held the key, so callers can skip a state write.

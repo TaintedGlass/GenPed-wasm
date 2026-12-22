@@ -766,6 +766,12 @@ export function PedigreeCanvas({
    * on-screen scale the view stops shrinking and lets the finite sheet overflow
    * the frame instead: pan and zoom already exist for that.
    *
+   * The floor sits well below 1 (0.6): on a typical desktop viewport a small
+   * chart should still open whole and fit the frame, while labels stay legible
+   * thanks to the counter-scaling below. Only genuinely tall sheets, where the
+   * fit would shrink labels into mush, stop shrinking and let the sheet
+   * overflow the frame (pan and zoom then reveal the rest).
+   *
    * The protection applies only to the axis that limits the fit. On a phone
    * the sheet is wider than the frame: applied there, the floor held the
    * viewBox at the frame width and cropped the child out of the chart, and
@@ -776,7 +782,7 @@ export function PedigreeCanvas({
    * (fit × boost, i.e. 1 whenever the floor engages) — baked into the zoom
    * state itself, so no boost multiplier remains to drift with the frame.
    */
-  const MIN_RENDER_SCALE = 1;
+  const MIN_RENDER_SCALE = 0.6;
   const openingFactorFor = (size: { width: number; height: number }) => {
     const fitWidth = size.width / box.width;
     const fitHeight = size.height / box.height;
@@ -855,7 +861,13 @@ export function PedigreeCanvas({
           0,
           Math.min(node.x - box.x, box.x + box.width - node.x),
         );
-        const width = Math.min(Number.isFinite(gap) ? gap : 184, edge * 2);
+        // The selected person gets the whole free width up to the paper edge:
+        // the label is being read (or edited) right now, so it should not cut
+        // off at the midpoint to a neighbour that may carry a short id.
+        const width =
+          node.id === selectedId
+            ? edge * 2
+            : Math.min(Number.isFinite(gap) ? gap : 184, edge * 2);
         slots.set(
           node.id,
           Math.max(6, Math.floor((width - 12) / (6.4 * labelFontScale))),
@@ -863,7 +875,7 @@ export function PedigreeCanvas({
       }
     }
     return slots;
-  }, [labelFontScale, persons, layoutPositions, box]);
+  }, [labelFontScale, persons, layoutPositions, box, selectedId]);
 
   /**
    * Capture the opening factor once per chart identity, from the *settled*

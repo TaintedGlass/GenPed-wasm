@@ -27,7 +27,6 @@ import {
 import {
   isTextEntryTarget,
   mayTogglePalette,
-  notebookFocusOutEndsNotesSession,
 } from './app/dom';
 import { personPatchChanges } from './app/people';
 import { useHistoryStore } from './app/useHistoryStore';
@@ -89,7 +88,6 @@ export {
   MAX_IMPORTED_PERSONS,
   mayTogglePalette,
   nextSyncedTabIds,
-  notebookFocusOutEndsNotesSession,
   openTabHistories,
   personPatchChanges,
   quickAddPersonRefusal,
@@ -108,7 +106,7 @@ export default function App() {
     renameTarget, setRenameTarget, renameName, setRenameName, renameError, setRenameError,
     zoomMode, setZoomMode, quickAddOpen, setQuickAddOpen, paletteOpen, setPaletteOpen,
     recentCommandIds, setRecentCommandIds, shortcutsOpen, setShortcutsOpen,
-    titleEditing, setTitleEditing, titleDraft, setTitleDraft, notebookOpen, setNotebookOpen,
+    titleEditing, setTitleEditing, titleDraft, setTitleDraft,
     workspace, setWorkspace, canvasHintHidden, setCanvasHintHidden, visitedWorkspaces,
     importOpen, setImportOpen, svgRef, fileRef, chartNameRef, titleInputRef,
     exportTriggerRef, exportMenuRef, lastOutsideFocus, renameRestoreFamilyId,
@@ -119,8 +117,7 @@ export default function App() {
   // is never written over: the flag below keeps the autosave away from it
   // until the user explicitly resets it.
   const notices = usePersistenceNotices();
-  const { storageNotice, setStorageNotice, persistFailures, setPersistFailures, storageFailed } =
-    notices;
+  const { storageNotice, setStorageNotice, setPersistFailures, storageFailed } = notices;
   const { histories, retitleHistory, pruneClosedHistories, endSessions, pushHistory } =
     useHistoryStore();
   const link = useLinkState();
@@ -385,7 +382,6 @@ export default function App() {
     titleCancel,
     titleFinishing,
     titleFocusReturn,
-    setNotebookOpen,
     commitChart,
     endSessions,
   });
@@ -449,14 +445,12 @@ export default function App() {
   });
 
   const { modalOpen } = useModalFocus({
-    hasActiveTab: Boolean(activeTab),
     pendingAction: Boolean(pendingAction),
     renameTarget: Boolean(renameTarget),
     linkTarget: Boolean(linkTarget),
     quickAddOpen,
     paletteOpen,
     shortcutsOpen,
-    notebookOpen,
     importOpen,
     restorePrompt: Boolean(workspaceBackup.restorePrompt),
     lastOutsideFocus,
@@ -556,6 +550,11 @@ export default function App() {
         setExportOpen={setExportOpen}
         exportTriggerRef={exportTriggerRef}
         exportMenuRef={exportMenuRef}
+        canUndo={Boolean(history?.past.length)}
+        canRedo={Boolean(history?.future.length)}
+        onOpenFile={() => fileRef.current?.click()}
+        undo={undo}
+        redo={redo}
         runExport={runExport}
         exportSvgFile={exportSvgFile}
         exportPngFile={exportPngFile}
@@ -606,7 +605,6 @@ export default function App() {
         selected={selected}
         selectedId={selectedId}
         setCanvasHintHidden={setCanvasHintHidden}
-        setNotebookOpen={setNotebookOpen}
         setQuickAddOpen={setQuickAddOpen}
         setTitleDraft={setTitleDraft}
         setZoomMode={setZoomMode}
@@ -671,23 +669,17 @@ export default function App() {
         addChildOfCouple={addChildOfCouple}
         addChildOfSingleParent={addChildOfSingleParent}
         cancelLink={cancelLink}
-        endSessions={endSessions}
         genomics={genomics}
-        history={history}
         importOpen={importOpen}
         linkPartner={linkPartner}
         linkTarget={linkTarget}
-        notebookOpen={notebookOpen}
         notice={notice}
         paletteCommands={paletteCommands}
         paletteOpen={paletteOpen}
         setPendingAction={setPendingAction}
         pendingAction={pendingAction}
-        persistFailures={persistFailures}
-        persistTabsNow={persistTabsNow}
         persons={persons}
         quickAddOpen={quickAddOpen}
-        redo={redo}
         renameError={renameError}
         renameName={renameName}
         renameFamily={renameFamily}
@@ -696,7 +688,6 @@ export default function App() {
         saveTabAsFamily={saveTabAsFamily}
         selectedId={selectedId}
         setImportOpen={setImportOpen}
-        setNotebookOpen={setNotebookOpen}
         setNotice={setNotice}
         setPaletteOpen={setPaletteOpen}
         setQuickAddOpen={setQuickAddOpen}
@@ -707,7 +698,6 @@ export default function App() {
         setShortcutsOpen={setShortcutsOpen}
         shortcutsOpen={shortcutsOpen}
         tabs={tabs}
-        undo={undo}
         commitChart={commitChart}
         newTab={newTab}
         restorePrompt={workspaceBackup.restorePrompt}

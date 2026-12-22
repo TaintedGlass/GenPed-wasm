@@ -63,7 +63,6 @@ interface Props {
   selected: Person | null;
   selectedId: string | null;
   setCanvasHintHidden: (value: boolean) => void;
-  setNotebookOpen: (value: boolean) => void;
   setQuickAddOpen: (value: boolean) => void;
   setTitleDraft: (value: string) => void;
   setZoomMode: Dispatch<SetStateAction<boolean>>;
@@ -160,7 +159,6 @@ export function AppShell({
   selected,
   selectedId,
   setCanvasHintHidden,
-  setNotebookOpen,
   setQuickAddOpen,
   setTitleDraft,
   setZoomMode,
@@ -389,7 +387,6 @@ export function AppShell({
             selected={selected}
             selectedId={selectedId}
             setCanvasHintHidden={setCanvasHintHidden}
-            setNotebookOpen={setNotebookOpen}
             setQuickAddOpen={setQuickAddOpen}
             setTitleDraft={setTitleDraft}
             setZoomMode={setZoomMode}

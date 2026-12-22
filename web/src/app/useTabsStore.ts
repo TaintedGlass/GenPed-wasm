@@ -116,9 +116,9 @@ export function useTabsStore({
   // back the tabs that were open. Saving to the library is a separate,
   // deliberate act.
   //
-  // `pagehide` can run before React renders the note a pending notebook commit
-  // is about to write, so the unload flush reads a ref, not the render's
-  // closure. `commitChart` updates the ref synchronously with the state.
+  // `pagehide` can run before React renders the next chart edit, so the unload
+  // flush reads a ref, not the render's closure. `commitChart` updates the ref
+  // synchronously with the state.
   const tabsRef = useRef(tabs);
   const activeTabIdRef = useRef(activeTabId);
   /**
@@ -228,8 +228,8 @@ export function useTabsStore({
   };
   /**
    * Write the open tabs now. Every flush path goes through here — the
-   * debounced effect, `pagehide`, `visibilitychange`, and the notebook's
-   * unload flush — so every guard runs on every path.
+   * debounced effect, `pagehide` and `visibilitychange` — so every guard runs
+   * on every path.
    *
    * Returns whether the strip (and the active-tab id) landed. A refusal is
    * not a storage failure: discovering protected storage or a live merge
@@ -477,10 +477,9 @@ export function useTabsStore({
   }, []);
 
   // Both flush paths — this debounce (and the `pagehide`/`visibilitychange`
-  // listeners below) and the notebook's unload flush — go through
-  // `persistTabsNow`, so the S3-2 synchronous re-read and the FIX-C 2
-  // suppression guard run on every one of them; neither can be bypassed by
-  // racing the storage listener.
+  // listeners below) — go through `persistTabsNow`, so the S3-2 synchronous
+  // re-read and the FIX-C 2 suppression guard run on every one of them;
+  // neither can be bypassed by racing the storage listener.
   useEffect(() => {
     const flush = () => persistTabsNow();
     const timer = window.setTimeout(flush, 280);

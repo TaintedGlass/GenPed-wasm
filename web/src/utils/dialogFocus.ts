@@ -18,9 +18,6 @@ export const FOCUSABLE_SELECTOR = [
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
-  // The notebook's editor is a contentEditable div, the dialog's main control.
-  // Without it here, one Tab out of the editor made it unreachable by keyboard.
-  // The app shell's own trap already lists it.
   '[contenteditable="true"]',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
@@ -151,8 +148,8 @@ export function useDialogFocus(
             (element) => element.offsetParent !== null || element === document.activeElement,
           )
         : [];
-    // A dialog whose own content already took focus (an autofocused field, the
-    // notebook's editor) keeps it; stealing it back would undo that.
+    // A dialog whose own content already took focus (an autofocused field)
+    // keeps it; stealing it back would undo that.
     if (dialog && !dialog.contains(document.activeElement)) focusable()[0]?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {

@@ -36,6 +36,14 @@ export function IconRedo(props: IconProps) {
   );
 }
 
+export function IconOpen(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z" />
+    </svg>
+  );
+}
+
 export function IconDownload(props: IconProps) {
   return (
     <svg {...base(props)}>

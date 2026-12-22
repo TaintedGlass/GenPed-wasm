@@ -13,7 +13,6 @@ import type { DeclaredMarker } from '../genomics/declaredEvidence';
  */
 import { DEFAULT_CONFIG, type InheritanceMode, type Person, type SolverConfig } from '../types/genetics';
 import type { Point, Rect } from '../engine/layout';
-import { sanitiseNoteHtml } from './noteHtml';
 import { defaultStorage } from './storage';
 import {
   normalizeConfig,
@@ -34,8 +33,6 @@ export interface ChartState {
   focusedMode: InheritanceMode;
   overrides: Record<string, Point>;
   selectedId: string | null;
-  /** Rich-text notes that belong to this chart alone. */
-  notes: string;
   /**
    * The evidence settings are chart content: changing a declared marker or the
    * per-call weighting can change the report, so it must make a chart dirty and
@@ -81,10 +78,10 @@ export interface FamilyTab extends ChartState {
  * Signatures already computed for a state object.
  *
  * `isTabDirty` runs on every render (the tab strip asks it per tab), and a
- * signature includes the notes, which can be megabytes. Chart state is
- * replaced immutably - no caller edits a state object in place and expects a
- * new signature - so a cache keyed on the object itself is sound: a changed
- * chart is a new object and misses. A WeakMap keeps no chart alive.
+ * signature stays small and fast. Chart state is replaced immutably - no
+ * caller edits a state object in place and expects a new signature - so a
+ * cache keyed on the object itself is sound: a changed chart is a new object
+ * and misses. A WeakMap keeps no chart alive.
  */
 const signatureCache = new WeakMap<object, string>();
 
@@ -105,7 +102,6 @@ export function chartSignature(state: ChartState): string {
     overrides: Object.keys(state.overrides)
       .sort()
       .map((id) => [id, state.overrides[id]]),
-    notes: state.notes,
     declaredMarkers: state.declaredMarkers ?? [],
     weighByQuality: Boolean(state.weighByQuality),
   });
@@ -130,7 +126,6 @@ export function emptyChartState(): ChartState {
     focusedMode: 'AutosomalDominant',
     overrides: {},
     selectedId: null,
-    notes: '',
   };
 }
 
@@ -184,110 +179,6 @@ export function makeTab(
       title: options.title,
     },
   };
-}
-
-/**
- * The largest note, in bytes, this browser can still be expected to keep.
- *
- * Open tabs (including the notes) live in localStorage. Its quota is measured
- * in bytes while a JavaScript string is UTF-16, so one character costs two
- * bytes: a browser that allows 5 MiB keeps about 2.5M characters, not 5M.
- * Everything here is in those bytes, the same unit the quota is enforced in.
- * The cap is what is left after everything already stored, minus headroom for
- * the rest of the chart: the note is the one field that grows without bound
- * (an embedded picture is base64 text), so it is the one that must refuse
- * before a write fails. It is a soft limit on a shared quota, not a
- * guarantee: the write result is still checked.
- */
-export const NOTE_MAX_BYTES = 2 * 1024 * 1024;
-/** Space kept for the chart itself: people, couples, calls, other tabs. */
-const NOTE_HEADROOM_BYTES = 256 * 1024;
-/** The conservative localStorage quota, in bytes, when the browser reports none. */
-const ASSUMED_LOCAL_STORAGE_BYTES = 5 * 1024 * 1024;
-
-/** The bytes a string occupies in localStorage: UTF-16, two per code unit. */
-export function noteBytes(text: string): number {
-  return text.length * 2;
-}
-
-/**
- * What is left for a note: a byte budget, or storage that cannot be read.
- *
- * "Blocked" is not "full": a browser refusing site data leaves nothing to
- * measure, but the note must stay editable for the session (and say it will
- * not be saved) rather than becoming a read-only editor at zero bytes.
- */
-export type NoteBudget = { kind: 'available'; bytes: number } | { kind: 'blocked' };
-
-export function noteStorageLimit(storage: Storage | null = defaultStorage()): NoteBudget {
-  if (!storage) return { kind: 'blocked' };
-  let used = 0;
-  try {
-    for (let index = 0; index < storage.length; index += 1) {
-      const key = storage.key(index);
-      if (key === null) continue;
-      used += noteBytes(key) + noteBytes(storage.getItem(key) ?? '');
-    }
-  } catch {
-    return { kind: 'blocked' };
-  }
-  return {
-    kind: 'available',
-    bytes: Math.max(
-      0,
-      Math.min(NOTE_MAX_BYTES, ASSUMED_LOCAL_STORAGE_BYTES - used - NOTE_HEADROOM_BYTES),
-    ),
-  };
-}
-
-/** A note size in the units people read, from a byte count. */
-function formatNoteBytes(bytes: number): string {
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit]}`;
-}
-
-/** Whether a note commit may proceed, and what to say when it may not. */
-export interface NoteCommitDecision {
-  commit: boolean;
-  message: string | null;
-}
-
-/**
- * Decide whether an edit to a note may be committed.
- *
- * A shrinking edit is always kept, even while the note is still above the
- * cap: refusing it would trap the user above the limit with no way down. When
- * storage is blocked the edit is kept too - the note cannot be saved either
- * way, and a read-only editor would only lose the work - but the message says
- * plainly that it will not survive.
- */
-export function noteCommitDecision(
-  next: string,
-  current: string,
-  budget: NoteBudget,
-): NoteCommitDecision {
-  if (budget.kind === 'blocked') {
-    return {
-      commit: true,
-      message:
-        'This browser is not letting the app store data, so this note cannot be saved. It stays in this tab until you close it; allow site data to keep it.',
-    };
-  }
-  const nextBytes = noteBytes(next);
-  if (nextBytes > budget.bytes && nextBytes >= noteBytes(current)) {
-    return {
-      commit: false,
-      message: `This note is ${formatNoteBytes(nextBytes)}, but this browser can keep about ${formatNoteBytes(budget.bytes)} in total. Remove a picture or some text, or free up site storage.`,
-    };
-  }
-  return { commit: true, message: null };
 }
 
 /**
@@ -421,10 +312,6 @@ function normalizeStoredTab(
       typeof tab.selectedId === 'string' && persons.some((p) => p.id === tab.selectedId)
         ? tab.selectedId
         : null,
-    // Stored HTML is untrusted: it is written into the notebook with
-    // innerHTML, so a note from an older build or a hand-edited store gets
-    // the same allowlist as one typed today.
-    notes: typeof tab.notes === 'string' ? sanitiseNoteHtml(tab.notes) : '',
   };
   // The baseline is normalized against the baseline's own people, not the
   // tab's: an old tab's saved state may name a smaller (or larger) cast.
@@ -472,7 +359,6 @@ function normalizeStoredTab(
       typeof saved.selectedId === 'string' && basePersons.some((p) => p.id === saved.selectedId)
         ? saved.selectedId
         : state.selectedId,
-    notes: typeof saved.notes === 'string' ? sanitiseNoteHtml(saved.notes) : state.notes,
     declaredMarkers,
     weighByQuality,
     title: baselineTitle,
@@ -663,9 +549,9 @@ export interface TabsReadCache {
  * Read the tabs key, reusing a cached read when storage still holds the same
  * raw value.
  *
- * Every flush re-reads the whole strip just to merge, notes included, which is
- * megabytes of JSON on a busy chart. A match against the exact string this
- * window last wrote (or last read) proves the value is unchanged, so the parse
+ * Every flush re-reads the whole strip just to merge. A match against the
+ * exact string this window last wrote (or last read) proves the value is
+ * unchanged, so the parse
  * and normalisation can be skipped and the cached strip merged against. A
  * mismatch falls back to a real `readTabs`, so the unreadable/over-cap guard
  * still runs whenever storage moved; a cached read is only ever stored when it

@@ -65,7 +65,6 @@ interface Props {
   selected: Person | null;
   selectedId: string | null;
   setCanvasHintHidden: (value: boolean) => void;
-  setNotebookOpen: (value: boolean) => void;
   setQuickAddOpen: (value: boolean) => void;
   setTitleDraft: (value: string) => void;
   setZoomMode: Dispatch<SetStateAction<boolean>>;
@@ -123,7 +122,6 @@ export function PedigreeWorkspace({
   selected,
   selectedId,
   setCanvasHintHidden,
-  setNotebookOpen,
   setQuickAddOpen,
   setTitleDraft,
   setZoomMode,
@@ -183,24 +181,6 @@ export function PedigreeWorkspace({
                 {activePreset?.blurb ??
                   'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'}
               </span>
-              <button
-                type="button"
-                className={`notes-chip ${activeTab?.notes ? 'has-notes' : ''}`}
-                onClick={() => activeTab && setNotebookOpen(true)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  if (activeTab) setNotebookOpen(true);
-                }}
-                disabled={!activeTab}
-                aria-haspopup="dialog"
-                title={
-                  activeTab?.notes
-                    ? 'Open this chart’s notes (right-click also opens them)'
-                    : 'Write notes for this chart'
-                }
-              >
-                Notes
-              </button>
               <span className={`autosave-note ${dirty || storageFailed ? 'is-dirty' : ''}`}>
                 {storageFailed
                   ? 'Not stored: this browser refused the save'
@@ -211,6 +191,21 @@ export function PedigreeWorkspace({
                       : 'Saved to charts'}
               </span>
               <WorkspaceInfo kind="pedigree" />
+              <button
+                type="button"
+                className={`small-button save-button ${dirty ? 'is-dirty' : ''}`}
+                onClick={saveActiveTab}
+                disabled={!activeTab || (!dirty && Boolean(activeTab.familyId))}
+                title={
+                  activeTab?.familyId
+                    ? dirty
+                      ? 'Save these changes to charts'
+                      : 'Already saved to charts'
+                    : 'Save this chart to charts'
+                }
+              >
+                Save to charts
+              </button>
             </div>
 
             <div className="chart-name-row">
@@ -266,7 +261,7 @@ export function PedigreeWorkspace({
                   ref={chartNameRef}
                   type="button"
                   className="chart-name-scroll"
-                  title="Click to rename this chart"
+                  title={`${activeTab?.title || 'Untitled chart'} — click to rename`}
                   aria-label={`Chart name: ${activeTab?.title || 'Untitled chart'}. Click to rename.`}
                   onClick={beginTitleEdit}
                   onContextMenu={(event) => {
@@ -323,21 +318,6 @@ export function PedigreeWorkspace({
                   <IconReset /> Auto layout
                 </button>
               </div>
-              <button
-                type="button"
-                className={`small-button save-button ${dirty ? 'is-dirty' : ''}`}
-                onClick={saveActiveTab}
-                disabled={!activeTab || (!dirty && Boolean(activeTab.familyId))}
-                title={
-                  activeTab?.familyId
-                    ? dirty
-                      ? 'Save these changes to charts'
-                      : 'Already saved to charts'
-                    : 'Save this chart to charts'
-                }
-              >
-                Save to charts
-              </button>
             </div>
           </div>
 

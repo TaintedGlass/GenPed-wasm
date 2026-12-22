@@ -163,7 +163,7 @@ engines write the same warning sentence.
 - **Family store.** `utils/families.ts` manages a localStorage-backed library of named families
   (`genped.families.v1`). Each family stores persons, explicit couples, solver config, focused mode,
   selection, and drag overrides. The autosave timer (280 ms) persists the open tabs
-  (`utils/tabs.ts`, full chart state including notes), not the library; the library is written only
+  (`utils/tabs.ts`, full chart state), not the library; the library is written only
   on an explicit save. `pagehide` and a hidden `visibilitychange` flush immediately. Closing or
   replacing a chart with unsaved edits guards with a “Save your changes?” dialog (Save / Discard /
   Cancel); a failed automatic write is recorded (`utils/persist.ts`) and surfaced, not silent.
@@ -194,16 +194,6 @@ engines write the same warning sentence.
   leaves the browser: open tabs and saved charts live in localStorage (`utils/tabs.ts`,
   `utils/families.ts`), genomic calls and markers in IndexedDB (`genomics/store.ts`), and a
   record reaches disk only through an export the user asks for.
-- Notes are rich text but untrusted input: they come back from localStorage, a saved chart or a
-  file another build wrote, and the notebook writes them with `innerHTML`. `utils/noteHtml.ts`
-  runs every note through an allowlist tokenizer on the way in and out: only the formatting the
-  toolbar produces survives, executable elements are dropped with their content, and every
-  attribute is removed unless it is a colour, a filtered style or a data-URL image. The
-  tokenizer is one forward scan with quote state (never a backtracking pattern), so an
-  unmatched quote costs the length of the note at worst; an adversarial 2 MiB note is pinned
-  under a hard time bound in `noteHtml.test.ts`. Typing and paste are committed
-  after a short pause; blur, the toolbar and closing the notebook commit
-  immediately, and pasted HTML is sanitised before it enters the editor.
 
 ## Wasm boundary
 

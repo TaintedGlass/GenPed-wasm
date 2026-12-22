@@ -34,21 +34,3 @@ export function mayTogglePalette(
 ): boolean {
   return (!modalOpen || paletteOpen) && !workspaceDialogOpen;
 }
-
-/**
- * Whether a `focusout` ends the `notes` history session
- * (FINAL-FIX-STORAGE 3).
- *
- * The notebook editor lives in `.notebook`, outside the `.chart-head` /
- * `.inspector-column` scope the text-blur branch used — so the `notes`
- * session never ended and every note edit for the tab's lifetime coalesced
- * into ONE undo step. A focusout from anywhere inside `.notebook` is the
- * gesture's end: two separated note edits (leave the notebook, come back)
- * are two undo steps. Pure over the target's `closest`, tested in
- * `appHistory.test.ts`.
- */
-export function notebookFocusOutEndsNotesSession(
-  target: { closest: (selector: string) => unknown } | null | undefined,
-): boolean {
-  return Boolean(target && typeof target.closest === 'function' && target.closest('.notebook'));
-}

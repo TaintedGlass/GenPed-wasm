@@ -83,7 +83,7 @@ export function useFamilyLibrary({
    * The persisted library's workbench holders, for lease renewal.
    *
    * Renewal runs on every tab change (each pointer move of a drag), and
-   * `readFamilyStore` normalises every family, notes included. The cache is
+   * `readFamilyStore` normalises every family. The cache is
    * invalidated when this window's library changes or another window writes,
    * so a drag re-reads nothing.
    */

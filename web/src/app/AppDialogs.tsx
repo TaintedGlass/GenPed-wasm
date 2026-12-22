@@ -5,13 +5,10 @@ import { ShortcutsDialog } from '../components/ShortcutsDialog';
 import type { GenomicsApi } from '../genomics/useGenomics';
 import { partnerSexConflict } from '../engine/relationships';
 import { afterSaveAttempt } from '../utils/savePrompt';
-import { notebookStorageError, type PersistFailures } from '../utils/persist';
-import { sanitiseNoteHtml } from '../utils/noteHtml';
 import { emptyChartState, type FamilyTab } from '../utils/tabs';
 import type { SavedFamily } from '../utils/families';
 import type { Person } from '../types/genetics';
 import { quickAddPersonRefusal } from './importChart';
-import { endHistorySessionKey, type History, type HistorySession } from './history';
 import { isCoarsePointer } from './dom';
 import type { Notice } from './notice';
 import type { PendingAction } from './useShellUi';
@@ -27,9 +24,6 @@ import type { BackupProgress } from '../genomics/backup';
 const GenomicImport = lazy(() =>
   import('../components/GenomicImport').then((module) => ({ default: module.GenomicImport })),
 );
-const Notebook = lazy(() =>
-  import('../components/Notebook').then((module) => ({ default: module.Notebook })),
-);
 
 interface Props {
   activeTab: FamilyTab | null;
@@ -37,24 +31,16 @@ interface Props {
   addChildOfCouple: (a: string, b: string) => void;
   addChildOfSingleParent: (parentId: string) => void;
   cancelLink: () => void;
-  endSessions: (
-    end: (sessions: Map<string, HistorySession>) => Map<string, HistorySession>,
-  ) => void;
   genomics: GenomicsApi;
-  history: History | undefined;
   importOpen: boolean;
   linkPartner: (a: string, b: string) => void;
   linkTarget: { a: string; b: string } | null;
-  notebookOpen: boolean;
   notice: Notice | null;
   paletteCommands: PaletteCommand[];
   paletteOpen: boolean;
   pendingAction: PendingAction | null;
-  persistFailures: PersistFailures;
-  persistTabsNow: () => boolean;
   persons: Person[];
   quickAddOpen: boolean;
-  redo: () => void;
   renameError: string;
   renameName: string;
   renameFamily: (family: SavedFamily, name: string) => boolean;
@@ -63,7 +49,6 @@ interface Props {
   saveTabAsFamily: (tab: FamilyTab) => SaveTabResult;
   selectedId: string | null;
   setImportOpen: (value: boolean) => void;
-  setNotebookOpen: (value: boolean) => void;
   setNotice: Dispatch<SetStateAction<Notice | null>>;
   setPaletteOpen: Dispatch<SetStateAction<boolean>>;
   setPendingAction: Dispatch<SetStateAction<PendingAction | null>>;
@@ -75,7 +60,6 @@ interface Props {
   setShortcutsOpen: (value: boolean) => void;
   shortcutsOpen: boolean;
   tabs: FamilyTab[];
-  undo: () => void;
   commitChart: (patch: TabPatch, options?: { key?: string }) => void;
   newTab: (state: ReturnType<typeof emptyChartState>, title: string) => unknown;
   restorePrompt: WorkspaceRestorePrompt | null;
@@ -87,7 +71,7 @@ interface Props {
 }
 
 /**
- * Every shell overlay: the import wizard, command palette, quick add, notebook,
+ * Every shell overlay: the import wizard, command palette, quick add,
  * link dialog, unsaved-changes prompt, rename dialog and the toast.
  */
 export function AppDialogs({
@@ -96,22 +80,16 @@ export function AppDialogs({
   addChildOfCouple,
   addChildOfSingleParent,
   cancelLink,
-  endSessions,
   genomics,
-  history,
   importOpen,
   linkPartner,
   linkTarget,
-  notebookOpen,
   notice,
   paletteCommands,
   paletteOpen,
   pendingAction,
-  persistFailures,
-  persistTabsNow,
   persons,
   quickAddOpen,
-  redo,
   renameError,
   renameName,
   renameFamily,
@@ -120,7 +98,6 @@ export function AppDialogs({
   saveTabAsFamily,
   selectedId,
   setImportOpen,
-  setNotebookOpen,
   setNotice,
   setPaletteOpen,
   setPendingAction,
@@ -132,7 +109,6 @@ export function AppDialogs({
   setShortcutsOpen,
   shortcutsOpen,
   tabs,
-  undo,
   commitChart,
   newTab,
   restorePrompt,
@@ -218,42 +194,6 @@ export function AppDialogs({
       />
 
       <AppFooter displayedEngine={displayedEngine} />
-
-      {notebookOpen && Boolean(activeTab) && (
-        // Visible while the lazy editor loads: the shell has already locked
-        // the page for this dialog.
-        <Suspense
-          fallback={
-            <div className="modal-backdrop" role="status">
-              <p>Loading the notebook…</p>
-            </div>
-          }
-        >
-          <Notebook
-            open={notebookOpen && Boolean(activeTab)}
-            chartId={activeTab?.id ?? ''}
-            chartTitle={activeTab?.title ?? ''}
-            html={activeTab?.notes ?? ''}
-            onChange={(html) => commitChart({ notes: sanitiseNoteHtml(html) }, { key: 'notes' })}
-            onClose={() => {
-              // FINAL-FIX-STORAGE 3: closing the notebook ends the `notes`
-              // session (two separated note edits = two undo steps). The
-              // `.notebook` focusout branch covers blur-out; this covers a
-              // close with focus still in the editor (×/Escape).
-              endSessions((sessions) => endHistorySessionKey(sessions, 'notes'));
-              setNotebookOpen(false);
-            }}
-            // The pagehide flush commits the note, then persists the tabs
-            // synchronously: the debounced tab write would lose it to a frozen tab.
-            onFlush={persistTabsNow}
-            storageError={notebookStorageError(persistFailures)}
-            onUndo={undo}
-            onRedo={redo}
-            canUndo={Boolean(history?.past.length)}
-            canRedo={Boolean(history?.future.length)}
-          />
-        </Suspense>
-      )}
 
       {linkPeople?.a && linkPeople.b && linkTarget && (
         <div

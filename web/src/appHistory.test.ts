@@ -20,7 +20,6 @@ import {
   MAX_IMPORTED_PERSONS,
   mayTogglePalette,
   nextSyncedTabIds,
-  notebookFocusOutEndsNotesSession,
   openTabHistories,
   personPatchChanges,
   quickAddPersonRefusal,
@@ -253,7 +252,7 @@ describe('gesture sessions end at the gesture boundary (FIX-C 1)', () => {
     expect(kept.has('tab-a')).toBe(false);
     expect(kept.get('tab-b')).toEqual({ key: 'config:penetrance', at: 200 });
     // A key nobody holds is a no-op (the input is still the same map).
-    expect(endHistorySessionKey(sessions, 'notes')).toBe(sessions);
+    expect(endHistorySessionKey(sessions, 'missing')).toBe(sessions);
   });
 });
 
@@ -454,31 +453,6 @@ describe('an identity merge still arms write-back suppression (FINAL-FIX-STORAGE
     expect(tabsWriteEndsSuppression(local, patched)).toBe(false);
     expect(tabsMergeWriteBackSuppressed(incomingRaw, incomingRaw, arm ? 'merge' : null)).toBe(true);
     expect(tabsMergeWriteBackSuppressed(incomingRaw, incomingRaw, arm ? 'merge' : null, tabsWriteEndsSuppression(local, patched))).toBe(true);
-  });
-});
-
-describe('a notebook blur ends the notes session (FINAL-FIX-STORAGE 3)', () => {
-  // Minimal element stand-ins: the classifier only reads `closest`.
-  const targetIn = (selector: string) =>
-    ({ closest: (scope: string) => (scope === selector ? {} : null) }) as unknown as HTMLElement;
-
-  it('ends the notes session on a focusout from within the notebook editor', () => {
-    expect(notebookFocusOutEndsNotesSession(targetIn('.notebook'))).toBe(true);
-    expect(notebookFocusOutEndsNotesSession(targetIn('.chart-head'))).toBe(false);
-    expect(notebookFocusOutEndsNotesSession(null)).toBe(false);
-    expect(notebookFocusOutEndsNotesSession(undefined)).toBe(false);
-  });
-
-  it('makes two separated note edits two undo steps', () => {
-    // Acceptance: edit notes, leave the notebook (session ends), edit again —
-    // the second edit cannot coalesce into the first step, however soon.
-    const sessions = new Map([['tab-a', { key: 'notes', at: 100 }]]);
-    // While the session lives, a much later edit still coalesces into it.
-    expect(coalesce('notes', 100, 'notes', 5_000, sessions.get('tab-a')?.at)).toBe(true);
-    const kept = endHistorySessionKey(sessions, 'notes');
-    expect(kept.has('tab-a')).toBe(false);
-    // Once ended, the same later edit is a new step (outside the 700ms window).
-    expect(coalesce('notes', 100, 'notes', 5_000, kept.get('tab-a')?.at)).toBe(false);
   });
 });
 
@@ -719,7 +693,7 @@ describe('the palette owns no other dialog', () => {
     expect(mayTogglePalette(false, false, false)).toBe(true);
     // The palette is itself a modal: Ctrl+K there closes it.
     expect(mayTogglePalette(true, true, false)).toBe(true);
-    // Quick add, the notebook, the import wizard or a shell dialog is open.
+    // Quick add, the import wizard or a shell dialog is open.
     expect(mayTogglePalette(true, false, false)).toBe(false);
     // A workspace dialog read from the DOM.
     expect(mayTogglePalette(false, false, true)).toBe(false);

@@ -4,7 +4,6 @@ import { DEFAULT_CONFIG, type Person } from '../types/genetics';
 import { MAX_STORED_PERSONS } from './families';
 import {
   ACTIVE_TAB_STORE_KEY,
-  NOTE_MAX_BYTES,
   TABS_STORE_KEY,
   bootTabs,
   chartSignature,
@@ -15,8 +14,6 @@ import {
   mergeTabsForPersist,
   mergeTabsForPersistIfChanged,
   mergeTabsFromStorage,
-  noteCommitDecision,
-  noteStorageLimit,
   persistActiveTabId,
   persistTabs,
   readTabs,
@@ -38,74 +35,6 @@ function memoryStorage(): Storage {
     removeItem: (key: string) => void data.delete(key),
   } as unknown as Storage;
 }
-
-/** A storage stub with real `length`/`key`, so the size budget can measure it. */
-function sizedStorage(entries: Record<string, string>): Storage {
-  const keys = Object.keys(entries);
-  return {
-    get length() {
-      return keys.length;
-    },
-    key: (index: number) => keys[index] ?? null,
-    getItem: (key: string) => entries[key] ?? null,
-    setItem: (key: string, value: string) => {
-      if (!(key in entries)) keys.push(key);
-      entries[key] = value;
-    },
-    removeItem: (key: string) => {
-      delete entries[key];
-      keys.splice(keys.indexOf(key), 1);
-    },
-  } as unknown as Storage;
-}
-
-describe('the note size budget', () => {
-  it('is capped for an empty browser, and shrinks as storage fills', () => {
-    expect(noteStorageLimit(sizedStorage({}))).toEqual({
-      kind: 'available',
-      bytes: NOTE_MAX_BYTES,
-    });
-    const twoMegabytes = 'x'.repeat(2 * 1024 * 1024);
-    // Keys count too, and a UTF-16 character is two bytes of quota.
-    expect(noteStorageLimit(sizedStorage({ big: twoMegabytes }))).toEqual({
-      kind: 'available',
-      bytes:
-        5 * 1024 * 1024 - 2 * ('big'.length + twoMegabytes.length) - 256 * 1024,
-    });
-  });
-
-  it('is zero when nothing more can be stored, but not when storage is absent', () => {
-    expect(noteStorageLimit(sizedStorage({ full: 'x'.repeat(5 * 1024 * 1024) }))).toEqual({
-      kind: 'available',
-      bytes: 0,
-    });
-    // Nothing to measure: the note can still be edited for this session, and
-    // the write failure is reported separately.
-    expect(noteStorageLimit(null)).toEqual({ kind: 'blocked' });
-  });
-
-  it('refuses a growing edit over the cap and keeps a shrinking one', () => {
-    const budget = { kind: 'available', bytes: 100 } as const;
-    const over = 'x'.repeat(60); // 120 bytes
-    expect(noteCommitDecision(over, 'x'.repeat(10), budget)).toMatchObject({
-      commit: false,
-    });
-    // The same content, made smaller, is always kept: otherwise a note above
-    // the cap could never be edited back down.
-    expect(noteCommitDecision('x'.repeat(40), over, budget)).toEqual({
-      commit: true,
-      message: null,
-    });
-    // A same-size rewrite while over the cap is not a way down.
-    expect(noteCommitDecision('y'.repeat(60), over, budget).commit).toBe(false);
-  });
-
-  it('keeps editing when storage is blocked, but says it will not be saved', () => {
-    const decision = noteCommitDecision('anything', '', { kind: 'blocked' });
-    expect(decision.commit).toBe(true);
-    expect(decision.message).toMatch(/cannot be saved/i);
-  });
-});
 
 describe('the active tab survives a reload', () => {
   it('is stored beside the tabs without changing their plain-array format', () => {
@@ -144,20 +73,6 @@ describe('the active tab survives a reload', () => {
     expect(storage.getItem(ACTIVE_TAB_STORE_KEY)).toBe('tab-1');
     persistActiveTabId(null, storage);
     expect(storage.getItem(ACTIVE_TAB_STORE_KEY)).toBeNull();
-  });
-
-  it('treats a stored note as untrusted HTML', () => {
-    const storage = memoryStorage();
-    const tab = makeTab(
-      {
-        ...emptyChartState(),
-        notes: '<p>kept</p><script>alert(1)</script><img src="x" onerror="alert(1)">',
-      },
-      { title: 'Note' },
-    );
-    persistTabs([tab], storage);
-    const r = readTabsFrom(storage);
-    expect(at(r.status === 'ok' ? r.tabs : [], 0).notes).toBe('<p>kept</p>');
   });
 
   it('keeps twin links when a tab is stored and read back', () => {
@@ -225,9 +140,6 @@ describe('storage that refuses to answer', () => {
     expect(r.status === 'ok' ? r.tabs : []).toEqual([]);
     expect(loadActiveTabId(broken)).toBeNull();
     expect(() => persistActiveTabId('t1', broken)).not.toThrow();
-    // A browser that refuses site data has no budget to report, but that is
-    // not the same as a full one: the note stays editable.
-    expect(noteStorageLimit(broken)).toEqual({ kind: 'blocked' });
   });
 
   it('reads as unreadable, not absent, so nothing is saved over it', () => {
@@ -378,7 +290,6 @@ describe('reading stored tabs defensively (F3)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: {},
         selectedId: 'A',
-        notes: '',
         baseline: { title: 'Broken person', persons: [validPerson, null] },
       },
     ]);
@@ -406,7 +317,6 @@ describe('reading stored tabs defensively (F3)', () => {
         focusedMode: 'AutosomalRecessive',
         overrides: {},
         selectedId: null,
-        notes: '',
       },
     ]);
     const read = readTabs(text);
@@ -436,7 +346,6 @@ describe('reading stored tabs defensively (F3)', () => {
         focusedMode: 'BogusMode',
         overrides: { A: { x: 1, y: 2 }, ghost: { x: 0, y: 0 }, B: { x: 'no', y: 1 } },
         selectedId: 'ghost',
-        notes: '',
       },
     ]);
     const read = readTabs(text);
@@ -473,7 +382,6 @@ describe('reading stored tabs defensively (F3)', () => {
         focusedMode: 'YLinked',
         overrides: {},
         selectedId: 'A',
-        notes: '<p>kept</p>',
       },
       null,
       'junk',
@@ -502,7 +410,6 @@ describe('reading stored tabs defensively (F3)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: {},
         selectedId: null,
-        notes: '',
       },
     ]);
     const read = readTabs(text);
@@ -522,7 +429,6 @@ describe('reading stored tabs defensively (F3)', () => {
           focusedMode: 'AutosomalDominant',
           overrides: {},
           selectedId: null,
-          notes: '',
           sheet,
         },
       ]);
@@ -764,7 +670,7 @@ describe('merging on the write path (persistTabsNow)', () => {
     const clean = storedTab('tab-a');
     const saved = { ...storedTab('tab-a'), familyId: 'fam-1' };
     expect(mergeTabsForPersist([clean], [saved])[0]).toBe(saved);
-    const dirty = { ...storedTab('tab-a'), notes: 'unsaved' };
+    const dirty = { ...storedTab('tab-a'), overrides: { p1: { x: 1, y: 1 } } };
     expect(mergeTabsForPersist([dirty], [saved])[0]).toBe(dirty);
   });
 
@@ -784,7 +690,7 @@ describe('merging on the write path (persistTabsNow)', () => {
   });
 
   it('keeps a dirty tab closed elsewhere in memory but holds it back from storage', () => {
-    const draft = { ...storedTab('tab-b'), notes: 'unsaved edits' };
+    const draft = { ...storedTab('tab-b'), overrides: { p1: { x: 1, y: 1 } } };
     const synced = new Set(['tab-a', 'tab-b']);
     const persisted = [storedTab('tab-a')];
     const merged = mergeTabsForPersist([storedTab('tab-a'), draft], persisted, synced);
@@ -816,7 +722,7 @@ describe('merging on the write path (persistTabsNow)', () => {
 
   it('still holds back a draft closed elsewhere when storage has not moved', () => {
     const persisted = [storedTab('tab-a')];
-    const held = { ...storedTab('tab-b'), notes: 'unsaved edits' };
+    const held = { ...storedTab('tab-b'), overrides: { p1: { x: 1, y: 1 } } };
     const synced = new Set(['tab-a', 'tab-b']);
     const merged = mergeTabsForPersistIfChanged(
       [...persisted, held],
@@ -947,7 +853,6 @@ describe('partial baselines from older builds (FIX-B 3)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: { A: { x: 1, y: 2 } },
         selectedId: 'A',
-        notes: '',
         baseline: { title: 'Partial', persons: [person('A'), person('B')] },
       },
     ]);
@@ -974,7 +879,6 @@ describe('partial baselines from older builds (FIX-B 3)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: {},
         selectedId: 'A',
-        notes: '',
         // Present but different: the saved coupling and penetrance.
         baseline: {
           title: 'Edited',
@@ -1017,7 +921,6 @@ describe('malformed declared markers from storage (FIX-B 4)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: {},
         selectedId: 'A',
-        notes: '',
         declaredMarkers: [
           valid,
           null,
@@ -1078,7 +981,6 @@ describe('malformed declared markers from storage (FIX-B 4)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: {},
         selectedId: 'A',
-        notes: '',
         declaredMarkers: [valid, null],
         baseline: { title: 'Markers', persons: [personA], declaredMarkers: [valid, null] },
       },
@@ -1111,7 +1013,6 @@ describe('generation upper bound in stored tabs (FIX-B 1)', () => {
         focusedMode: 'AutosomalDominant',
         overrides: {},
         selectedId: 'A',
-        notes: '',
       },
     ]);
     const read = readTabs(text);
@@ -1178,7 +1079,6 @@ describe('hostile stored tab shapes never throw out of readTabs (FINAL-FIX-STORA
     focusedMode: 'AutosomalDominant',
     overrides: {},
     selectedId: null,
-    notes: '',
     ...patch,
   });
 
@@ -1302,7 +1202,6 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
     focusedMode: 'AutosomalDominant',
     overrides: {},
     selectedId: null,
-    notes: '',
     ...patch,
   });
 
@@ -1333,8 +1232,8 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
   it('keeps the first copy of a duplicated tab id', () => {
     const read = readTabs(
       JSON.stringify([
-        tabOf('tab-1', { title: 'First', notes: '<p>first</p>' }),
-        tabOf('tab-1', { title: 'Second', notes: '<p>second</p>' }),
+        tabOf('tab-1', { title: 'First' }),
+        tabOf('tab-1', { title: 'Second' }),
       ]),
     );
     expect(read.status).toBe('ok');
@@ -1342,7 +1241,6 @@ describe('a lossy but readable tab store is protected (dropped)', () => {
     // One tab, so a later patch or close cannot act on two copies; first wins
     // like `readFamilyStore`.
     expect(read.tabs.map((tab) => tab.title)).toEqual(['First']);
-    expect(at(read.tabs, 0).notes).toBe('<p>first</p>');
     // A redundant duplicate is not a lost chart, so it does not protect.
     expect(read.dropped).toBe(false);
   });

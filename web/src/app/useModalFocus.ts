@@ -4,14 +4,12 @@ import { familySelector } from '../utils/selector';
 import { lockBodyScroll, pickRestoreTarget } from '../utils/dialogFocus';
 
 interface Options {
-  hasActiveTab: boolean;
   pendingAction: boolean;
   renameTarget: boolean;
   linkTarget: boolean;
   quickAddOpen: boolean;
   paletteOpen: boolean;
   shortcutsOpen: boolean;
-  notebookOpen: boolean;
   importOpen: boolean;
   restorePrompt: boolean;
   lastOutsideFocus: { current: HTMLElement | null };
@@ -24,14 +22,12 @@ interface Options {
  * when it closes.
  */
 export function useModalFocus({
-  hasActiveTab,
   pendingAction,
   renameTarget,
   linkTarget,
   quickAddOpen,
   paletteOpen,
   shortcutsOpen,
-  notebookOpen,
   importOpen,
   restorePrompt,
   lastOutsideFocus,
@@ -58,9 +54,7 @@ export function useModalFocus({
               ? 'palette'
               : shortcutsOpen
                 ? 'shortcuts'
-                : notebookOpen && hasActiveTab
-                  ? 'notebook'
-                  : importOpen
+                : importOpen
                     ? 'import'
                     : restorePrompt
                       ? 'restore-backup'
@@ -72,7 +66,7 @@ export function useModalFocus({
       if (
         target &&
         !target.closest(
-          '.modal-backdrop, .notebook, .family-modal, .gx-dialog, .info-panel',
+          '.modal-backdrop, .family-modal, .gx-dialog, .info-panel',
         )
       ) {
         lastOutsideFocus.current = target;
@@ -107,10 +101,8 @@ export function useModalFocus({
 
     // A dialog that did not autofocus anything still owns the keyboard: put
     // focus on its first control rather than leaving it on the page behind.
-    // The notebook is excluded: it traps its own focus (useDialogFocus), and
-    // two traps would move focus twice at the wrap-around. Workspace
-    // `.gx-dialog`s likewise own their traps - the evidence wizard hand-rolls
-    // one, the dataset-library delete, the notebook and the import wizard use
+    // Workspace `.gx-dialog`s likewise own their traps - the evidence wizard
+    // hand-rolls one, the dataset-library delete and the import wizard use
     // useDialogFocus - so the shell only traps its own family-modal dialogs.
     const shellDialog = () =>
       document.querySelector<HTMLElement>('.family-modal[role="dialog"]');
@@ -125,12 +117,12 @@ export function useModalFocus({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
-      // Focus stays inside the open dialog. The notebook traps its own.
+      // Focus stays inside the open dialog.
       const dialog = shellDialog();
       if (!dialog) return;
       const focusable = [
         ...dialog.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ),
       ].filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (!focusable.length) return;

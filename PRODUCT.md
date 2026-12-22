@@ -21,7 +21,7 @@ A complete, working reference implementation, not a prototype: a framework-agnos
 ## Operating Context
 
 - The app is driven from the browser at 320–1440px wide (verified at 320, 390, 768, 1024, 1440); the phone layout is a first-class layout, not a squeezed desktop.
-- Charts live in tabs kept in this browser (a reload brings them back); saved charts sit in a library rail with pinned groups; per-chart notes autosave. Genomic datasets persist in IndexedDB beside the pedigree.
+- Charts live in tabs kept in this browser (a reload brings them back); saved charts sit in a library rail with pinned groups. Genomic datasets persist in IndexedDB beside the pedigree.
 - Nine authored teaching presets (starter trio plus eight cases with hand-checked expected verdicts) let the whole feature set be demonstrated in about two minutes.
 - Exports: publication-clean SVG, 2× PNG, round-trippable pedigree JSON (schema v1), and a 6-column PED table. Import accepts the same JSON/PED after validation, plus CSV/TSV/VCF genomic records.
 - Deployed as a static bundle to GitHub Pages (`web/dist`); no server configuration.

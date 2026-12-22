@@ -112,7 +112,6 @@ export function useLibraryActions({
       focusedMode: tab.focusedMode,
       selectedId: tab.selectedId,
       overrides: { ...tab.overrides },
-      notes: tab.notes,
       pinned: existing?.pinned ?? false,
     };
     const next: FamilyStore = {
