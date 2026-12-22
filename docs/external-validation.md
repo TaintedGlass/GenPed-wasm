@@ -26,7 +26,8 @@ disease, one locus, penetrance, phenocopy, de novo mutation, Hardy–Weinberg
 founders with optional founder inbreeding `F`. Sex is read through the
 parental role (a mother is a woman, a father is a man); monozygotic twins share
 one genotype; a person of unknown sex in a sex-linked model carries both
-genotype spaces at a half prior each.
+genotype spaces at a half prior each. The formal statement of the model, with
+its explicit boundaries, is in [math.md](math.md).
 
 ## Closed forms
 
@@ -49,10 +50,11 @@ there as an agreement test, not as a closed form.
 
 ## Compared against pedprobr
 
-R `pedprobr` is the pedsuite's pedigree-likelihood engine (Elston–Stewart
-peeling with loop breaking, X-linked markers included). It shares no code and
-no author with GenPed or with the Python enumerator, so agreement is evidence
-about the model, not just the arithmetic.
+R `pedprobr` is the pedsuite's pedigree-likelihood engine (Vigeland, 2021):
+Elston–Stewart peeling (Elston & Stewart, 1971) with loop breaking, X-linked
+markers included. It shares no code and no author with GenPed or with the
+Python enumerator, so agreement is evidence about the model, not just the
+arithmetic.
 
 A comparison is exact only where the GenPed phenotype model reduces to plain
 genotype conditioning: with full penetrance, no phenocopy and no de novo
@@ -131,3 +133,19 @@ The enumerator also shares one thing with the solver: the author's reading of
 `docs/architecture.md`. Disagreement would show a coding error, not a
 misreading of the model; that is what the closed-form column and pedprobr are
 for.
+
+## Model scope
+
+This page checks numbers; it does not widen the model. The scope is the one
+stated in [math.md](math.md): one biallelic locus, penetrance and phenocopy
+constants, de novo mutation, Hardy–Weinberg founders with optional founder
+inbreeding, unphased markers read as independent observations of one latent
+genotype, no genetic linkage or recombination, no age-dependent penetrance, no
+locus heterogeneity, and no imprinting or mosaicism.
+
+## References
+
+- Elston, R. C., & Stewart, J. (1971). A general model for the genetic analysis
+  of pedigree data. *Human Heredity*, 21(6), 523-542.
+- Vigeland, M. D. (2021). *Pedigree Analysis in R*. Academic Press (`pedsuite` /
+  `pedprobr`).

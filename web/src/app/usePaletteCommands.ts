@@ -5,6 +5,7 @@ import type { Person } from '../types/genetics';
 import type { SavedFamily } from '../utils/families';
 import type { Workspace } from '../components/WorkspaceNav';
 import type { PaletteCommand } from '../components/CommandPalette';
+import { revealPersonOnCanvas } from '../components/canvas/canvasReveal';
 import type { TabPatch } from './useChartEdits';
 import type { Redaction } from '../repro/export';
 
@@ -123,10 +124,13 @@ export function usePaletteCommands({
     ...persons.map((person) => ({
       id: `person-${person.id}`,
       group: 'Person',
-      label: `Go to ${person.label}`,
+      label: `Jump to ${person.label}`,
       run: () => {
         setWorkspace('Pedigree');
         if (activeTabId) patchTab(activeTabId, { selectedId: person.id });
+        // Select and centre: on a 30–100+ person chart the person may be far
+        // outside the viewport, so a list jump must also pan to them.
+        revealPersonOnCanvas(person.id);
       },
     })),
   ];

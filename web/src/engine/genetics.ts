@@ -28,6 +28,8 @@ import {
   type GenotypeProbability,
   type IndividualPosterior,
   type InheritanceMode,
+  type LeanModeSummary,
+  type LeanReport,
   type ModeReport,
   type PedigreeInput,
   type Person,
@@ -321,6 +323,8 @@ interface EnumOptions {
   accumulateJoint?: string[];
   /** Only the likelihood is read; skip the marginals, joint and count. */
   likelihoodOnly?: boolean;
+  /** Skip only the exact support count; keep the likelihood and marginals. */
+  skipCounts?: boolean;
   /** MZ twin pairs, as person indices, sharing one genotype. */
   sameGenotypePairs?: Array<[number, number]>;
   /** Cap on one factor table, for pinning the partial-answer path in tests. */
@@ -1511,7 +1515,24 @@ function completeTargetSections(
   };
 }
 
-export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = {}): AnalysisReport {
+interface PreparedSolve {
+  warnings: string[];
+  persons: Person[];
+  evidence: MarkerEvidence[] | null;
+  config: SolverConfig;
+  strictConfig: SolverConfig;
+  configIsStrict: boolean;
+  modes: InheritanceMode[];
+  couplePairs: CouplePair[];
+  sameGenotypePairs: Array<[number, number]>;
+  targetId: string | null;
+  targetPerson: Person | undefined;
+  partner: Person | undefined;
+  core: Set<string>;
+  nonCore: Set<string>;
+}
+
+function prepareSolve(input: PedigreeInput, options: AnalyzeOptions = {}): PreparedSolve {
   const declared = input.persons ?? [];
   const warnings = validatePedigree(declared, input.couples ?? []);
   // The solve reads sex through the parental role (a mother is a woman, a
@@ -1524,11 +1545,6 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
   // evidence", as `AnalyzeOptions` documents; only `undefined` derives it.
   const evidence =
     options.evidence !== undefined ? options.evidence : evidenceFromInput(input, persons);
-  // A lowered factor cap is for pinning the partial-answer path in tests; the
-  // production default lives in peeling.ts.
-  const factorLimit = options.maxFactorEntries;
-  const withFactorLimit = (peelOptions: EnumOptions): EnumOptions =>
-    factorLimit === undefined ? peelOptions : { ...peelOptions, maxFactorEntries: factorLimit };
   const config = clampConfig(input.config);
   // The Wasm boundary drops unknown mode members and a non-array value
   // (sanitise.ts); do the same here so a stale payload cannot reach
@@ -1606,14 +1622,55 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
   const configIsStrict =
     config.penetrance === 1 && config.phenocopy_rate === 0 && config.de_novo_rate === 0;
 
-  // Every person's genotype is accumulated, so the report can show a posterior
-  // for anyone and not only for the selected individual.
-  const allIds = persons.map((p) => p.id);
-
   // The model comparison uses the connected structure only, so that people
   // outside it cannot bias one model against another.
   const core = corePhenotypeIds(persons, couplePairs);
   const nonCore = new Set(persons.filter((p) => !core.has(p.id)).map((p) => p.id));
+
+  return {
+    warnings,
+    persons,
+    evidence,
+    config,
+    strictConfig,
+    configIsStrict,
+    modes,
+    couplePairs,
+    sameGenotypePairs,
+    targetId,
+    targetPerson,
+    partner,
+    core,
+    nonCore,
+  };
+}
+
+export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = {}): AnalysisReport {
+  // A lowered factor cap is for pinning the partial-answer path in tests; the
+  // production default lives in peeling.ts.
+  const factorLimit = options.maxFactorEntries;
+  const withFactorLimit = (peelOptions: EnumOptions): EnumOptions =>
+    factorLimit === undefined ? peelOptions : { ...peelOptions, maxFactorEntries: factorLimit };
+  const {
+    warnings,
+    persons,
+    evidence,
+    config,
+    strictConfig,
+    configIsStrict,
+    modes,
+    couplePairs,
+    sameGenotypePairs,
+    targetId,
+    targetPerson,
+    partner,
+    core,
+    nonCore,
+  } = prepareSolve(input, options);
+
+  // Every person's genotype is accumulated, so the report can show a posterior
+  // for anyone and not only for the selected individual.
+  const allIds = persons.map((p) => p.id);
 
   // A selection-only request reuses the chart's evidence and solves just the
   // sections that changed with the selected person.
@@ -1843,4 +1900,103 @@ export function analyzePedigree(input: PedigreeInput, options: AnalyzeOptions = 
     modelPosterior,
     targetModelPosterior,
   };
+}
+
+/**
+ * Screen a pedigree for the live-update summary: verdict, score and target risk.
+ *
+ * The same exact inference as `analyzePedigree`, without the work only the
+ * full report reads: no conflict attribution, no valid-assignment count, no
+ * leave-one-out evidence and no couple joint. The likelihood, verdict and
+ * focused person's carrier risk match the full report exactly.
+ */
+export function analyzePedigreeLean(
+  input: PedigreeInput,
+  options: AnalyzeOptions = {},
+): LeanReport {
+  const factorLimit = options.maxFactorEntries;
+  const withFactorLimit = (peelOptions: EnumOptions): EnumOptions =>
+    factorLimit === undefined ? peelOptions : { ...peelOptions, maxFactorEntries: factorLimit };
+  const {
+    persons,
+    evidence,
+    config,
+    strictConfig,
+    configIsStrict,
+    modes,
+    sameGenotypePairs,
+    targetId,
+    targetPerson,
+    nonCore,
+  } = prepareSolve(input, options);
+
+  const summaries: LeanModeSummary[] = modes.map((mode) => {
+    const current = peelMode(
+      mode,
+      persons,
+      config,
+      withFactorLimit({
+        ...(targetId ? { accumulate: [targetId] } : { likelihoodOnly: true }),
+        skipCounts: true,
+        evidence,
+        sameGenotypePairs,
+      }),
+    );
+    const strict = configIsStrict
+      ? current
+      : peelMode(
+          mode,
+          persons,
+          strictConfig,
+          withFactorLimit({
+            evidence,
+            sameGenotypePairs,
+            likelihoodOnly: true,
+            skipCounts: true,
+          }),
+        );
+
+    // logZ, not z: z underflows to zero on extreme evidence, and a model that
+    // is merely very unlikely is not RuledOut.
+    const strictFeasible = Number.isFinite(strict.logZ);
+    const currentFeasible = Number.isFinite(current.logZ);
+    const tooComplex = Boolean(current.tooComplex || strict.tooComplex);
+    const status = modeStatusOf({ tooComplex, strictFeasible, currentFeasible });
+
+    const likelihoodLogZ =
+      nonCore.size === 0
+        ? current.logZ
+        : peelMode(
+            mode,
+            persons,
+            config,
+            withFactorLimit({
+              ignorePhenotypes: nonCore,
+              evidence,
+              likelihoodOnly: true,
+              skipCounts: true,
+              sameGenotypePairs,
+            }),
+          ).logZ;
+
+    const marginalTotal = current.marginalsNormalized ? 1 : current.z;
+    const carrierRisk =
+      targetId && targetPerson
+        ? posteriorFor(
+            mode,
+            targetPerson,
+            current.marginals.get(targetId),
+            marginalTotal,
+          ).carrierRisk
+        : null;
+
+    return {
+      mode,
+      status,
+      logLikelihood: likelihoodLogZ,
+      carrierRisk,
+    };
+  });
+
+  return { targetId: targetId ?? null, modes: summaries };
 }

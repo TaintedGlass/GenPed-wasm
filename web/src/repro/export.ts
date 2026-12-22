@@ -19,8 +19,8 @@ import { formatPercent } from '../utils/percent';
 import { plural } from '../utils/plural';
 import { modeStatusOf } from '../utils/modeStatus';
 
-/** Kept in step with package.json by hand; one string is cheaper than a build step. */
-export const APP_VERSION = '0.1.0';
+/** Injected by vite.config.ts from web/package.json, so the version cannot drift. */
+export const APP_VERSION = __APP_VERSION__;
 
 export interface EvidenceSnapshot {
   markerId: string;

@@ -4,31 +4,33 @@ import type { Person } from './types/genetics';
 import { pickRestoreTarget } from './utils/dialogFocus';
 import { emptyChartState, mergeTabsFromStorage, tabsToWrite, type FamilyTab } from './utils/tabs';
 import {
-  activeTabAfterMerge,
-  attrSelector,
   clearEndedSessionWindows,
   coalesce,
   configHistoryKey,
-  detachedAfterFamilyDelete,
   endHistorySessionKey,
   endMoveSessions,
-  familySelector,
-  importedPersonRefusal,
-  importedChartFingerprint,
-  isTextEntryTarget,
   keyupEndsMoveSession,
-  MAX_IMPORTED_PERSONS,
-  mayTogglePalette,
-  nextSyncedTabIds,
   openTabHistories,
-  personPatchChanges,
-  quickAddPersonRefusal,
-  sameImportedContent,
+} from './app/history';
+import {
+  activeTabAfterMerge,
+  detachedAfterFamilyDelete,
+  nextSyncedTabIds,
   shouldArmMergeSuppression,
   storeReadProtected,
   tabsMergeWriteBackSuppressed,
   tabsWriteEndsSuppression,
-} from './App';
+} from './app/tabSync';
+import {
+  importedChartFingerprint,
+  importedPersonRefusal,
+  MAX_IMPORTED_PERSONS,
+  quickAddPersonRefusal,
+  sameImportedContent,
+} from './app/importChart';
+import { isTextEntryTarget, mayTogglePalette } from './app/dom';
+import { personPatchChanges } from './app/people';
+import { attrSelector, familySelector } from './utils/selector';
 
 /**
  * The App shell's pure helpers, tested without a React renderer: the import

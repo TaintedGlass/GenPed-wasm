@@ -16,11 +16,7 @@ import { EMPTY_FILTER } from '../genomics/filters';
 import { MAX_COLLECT, runQuery } from '../genomics/store';
 import type { GenomicsApi } from '../genomics/useGenomics';
 import { haplotypeGroupId, type DeclaredMarker } from '../genomics/declaredEvidence';
-import {
-  buildHaplotypeGroup,
-  vectorSum,
-  type HaplotypeGroupResult,
-} from '../genomics/haplotypeEvidence';
+import { buildHaplotypeGroup, type HaplotypeGroupResult } from '../genomics/haplotypeEvidence';
 import {
   validateEvidenceDraft,
   type EvidenceDraft,
@@ -32,70 +28,26 @@ import {
   saveEvidenceConfiguration,
   type SavedEvidenceConfiguration,
 } from '../genomics/evidenceConfigurations';
-import { HAPLOTYPE_MODE_ADVANCED, offersHaplotypeGrouping } from './advancedFlags';
 import { useDialogFocus, lockBodyScroll } from '../utils/dialogFocus';
 import { IconX } from './icons';
+import {
+  DEFAULT_DRAFT,
+  STEPS,
+  clampErrorRate,
+  clampQuality,
+  emptyDraftText,
+  emptyDrafts,
+  plural,
+  type Draft,
+  type EvidenceWizardStep,
+  type NumericDraftField,
+} from './evidence/model';
+import { EvidenceSourceStep } from './evidence/EvidenceSourceStep';
+import { EvidenceMappingStep } from './evidence/EvidenceMappingStep';
+import { EvidenceValidationStep } from './evidence/EvidenceValidationStep';
+import { EvidenceApplyStep } from './evidence/EvidenceApplyStep';
 
-const STEPS = [
-  { id: 'source', label: 'Source' },
-  { id: 'mapping', label: 'Mapping' },
-  { id: 'validation', label: 'Validation' },
-  { id: 'apply', label: 'Apply' },
-] as const;
-
-export type EvidenceWizardStep = (typeof STEPS)[number]['id'];
-
-interface Draft {
-  diseaseAllele: 'REF' | 'ALT';
-  errorRate: number;
-  minQuality: number;
-}
-
-type NumericDraftField = 'errorRate' | 'minQuality';
-
-const DEFAULT_DRAFT: Draft = { diseaseAllele: 'ALT', errorRate: 0.001, minQuality: 0 };
-
-/** "1 marker" / "2 markers", with the irregular plural spelled out. */
-function plural(count: number, one: string, many?: string): string {
-  return `${count.toLocaleString()} ${count === 1 ? one : (many ?? `${one}s`)}`;
-}
-
-function labelOf(marker: Marker | null, id: string): string {
-  return marker?.rsid ?? id;
-}
-
-function clampErrorRate(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(0.5, Math.max(0, value));
-}
-
-function clampQuality(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.round(value));
-}
-
-/**
- * An empty draft set keyed by marker id.
- *
- * Marker ids are file data: on a plain `{}` a marker called `__proto__`
- * would set the prototype instead of storing its draft, and the draft
- * would silently vanish. A null-prototype object keeps every id as data.
- */
-function emptyDrafts(): Record<string, Draft> {
-  return Object.create(null) as Record<string, Draft>;
-}
-
-/**
- * The text still being typed for a numeric field, per marker and field.
- *
- * A number input cannot hold a partial value like `0.`: it reports `''`, and
- * writing the parsed number back erases the decimal point mid-entry. The draft
- * keeps the raw text until it parses; only the committed number is what the
- * validation, save and apply steps read.
- */
-function emptyDraftText(): Record<string, Partial<Record<NumericDraftField, string>>> {
-  return Object.create(null);
-}
+export type { EvidenceWizardStep } from './evidence/model';
 
 interface Props {
   api: GenomicsApi;
@@ -662,506 +614,80 @@ export function EvidenceWizard({
         </nav>
 
         {step === 'source' && (
-          <section className="ev-section" aria-label="Source markers" ref={stepBodyRef} tabIndex={-1}>
-            <p className="gx-muted gx-small">
-              Pick one or more markers from {api.dataset?.name ?? 'the loaded dataset'}. Only the
-              calls of a marker you pick are read as evidence.
-            </p>
-            <label className="gx-field">
-              <span>Search markers</span>
-              <input
-                type="search"
-                value={search}
-                placeholder="rsID, gene, chromosome or position"
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </label>
-            {selected.length > 0 && (
-              <ul className="ev-chips" aria-label="Selected markers">
-                {selected.map((id) => (
-                  <li key={id} className="ev-chip">
-                    <span className="ev-marker">{labelOf(markers.get(id) ?? null, id)}</span>
-                    <button
-                      type="button"
-                      className="ev-chip-remove"
-                      aria-label={`Remove ${labelOf(markers.get(id) ?? null, id)}`}
-                      onClick={() => toggleMarker(id)}
-                    >
-                      <IconX />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <ul className="ev-source-list" aria-label="Markers in the dataset">
-              {sourceRows.map((row) => {
-                const checked = selected.includes(row.id);
-                return (
-                  <li key={row.id}>
-                    <label className="ev-source-option">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleMarker(row.id)}
-                      />
-                      <span className="ev-marker">{labelOf(row.marker, row.id)}</span>
-                      <span className="gx-muted gx-small">
-                        {row.marker?.gene ? `${row.marker.gene} · ` : ''}
-                        {row.marker
-                          ? `${row.marker.chromosome}:${row.marker.position.toLocaleString()}`
-                          : 'no marker record'}
-                        {row.marker?.ref && row.marker?.alt
-                          ? ` · ${row.marker.ref}>${row.marker.alt}`
-                          : ''}
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-            {sourceLoading && <p className="gx-muted gx-small">Reading markers…</p>}
-            {readError && (
-              <p className="gx-error" role="alert">
-                {readError}
-              </p>
-            )}
-            {!sourceLoading && !readError && sourceRows.length === 0 && sourceSettled === search.trim() && (
-              <p className="gx-muted gx-small">
-                {search
-                  ? `No marker matches “${search}”.`
-                  : 'The marker table has no rows to start from. Search by rsID, gene, chromosome or position.'}
-              </p>
-            )}
-            {sourceTruncated && (
-              <p className="gx-muted gx-small">
-                More markers match than are listed; narrow the search to see the rest.
-              </p>
-            )}
-          </section>
+          <EvidenceSourceStep
+            datasetName={api.dataset?.name}
+            search={search}
+            setSearch={setSearch}
+            selected={selected}
+            markers={markers}
+            toggleMarker={toggleMarker}
+            sourceRows={sourceRows}
+            sourceLoading={sourceLoading}
+            readError={readError}
+            sourceSettled={sourceSettled}
+            sourceTruncated={sourceTruncated}
+            stepBodyRef={stepBodyRef}
+          />
         )}
 
         {step === 'mapping' && (
-          <section
-            className="ev-section"
-            aria-label="Mapping and configuration"
-            ref={stepBodyRef}
-            tabIndex={-1}
-          >
-            {selected.length === 0 && (
-              <p className="gx-note">
-                No marker is selected yet. Pick one in Source, or load a saved configuration below.
-              </p>
-            )}
-
-            <div className="ev-config">
-              <label className="gx-field">
-                <span>Saved configuration</span>
-                <select
-                  value={configId}
-                  onChange={(event) => {
-                    const config = configs.find((entry) => entry.id === event.target.value);
-                    if (config) loadConfig(config);
-                    else setConfigId('');
-                  }}
-                >
-                  <option value="">
-                    {configs.length === 0 ? 'No saved configurations' : 'Choose a configuration'}
-                  </option>
-                  {configs.map((config) => (
-                    <option key={config.id} value={config.id}>
-                      {config.name} ({plural(config.drafts.length, 'marker')})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {/* One flex item, so Delete wraps with Load instead of away from it. */}
-              <span style={{ display: 'flex', gap: 'var(--sp-2)' }}>
-                <button
-                  type="button"
-                  className="small-button"
-                  disabled={!configId}
-                  onClick={() => {
-                    const config = configs.find((entry) => entry.id === configId);
-                    if (config) loadConfig(config);
-                  }}
-                >
-                  Load
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={!configId}
-                  onClick={removeConfig}
-                >
-                  Delete
-                </button>
-              </span>
-              <div className="ev-config-name-row">
-                <label className="gx-field">
-                  <span>Configuration name</span>
-                  <input
-                    type="text"
-                    value={configName}
-                    placeholder="e.g. Trio, two markers"
-                    onChange={(event) => setConfigName(event.target.value)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="small-button"
-                  disabled={!configName.trim() || selected.length === 0}
-                  onClick={saveConfig}
-                >
-                  Save configuration
-                </button>
-              </div>
-            </div>
-            {configNote && (
-              <p className="gx-muted gx-small" role="status">
-                {configNote}
-              </p>
-            )}
-
-            {/* Phase order is canonicalised at import (the alleles are sorted),
-                so haplotype grouping is a hidden experimental reading: the
-                engine stays for declarations already saved, but the wizard does
-                not offer it. With the flag off `haplotypeMode` stays false and
-                the ordinary per-marker path runs. */}
-            {offersHaplotypeGrouping(selected.length) && (
-              <details className="gx-details ev-haplotype-advanced">
-                <summary>Advanced</summary>
-                <div className="ev-haplotype-toggle">
-                  <label className="gx-check">
-                    <input
-                      type="checkbox"
-                      checked={haplotypeMode}
-                      onChange={(event) => {
-                        setHaplotypeMode(event.target.checked);
-                        // The group is validated afresh on the next step.
-                        setHaplotypeGroup(null);
-                        setApplied(false);
-                      }}
-                    />
-                    Read as one haplotype when the calls are phased
-                  </label>
-                  <p className="gx-muted gx-small">
-                    The selected markers must sit on one chromosome. Each person's two phased
-                    haplotypes give a disease-allele burden and one 0/1/2-copy likelihood for the
-                    group, applied once instead of one record per marker. It is a phase-based
-                    summary, not a linkage or recombination model.
-                  </p>
-                </div>
-              </details>
-            )}
-            {!HAPLOTYPE_MODE_ADVANCED && (
-              <p className="gx-muted gx-small">
-                Haplotype grouping is not offered yet: the importer does not preserve phase order
-                across markers.
-              </p>
-            )}
-
-            <div className="ev-mapping-list">
-              {selected.map((id, index) => {
-                const marker = markers.get(id) ?? null;
-                const draft = draftFor(id);
-                const errorProblem = textProblem(id, 'errorRate');
-                const qualityProblem = textProblem(id, 'minQuality');
-                const ref = marker?.ref ?? 'reference allele';
-                const alt = marker?.alt ?? 'alternate allele';
-                return (
-                  <div key={id} className="ev-mapping">
-                    <div className="ev-mapping-head">
-                      <span className="ev-marker">{labelOf(marker, id)}</span>
-                      <span className="gx-muted gx-small">
-                        {marker?.gene ? `${marker.gene} · ` : ''}
-                        {marker ? `${marker.chromosome}:${marker.position.toLocaleString()}` : id}
-                      </span>
-                    </div>
-                    <div className="ev-mapping-controls">
-                      <label>
-                        Disease allele
-                        <select
-                          value={draft.diseaseAllele}
-                          onChange={(event) =>
-                            patchDraft(id, {
-                              diseaseAllele: event.target.value === 'REF' ? 'REF' : 'ALT',
-                            })
-                          }
-                        >
-                          <option value="ALT">ALT ({alt})</option>
-                          <option value="REF">REF ({ref})</option>
-                        </select>
-                      </label>
-                      <label>
-                        Genotyping error rate
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={textOf(id, 'errorRate', draft.errorRate)}
-                          aria-invalid={errorProblem ? true : undefined}
-                          aria-describedby={errorProblem ? `ev-error-${index}` : undefined}
-                          onChange={(event) => setText(id, 'errorRate', event.target.value)}
-                          onBlur={() => commitText(id, 'errorRate')}
-                        />
-                      </label>
-                      {errorProblem && (
-                        <span className="gx-error gx-small" id={`ev-error-${index}`}>
-                          {errorProblem}
-                        </span>
-                      )}
-                      <label>
-                        Quality floor
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={textOf(id, 'minQuality', draft.minQuality)}
-                          aria-invalid={qualityProblem ? true : undefined}
-                          aria-describedby={qualityProblem ? `ev-quality-${index}` : undefined}
-                          onChange={(event) => setText(id, 'minQuality', event.target.value)}
-                          onBlur={() => commitText(id, 'minQuality')}
-                        />
-                      </label>
-                      {qualityProblem && (
-                        <span className="gx-error gx-small" id={`ev-quality-${index}`}>
-                          {qualityProblem}
-                        </span>
-                      )}
-                    </div>
-                    <p className="gx-muted gx-small">
-                      Error rate 0–0.5, clamped when you leave the field. A call scoring below the
-                      quality floor is dropped and named, not averaged in.
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <EvidenceMappingStep
+            selected={selected}
+            configId={configId}
+            configs={configs}
+            loadConfig={loadConfig}
+            setConfigId={setConfigId}
+            removeConfig={removeConfig}
+            configName={configName}
+            setConfigName={setConfigName}
+            saveConfig={saveConfig}
+            configNote={configNote}
+            haplotypeMode={haplotypeMode}
+            setHaplotypeMode={setHaplotypeMode}
+            setHaplotypeGroup={setHaplotypeGroup}
+            setApplied={setApplied}
+            markers={markers}
+            draftFor={draftFor}
+            textProblem={textProblem}
+            textOf={textOf}
+            setText={setText}
+            commitText={commitText}
+            patchDraft={patchDraft}
+            stepBodyRef={stepBodyRef}
+          />
         )}
 
         {step === 'validation' && (
-          <section className="ev-section" aria-label="Validation" ref={stepBodyRef} tabIndex={-1}>
-            {validating ? (
-              <p className="gx-muted gx-small" role="status">
-                Reading the calls for {plural(selected.length, 'marker')}…
-              </p>
-            ) : (
-              <>
-                {!readError && (
-                  <p className="gx-note" role="status">
-                    {usableMarkers === 0
-                      ? 'None of the selected markers has a usable call, so nothing can be applied.'
-                      : `${usableMarkers} of ${plural(selected.length, 'marker')} ${selected.length === 1 ? 'is' : 'are'} usable: ${plural(totalUsable, 'call')} read, ${plural(totalUnusable, 'call')} not used.`}
-                  </p>
-                )}
-                {readError && (
-                  <p className="gx-error" role="alert">
-                    Reading the calls failed: {readError}
-                  </p>
-                )}
-                {haplotypeMode && (
-                  <section className="ev-haplotype" aria-label="Haplotype group validation">
-                    <div className="ev-validation-head">
-                      <span className="ev-marker">Haplotype group</span>
-                      <span className="gx-muted gx-small">
-                        {haplotypeGroup
-                          ? `${plural(haplotypeGroup.markers.length, 'marker')} · ${plural(haplotypeGroup.persons.length, 'person', 'people')} read`
-                          : 'not validated'}
-                      </span>
-                    </div>
-                    <p className="gx-muted gx-small">
-                      Each person's two haplotypes give a disease-allele burden; the vector is
-                      P(0), P(1), P(2) copies of the declared allele, read by the solver once for
-                      the group. This is a phase-based summary, not a linkage or recombination
-                      model.
-                    </p>
-                    {haplotypeGroup && haplotypeGroup.persons.length > 0 && (
-                      <ul className="ev-haplotype-people">
-                        {haplotypeGroup.persons.map((personId) => {
-                          const vector = haplotypeGroup.likelihoods[personId];
-                          // A person with no likelihood entry is not shown a
-                          // made-up vector; the group's warnings already name
-                          // who could not be read.
-                          if (vector === undefined) return null;
-                          return (
-                            <li key={personId}>
-                              <span className="gx-person">
-                                {persons.find((person) => person.id === personId)?.label ?? personId}
-                              </span>
-                              <span className="ev-haplotype-vector">
-                                {vector.map((value) => value.toFixed(3)).join(' · ')}
-                                <span className="gx-muted"> (Σ {vectorSum(vector).toFixed(3)})</span>
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                    {haplotypeGroup && haplotypeGroup.warnings.length > 0 && (
-                      <details className="gx-details" open={!haplotypeGroup.viable}>
-                        <summary>{plural(haplotypeGroup.warnings.length, 'note')}</summary>
-                        <ul>
-                          {haplotypeGroup.warnings.map((warning, index) => (
-                            <li key={`${index}-${warning}`}>{warning}</li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
-                    {haplotypeGroup && !haplotypeGroup.viable && (
-                      <p className="ev-no-usable">
-                        No person has a usable phased haplotype, so the group cannot be applied.
-                      </p>
-                    )}
-                  </section>
-                )}
-                <ul className="ev-validation-list">
-                  {selected.map((id) => {
-                    const marker = markers.get(id) ?? null;
-                    const result = validations.get(id);
-                    const statuses = statusCounts.get(id);
-                    const missingParts = statuses
-                      ? [
-                          statuses.NoCall > 0 ? `no call ${statuses.NoCall}` : '',
-                          statuses.NotTested > 0 ? `not tested ${statuses.NotTested}` : '',
-                          statuses.Missing > 0 ? `missing ${statuses.Missing}` : '',
-                        ].filter((part) => part !== '')
-                      : [];
-                    return (
-                      <li key={id} className="ev-validation">
-                        <div className="ev-validation-head">
-                          <span className="ev-marker">{labelOf(marker, id)}</span>
-                          {result ? (
-                            <span className="gx-muted gx-small">
-                              {plural(result.usable, 'usable call')} · {plural(result.unusable, 'call')} not used
-                            </span>
-                          ) : (
-                            <span className="gx-muted gx-small">not validated</span>
-                          )}
-                        </div>
-                        {result?.notInDataset && (
-                          <p className="ev-no-usable">
-                            This marker is not in the loaded dataset, so no call can be read.
-                          </p>
-                        )}
-                        {missingParts.length > 0 && (
-                          <p className="gx-muted gx-small">
-                            Not called: {missingParts.join(' · ')}.
-                          </p>
-                        )}
-                        {result && result.usable === 0 && !result.notInDataset && (
-                          <p className="ev-no-usable">No usable call for this marker.</p>
-                        )}
-                        {result && result.noUsableCall.length > 0 && (
-                          <p className="gx-muted gx-small">
-                            No usable call for:{' '}
-                            {result.noUsableCall
-                              .map((personId) => persons.find((person) => person.id === personId)?.label ?? personId)
-                              .join(', ')}
-                          </p>
-                        )}
-                        {result && result.warnings.length > 0 && (
-                          <details className="gx-details">
-                            <summary>
-                              {result.unusable > 0
-                                ? `${plural(result.unusable, 'call')} not used`
-                                : `${plural(result.warnings.length, 'note')}`}
-                            </summary>
-                            <ul>
-                              {result.warnings.map((warning, index) => (
-                                <li key={`${index}-${warning}`}>{warning}</li>
-                              ))}
-                            </ul>
-                          </details>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-          </section>
+          <EvidenceValidationStep
+            validating={validating}
+            selected={selected}
+            readError={readError}
+            usableMarkers={usableMarkers}
+            totalUsable={totalUsable}
+            totalUnusable={totalUnusable}
+            haplotypeMode={haplotypeMode}
+            haplotypeGroup={haplotypeGroup}
+            persons={persons}
+            validations={validations}
+            statusCounts={statusCounts}
+            markers={markers}
+            stepBodyRef={stepBodyRef}
+          />
         )}
 
         {step === 'apply' && (
-          <section className="ev-section" aria-label="Apply evidence" ref={stepBodyRef} tabIndex={-1}>
-            {applied ? (
-              <>
-                <p className="gx-note">
-                  {haplotypeReady
-                    ? `Added one haplotype group (${plural(haplotypeGroup?.markers.length ?? 0, 'marker')}, ${plural(haplotypeGroup?.persons.length ?? 0, 'person', 'people')}) to the declared evidence. The model Bayes factors in the Inheritance workspace re-solve from the merged likelihood.`
-                    : `Added ${plural(applicable.length, 'marker')} with ${plural(totalUsable, 'usable call')} to the declared evidence. The model Bayes factors in the Inheritance workspace re-solve from the new calls.`}
-                  {!haplotypeReady && selected.length > applicable.length
-                    ? ` ${plural(selected.length - applicable.length, 'marker')} had no usable call and ${selected.length - applicable.length === 1 ? 'was' : 'were'} skipped.`
-                    : ''}
-                </p>
-                <ul className="ev-summary">
-                  {haplotypeReady && haplotypeGroup ? (
-                    <li>
-                      <span className="ev-marker">
-                        haplotype: {haplotypeGroup.markers.join(', ')}
-                      </span>
-                      <span className="gx-muted gx-small">
-                        {plural(haplotypeGroup.persons.length, 'person', 'people')} · phase-based
-                        summary, not a linkage or recombination model
-                      </span>
-                    </li>
-                  ) : (
-                    selected.map((id) => {
-                        const marker = markers.get(id) ?? null;
-                        const draft = draftFor(id);
-                        const result = validations.get(id);
-                        return (
-                          <li key={id}>
-                            <span className="ev-marker">{labelOf(marker, id)}</span>
-                            <span className="gx-muted gx-small">
-                              {draft.diseaseAllele} allele · error rate {draft.errorRate}
-                              {draft.minQuality > 0 ? ` · quality floor ${draft.minQuality}` : ''}
-                              {result ? ` · ${plural(result.usable, 'usable call')}` : ''}
-                            </span>
-                          </li>
-                        );
-                      })
-                  )}
-                </ul>
-              </>
-            ) : (
-              <>
-                <p className="gx-note">
-                  {haplotypeReady
-                    ? `One haplotype record will be declared for ${plural(selected.length, 'marker')}, read from ${plural(haplotypeGroup?.persons.length ?? 0, 'person', 'people')}. A marker already declared is updated, not duplicated.`
-                    : `${plural(selected.length, 'marker')} will be declared with ${plural(totalUsable, 'usable call')}. A marker already declared is updated, not duplicated.`}
-                </p>
-                <ul className="ev-summary">
-                  {haplotypeReady && haplotypeGroup ? (
-                    <li>
-                      <span className="ev-marker">
-                        haplotype: {haplotypeGroup.markers.join(', ')}
-                      </span>
-                      <span className="gx-muted gx-small">
-                        {plural(haplotypeGroup.persons.length, 'person', 'people')} · one solver record with
-                        a 0/1/2-copy likelihood
-                      </span>
-                    </li>
-                  ) : (
-                    selected.map((id) => {
-                        const marker = markers.get(id) ?? null;
-                        const draft = draftFor(id);
-                        const result = validations.get(id);
-                        return (
-                          <li key={id}>
-                            <span className="ev-marker">{labelOf(marker, id)}</span>
-                            <span className="gx-muted gx-small">
-                              {draft.diseaseAllele} allele · error rate {draft.errorRate}
-                              {draft.minQuality > 0 ? ` · quality floor ${draft.minQuality}` : ''}
-                              {result ? ` · ${plural(result.usable, 'usable call')}` : ''}
-                            </span>
-                          </li>
-                        );
-                      })
-                  )}
-                </ul>
-              </>
-            )}
-          </section>
+          <EvidenceApplyStep
+            applied={applied}
+            haplotypeReady={haplotypeReady}
+            haplotypeGroup={haplotypeGroup}
+            applicable={applicable}
+            totalUsable={totalUsable}
+            selected={selected}
+            markers={markers}
+            draftFor={draftFor}
+            validations={validations}
+            stepBodyRef={stepBodyRef}
+          />
         )}
 
         <footer className="gx-wizard-actions">

@@ -30,6 +30,11 @@ export interface CanvasPanZoomOptions {
   svgRef: RefObject<SVGSVGElement | null>;
   onSelect: (id: string | null) => void;
   onMove: (id: string, x: number, y: number) => void;
+  /**
+   * Opens a person's context menu at a screen anchor. Absent means the
+   * browser's native menu stays untouched.
+   */
+  onNodeMenu?: (personId: string, anchor: Point, trigger: SVGGElement | null) => void;
   /** Optional external zoom mode control. */
   externalZoomMode?: boolean;
   onZoomModeChange?: (enabled: boolean) => void;
@@ -55,6 +60,9 @@ export interface CanvasPanZoom {
   onNodePointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
   onNodeClick: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
   onNodeKeyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void;
+  onNodeContextMenu: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
+  /** Centre the viewport on one person at the current zoom, clamped to the sheet. */
+  revealPerson: (id: string) => void;
   changeZoom: (factor: number) => void;
   resetZoom: () => void;
   fitZoom: () => void;
@@ -77,6 +85,7 @@ export function useCanvasPanZoom({
   svgRef,
   onSelect,
   onMove,
+  onNodeMenu,
   externalZoomMode,
   onZoomModeChange,
 }: CanvasPanZoomOptions): CanvasPanZoom {
@@ -640,6 +649,24 @@ export function useCanvasPanZoom({
     setZoomMode(false);
   };
 
+  /**
+   * Bring one person into view at the current zoom.
+   *
+   * The palette's jump command selects a person from a list that may be far
+   * off-screen; without this the selection ring would be drawn somewhere the
+   * user cannot see. The centre is clamped exactly like a pan, so a jump never
+   * parks the view on blank paper past the sheet's edge. A person with no
+   * layout position (mid-delete, a stale id) is a no-op.
+   */
+  const revealPerson = (id: string) => {
+    const point = positions[id];
+    if (!point) return;
+    const factor = clampZoom(zoomRef.current);
+    applyView(factor, clampCenter(point, box.width / factor, box.height / factor));
+    // The jump is a keyboard command: let the roving tab stop follow it.
+    setFocusId(id);
+  };
+
   const toggleZoomMode = () => setZoomMode(!zoomMode);
 
   /** Drops any in-flight press, drag or pan without selecting or moving anything. */
@@ -863,7 +890,24 @@ export function useCanvasPanZoom({
     onSelect(id);
   };
 
+  const handleNodeContextMenu = (event: ReactMouseEvent<SVGGElement>, id: string) => {
+    // Without a menu to offer, leave the browser's native one alone.
+    if (!onNodeMenu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onNodeMenu(id, { x: event.clientX, y: event.clientY }, event.currentTarget);
+  };
+
   const handleNodeKeyDown = (event: ReactKeyboardEvent<SVGGElement>, id: string) => {
+    // Shift+F10 and the context-menu key are the keyboard equivalents of a
+    // right click. The menu opens under the node, like the native menu would.
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      if (!onNodeMenu) return;
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      onNodeMenu(id, { x: rect.left, y: rect.bottom }, event.currentTarget);
+      return;
+    }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       if (zoomMode) {
@@ -923,10 +967,12 @@ export function useCanvasPanZoom({
     pointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
     click: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
     keyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void;
+    contextMenu: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
   }>({
     pointerDown: () => {},
     click: () => {},
     keyDown: () => {},
+    contextMenu: () => {},
   });
   // Written in a layout effect, not during render: a render that React
   // discards must not leave event handlers pointing at state the user never
@@ -936,6 +982,7 @@ export function useCanvasPanZoom({
       pointerDown: handlePointerDown,
       click: handleNodeClick,
       keyDown: handleNodeKeyDown,
+      contextMenu: handleNodeContextMenu,
     };
   });
   const onNodePointerDown = useCallback(
@@ -948,6 +995,11 @@ export function useCanvasPanZoom({
   );
   const onNodeKeyDown = useCallback(
     (event: ReactKeyboardEvent<SVGGElement>, id: string) => nodeEvents.current.keyDown(event, id),
+    [],
+  );
+  const onNodeContextMenu = useCallback(
+    (event: ReactMouseEvent<SVGGElement>, id: string) =>
+      nodeEvents.current.contextMenu(event, id),
     [],
   );
 
@@ -970,6 +1022,8 @@ export function useCanvasPanZoom({
     onNodePointerDown,
     onNodeClick,
     onNodeKeyDown,
+    onNodeContextMenu,
+    revealPerson,
     changeZoom,
     resetZoom,
     fitZoom,

@@ -120,6 +120,7 @@ interface PedigreeNodeProps {
   onPointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
   onClick: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
   onKeyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void;
+  onContextMenu?: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
 }
 
 /**
@@ -150,6 +151,7 @@ const PedigreeNode = memo(function PedigreeNode({
   onPointerDown,
   onClick,
   onKeyDown,
+  onContextMenu,
 }: PedigreeNodeProps) {
   const affected = person.affected === true;
   const unknownPhenotype = person.affected === null;
@@ -191,9 +193,11 @@ const PedigreeNode = memo(function PedigreeNode({
         person.obligate_carrier ? ', known carrier' : ''
       }${person.deceased ? ', deceased' : ''}${twinText}${markerText}`}
       aria-pressed={selected}
+      aria-haspopup={onContextMenu ? 'menu' : undefined}
       onPointerDown={(event) => onPointerDown(event, person.id)}
       onClick={(event) => onClick(event, person.id)}
       onKeyDown={(event) => onKeyDown(event, person.id)}
+      onContextMenu={onContextMenu ? (event) => onContextMenu(event, person.id) : undefined}
     >
       <title>
         {person.label} · {person.sex.toLowerCase()} · {phenotypeLabel(person)}
@@ -364,6 +368,7 @@ export interface PedigreeNodesProps {
   onPointerDown: (event: PointerEvent<SVGGElement>, id: string) => void;
   onClick: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
   onKeyDown: (event: ReactKeyboardEvent<SVGGElement>, id: string) => void;
+  onContextMenu?: (event: ReactMouseEvent<SVGGElement>, id: string) => void;
 }
 
 /** Every person's node, drawn on top of the edges. */
@@ -384,6 +389,7 @@ export function PedigreeNodes({
   onPointerDown,
   onClick,
   onKeyDown,
+  onContextMenu,
 }: PedigreeNodesProps) {
   const conflictSet = new Set(showConflicts ? conflictIds : []);
   const personById = useMemo(() => new Map(persons.map((p) => [p.id, p])), [persons]);
@@ -419,6 +425,7 @@ export function PedigreeNodes({
             onPointerDown={onPointerDown}
             onClick={onClick}
             onKeyDown={onKeyDown}
+            onContextMenu={onContextMenu}
           />
         );
       })}

@@ -43,6 +43,10 @@ from the other.
 
 ## Solver design
 
+The formal specification of this model - the likelihood factorization, genotype spaces, founder
+priors, transmission, phenotype and marker likelihoods, model posterior and the explicit modelling
+boundaries - is in [math.md](math.md). This section describes how it is implemented.
+
 ### Genotype spaces
 
 | Mode | Male | Female | At risk |
@@ -75,24 +79,30 @@ The solver no longer walks every complete assignment. It builds a factor graph:
    nothing, so they are ordinary siblings.
 
 Genotype *states* are small integer indices in `Uint8Array`; probability tables
-are `Float64Array`. When the factor graph is a forest (no consanguinity loop and
-no couple with two or more children, which also closes a cycle through the
-shared parents; multiple partners are fine) a single upward and downward
-message pass gives every marginal at once:
+are `Float64Array`. The scalar `z` is computed by bucket elimination with a
+min-size variable order (the same elimination is exact on trees and loops). To
+get every marginal and the couple joint without one elimination per person, the
+same order is replayed symbolically to build a **clique tree** (junction tree):
 
-```
-L_parent(g) = ∏_kids Σ_gk P(kid | g) · L_kid(gk)
-```
+1. One clique per elimination step, carrying the union of the factors that
+   merge when its variable is removed, and connected to the clique that
+   eliminates the earliest variable of its separator (the running-intersection
+   property holds by construction).
+2. Each factor is assigned to one clique containing its scope and multiplied
+   into that clique's potential.
+3. One upward (collect) and one downward (distribute) message pass over the
+   clique tree produces every person's marginal and the couple joint at once.
 
-When the pedigree closes a loop, the same factors are eliminated one variable
-at a time (bucket elimination), which is exact for the cyclic case. The scalar
-`z` from either path is the marginal likelihood; posteriors are normalised by
-it. `validAssignments` is preserved by running a second elimination over the
-0/1 support of the factors, so it counts non-zero-weight assignments without
-visiting them.
+A factor forest is just the case where the cliques are tiny; a couple with two
+or more children closes a sibling 4-cycle in the raw factor graph, which only
+makes its cliques slightly larger instead of forcing per-person elimination.
+Consanguinity loops are exact too: the same elimination order supplies the
+clique tree. `validAssignments` is still preserved by running a second
+elimination over the 0/1 support of the factors, so it counts non-zero-weight
+assignments without visiting them.
 
 The reference engine (`web/src/engine/peeling.ts`) and the Rust core
-(`solver-core/src/peeling.rs`) implement the same two paths and are still
+(`solver-core/src/peeling/`) implement the same clique-tree path and are
 cross-checked on every fixture.
 
 ### Verdicts
@@ -182,7 +192,10 @@ engines write the same warning sentence.
 - **Exports.** `utils/export.ts` serialises the chart, rasterises PNG through a canvas, writes the
   schema-v1 JSON including explicit partner pairs, and writes a PED table. Import validates schema
   version, ids, parent references, parent cycles, partner pairs, sex values, and ranges before
-  replacing the current case.
+  replacing the current case. Printing uses a dedicated `PrintReport` section visible only on paper:
+  title/date/version, the clean unzoomed SVG captured just before printing, a six-model
+  verdict/posterior/Bayes-factor table, selected-person and offspring risk tables, and the generated
+  methods paragraph.
 
 ## Accessibility and safety
 
@@ -195,6 +208,39 @@ engines write the same warning sentence.
   leaves the browser: open tabs and saved charts live in localStorage (`utils/tabs.ts`,
   `utils/families.ts`), genomic calls and markers in IndexedDB (`genomics/store.ts`), and a
   record reaches disk only through an export the user asks for.
+
+## Product and design principles
+
+These are the lasting product and visual decisions; they replace the earlier
+internal `PRODUCT.md` and `DESIGN.md` notes.
+
+- **Local-first, no backend.** No network calls after assets load; no account, key, or remote
+  service is needed at runtime. Solver, storage, exports, and fonts are local (self-hosted Public
+  Sans and JetBrains Mono subsets). There is deliberately no analytics or CDN dependency.
+- **Epistemic honesty.** Observed and inferred states are never merged: unrecorded phenotypes stay
+  dashed/open, an empty chart reports "Not screened" and `—`, genomic cell statuses are named
+  (`Call`, `Low quality`, `No call`, `Not tested`, `Missing`), pedigree-implied and genotype-implied
+  kinship are shown side by side, and declared markers are described as independent observations of
+  one allele count, not a haplotype or phase-aware reading.
+- **Education, not diagnosis.** The footer carries the standing disclaimer, Bayes-factor wording
+  stays descriptive ("strongly less likely"), and the interface never implies a clinical
+  determination. The voice is precise, plain, and honest about limits.
+- **Desktop-first workbench.** The primary layout is a fixed three-column desktop shell: saved-chart
+  rail (`--rail-w`, 240px), chart workspace, and a 340px Inspector rail under a top bar. Breakpoints
+  at 1320/1120/840/460 keep narrower windows usable, but desktop is the portfolio target. Every
+  operation is keyboard operable (focusable SVG nodes with arrow-key nudging, `Ctrl+K` command
+  palette, visible focus rings, ARIA live regions for imports/errors/solver changes), with
+  `prefers-reduced-motion` and forced-colours support.
+- **Design system.** One `light-dark()` token block drives both themes and print forces the light
+  side: one botanical-green accent, three text roles (`--ink`, `--ink-soft`, `--muted`), three
+  hairline grades, a 4px spacing scale, 4/8/12px radii, and a six-step type ramp. Shapes carry
+  meaning before colour (square/circle/diamond for sex; filled/hollow/dashed/dot for phenotype;
+  dashed border for `TooComplex`), so the interface survives greyscale and forced-colours mode.
+  Surfaces are flat at rest; shadows belong only to floating menus, dialogs, and pressed states.
+- **Print is a layout.** The print stylesheet hides the interactive shell and shows the dedicated
+  report: light tokens forced, chart title/date/version, clean unzoomed pedigree SVG, six-model
+  verdict/posterior/Bayes-factor table, selected-person and offspring risk tables, and the generated
+  methods paragraph. Rows avoid page breaks and table heads repeat.
 
 ## Wasm boundary
 
@@ -244,63 +290,56 @@ pins both spellings.
 
 Peeling cost is driven by the size of the largest intermediate factor, not by
 `g^n`: the old 400,000-assignment cap is gone and large posteriors are no
-longer partial. A family tree peels in roughly linear time in the number of
-people (measured at ~28 ms for 50 people and ~140 ms for 120, all six models);
-a consanguinity loop raises the induced width and is the case to watch. This
-section makes the bounds precise, then the numerical limits.
+longer partial. A sibling family with no shared ancestry peels in roughly
+linear work in the number of people because its clique tree stays narrow
+(measured at 5.5 ms for a 10-person tree solve in the TypeScript engine and
+350.4 ms for 94, with the Wasm path faster still); a consanguinity loop raises
+the induced width and is the case to watch. This section makes the bounds
+precise, then the numerical limits.
 
 Write `N` for the number of people and `|G|` for the genotype states one person
 can take under one mode: 3 autosomal, up to 5 for an unknown-sex person in an
 X-linked mode (3 female + 2 male), 2 mitochondrial. `|G|` is a small constant
 independent of `N`; no bound here is `|G|^N`.
 
-### Tree peeling
+### Factor graph
 
 A base factor spans a person and their parents (at most 3 variables), a
 phenotype factor spans one, an MZ equality factor spans two. Building the graph
 costs `O(N·|G|³)` time and, worst case, `O(N·|G|³)` stored entries, since each
 person's base table can hold `|G|³`.
 
-When the factor graph is a forest, one upward and one downward message pass
-yields every marginal: `O(N)` directed edges, each factor→person message
-costing `O(|G|³)` (multiply the factor by the incoming messages, then sum out
-every remaining variable). That is `O(N·|G|³)` time and `O(N·|G|)` message
-space, exact for the pass because every message is computed once.
+### Bucket elimination and the clique tree
 
-### Variable elimination
+Both trees and consanguinity loops use the same bucket elimination: repeatedly
+pick the variable whose elimination creates the smallest table (minimum
+degree), multiply every factor containing it, and sum it out. Eliminating `v`
+leaves one table over the union `U(v)` of its factors' scopes, costing
+`O(|G|^{|U(v)|})` time and space. With `w = max_v (|U(v)| − 1)`, the induced
+width of the order the heuristic produced:
 
-A non-forest graph is solved by bucket elimination: repeatedly pick the
-variable whose elimination creates the smallest table (minimum degree),
-multiply every factor containing it, and sum it out. Eliminating `v` leaves one
-table over the union `U(v)` of its factors' scopes, costing `O(|G|^{|U(v)|})`
-time and space. With `w = max_v (|U(v)| − 1)`, the induced width of the order
-the heuristic produced:
-
-- time `O(N·|G|^{w+1})`;
-- space `O(N·|G|^{w+1})` worst case — at most `O(N)` pooled factors, each at
-  most `w+1` variables wide.
+- likelihood elimination: `O(N·|G|^{w+1})` time and `O(N·|G|^{w+1})` worst-case
+  space;
+- exact support count: one more elimination at the same bound, skipped by the
+  lean solve;
+- marginals and the couple joint: replaying the order as a clique tree and
+  running one collect and one distribute pass costs the same `O(N·|G|^{w+1})`
+  bound, instead of one full elimination per accumulated person.
 
 That is an upper bound for the order chosen, not a property of the pedigree:
 minimum degree is a heuristic and the graph's treewidth is at most `w`. The
-order search itself rescans the whole pool for every candidate, `O(N²)` per
-elimination in the worst case, a term this table bound does not include. A
-report accumulates every person's marginal, and on a non-forest graph each
-marginal is its own full elimination, so a whole solve is `O(N²·|G|^{w+1})`
-worst case (`O(N·|G|^{w+1} + N·|G|³)` when the graph is a forest: the `N`
-marginal queries collapse into one message pass, the likelihood elimination
-does not).
+order search keeps variable-to-factor adjacency lists, so scoring a candidate's
+union costs its degree rather than a rescan of the whole pool; discovering the
+candidates still scans the live pool once per step, `O(N²)` overhead across a
+solve (with `O(N)` live factors). That term is separate from and usually small
+beside the table arithmetic when `|G|^{w+1}` is large.
 
-Why 31 people in a chain-shaped loop beat 46 in a branching tree (full report,
-Wasm in-page `135.3 ms` vs `422.9 ms`; TypeScript `231.1 ms` vs `850.0 ms`,
-[benchmarks](benchmarks.md)): person count is not the cost. The loop is a chain
-with one local cycle, so its frontier — the live factors around the next
-elimination — stays a few variables wide. The tree fans out, keeping one live
-couple per pending branch, and every elimination pays for the whole pool. The
-loop does not win on table size either: measured on the two shapes, its largest
-intermediate table is the larger one (`81` vs `27` entries in the autosomal
-3-state space). It wins because the per-elimination work tracks the live pool,
-which the branching tree keeps wide, and the marginal pass runs one elimination
-per accumulated person.
+Person count and graph shape both matter: the 31-person chain-shaped loop still
+beats the 46-person branching tree on a full report (Wasm in-page `40.1 ms` vs
+`76.4 ms`; TypeScript `203.6 ms` vs `704.5 ms`, [benchmarks](benchmarks.md))
+because the loop's frontier and clique width stay small, while the branching
+tree has wider local cliques and its full report also runs conflict attribution.
+The cost tracks the induced width and the number of re-solves, not `N` alone.
 
 ### Numerical stability
 
@@ -358,13 +397,20 @@ approximate.
 Pedigrees of 30 or more people are solved in `engine/solver.worker.ts` and the report
 is applied through `requestAnimationFrame`, so the chart stays responsive. The
 worker returns the same report shape as the synchronous path. The leaner
-message for live sliders has landed: a config-only change on a pedigree of
-`WORKER_THRESHOLD` or more asks for `evaluatePedigreeLean` (`leanEligible` in
-`App.tsx`), the worker answers with each mode's status, log
-likelihood and the focused person's carrier risk only (`summariseReport` in
-`engine/solver.worker.ts`), coalescing a burst to at most one solve per frame
-with only the newest reply painting, and the full report catches up once the
-drag settles (the settle timer in `App.tsx`).
+message for live sliders calls a dedicated lean entry point: a config-only
+change on a pedigree of `WORKER_THRESHOLD` or more asks for
+`evaluatePedigreeLean` (`leanEligible` in `App.tsx`); the worker calls Wasm's
+`evaluate_pedigree_lean` (or `analyzePedigreeLean` in the reference engine)
+instead of solving the full report, returns each mode's status, log likelihood
+and focused person's carrier risk only, and coalesces a burst to at most one
+solve per frame with only the newest reply painting. The full report catches
+up once the drag settles (the settle timer in `App.tsx`).
+
+The lean solve skips conflict attribution, the support count (a separate
+`skipCounts` option in both peeling engines), leave-one-out evidence and the
+couple joint, while still computing the strict likelihood needed for an exact
+verdict. It is tested against the full report's summary on every teaching
+preset in both engines.
 
 ## Modelling decisions
 

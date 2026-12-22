@@ -174,7 +174,7 @@ the tests run without a Rust toolchain. After changing `solver-core/`, rebuild w
 2. Keep the change scoped. Solver changes should say which engine changed and show the parity
    check passing. UI changes should keep the existing accessibility behaviour (keyboard
    operation, visible focus, text labels beside colour) and the observed/inferred distinction
-   the app is built around (see [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md)).
+   the app is built around (see [docs/architecture.md](docs/architecture.md#product-and-design-principles)).
 3. Run the checks above locally. CI has three jobs: Web (typecheck, test, coverage, fixture diff,
    schema, build), Rust solver core (fmt, clippy, test, wasm target build), and Wasm bundle
    (build, committed-bundle diff, app build, Chrome checks).

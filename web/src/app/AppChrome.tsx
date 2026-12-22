@@ -3,7 +3,7 @@ import { PresetPicker } from '../components/PresetPicker';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { IconDownload, IconOpen, IconRedo, IconSearch, IconUndo, Logo } from '../components/icons';
 import type { Preset } from '../engine/presets';
-import type { Redaction } from '../repro/export';
+import { APP_VERSION, type Redaction } from '../repro/export';
 import type { FamilyTab } from '../utils/tabs';
 import type { ThemePreference } from '../utils/themePreference';
 import type { SolverBackend } from '../wasm/engine';
@@ -219,8 +219,8 @@ export function AppTopBar({
                     })
                   }
                 >
-                  Print / Save as PDF
-                  <span>paper layout, analysis included</span>
+                  Print / Save as PDF report
+                  <span>paper report, analysis included</span>
                 </button>
               </div>
             )}
@@ -271,7 +271,7 @@ export function AppFooter({ displayedEngine }: FooterProps) {
         {/* Which engine solved this run belongs next to the version, because it
             changes the numbers a reader is about to trust. */}
         <p className="footer-meta">
-          v0.1.0 · no telemetry ·{' '}
+          v{APP_VERSION} · no telemetry ·{' '}
           {displayedEngine === 'wasm'
             ? 'Wasm solver'
             : displayedEngine === 'typescript'

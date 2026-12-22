@@ -57,9 +57,14 @@ this is every capability, as the app implements it.
   long-press and drag the background to move the whole chart. A magnifier button still enters
   click-to-zoom mode, and inline controls show the level, zoom in/out, and reset.
 - **Exports** — publication-clean SVG, 2× PNG, round-trippable pedigree JSON (schema v1, includes
-  explicit partner pairs and twin links), and a 6-column tab-delimited PED table. PED has no twin
+  explicit partner pairs and twin links), a 6-column tab-delimited PED table, methods paragraph,
+  and reproducibility/redacted bundles. PED has no twin
   column, so a twin relationship is lost there; the JSON export is the round-tripping format.
   Import accepts the same JSON after validation.
+- **Print / Save as PDF report** — Export → *Print / Save as PDF report* prints a paper-only case
+  report: title, date and version; the clean unzoomed pedigree SVG; a six-model table with status,
+  posterior, log10 Bayes factor and conflicts; selected-person carrier risk and offspring risk;
+  and the generated methods paragraph.
 - **Accessibility** — keyboard-selectable nodes, visible focus rings, ARIA labels and live regions,
   a skip-free reading order, reduced-motion support, and a print stylesheet.
 - **Genomic records, kept beside the pedigree** — import CSV, TSV or VCF into IndexedDB and browse

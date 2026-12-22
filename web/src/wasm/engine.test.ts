@@ -15,11 +15,15 @@ import { DEFAULT_CONFIG } from '../types/genetics';
 import { normaliseReport } from './sanitise';
 import { at } from '../utils/at';
 
-const { evaluate } = vi.hoisted(() => ({ evaluate: vi.fn() }));
+const { evaluate, evaluateLean } = vi.hoisted(() => ({
+  evaluate: vi.fn(),
+  evaluateLean: vi.fn(),
+}));
 
 vi.mock('./generated/solver_core.js', () => ({
   default: vi.fn(async () => undefined),
   evaluate_pedigree: (payload: string) => evaluate(payload),
+  evaluate_pedigree_lean: (payload: string) => evaluateLean(payload),
 }));
 
 type Engine = typeof import('./engine');
@@ -111,6 +115,7 @@ function usableReport(logLikelihood: unknown = -1): unknown {
 
 beforeEach(() => {
   evaluate.mockReset();
+  evaluateLean.mockReset();
   FakeWorker.instances = [];
   vi.stubGlobal('Worker', FakeWorker);
 });
@@ -504,10 +509,22 @@ describe('the Wasm boundary', () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  it('projects the lean summary locally when no worker exists', async () => {
+  it('uses the Wasm lean summary locally when no worker exists', async () => {
     vi.stubGlobal('Worker', undefined);
     const engine = await freshEngine();
-    evaluate.mockReturnValue(JSON.stringify(usableReport(-3)));
+    evaluateLean.mockReturnValue(
+      JSON.stringify({
+        targetId: null,
+        modes: [
+          {
+            mode: 'AutosomalDominant',
+            status: 'Compatible',
+            logLikelihood: -3,
+            carrierRisk: null,
+          },
+        ],
+      }),
+    );
     const updates: { engine: string; modes: { logLikelihood: number }[] }[] = [];
     engine.evaluatePedigreeLean(input(), (next) => {
       updates.push(next);
@@ -516,6 +533,44 @@ describe('the Wasm boundary', () => {
     const update = at(updates, 0);
     expect(update.engine).toBe('wasm');
     expect(at(update.modes, 0).logLikelihood).toBe(-3);
+  });
+
+  it('turns a null lean likelihood into -Infinity over the Wasm boundary', async () => {
+    vi.stubGlobal('Worker', undefined);
+    const engine = await freshEngine();
+    evaluateLean.mockReturnValue(
+      JSON.stringify({
+        targetId: 'A',
+        modes: [
+          {
+            mode: 'AutosomalRecessive',
+            status: 'RuledOut',
+            logLikelihood: null,
+            carrierRisk: 0,
+          },
+        ],
+      }),
+    );
+    const updates: { targetId: string | null; modes: { logLikelihood: number }[] }[] = [];
+    engine.evaluatePedigreeLean(input({ target_individual_id: 'A' }), (next) => {
+      updates.push(next);
+    });
+    expect(at(at(updates, 0).modes, 0).logLikelihood).toBe(Number.NEGATIVE_INFINITY);
+  });
+
+  it('falls back to the reference lean engine when the Wasm lean summary is unusable', async () => {
+    vi.stubGlobal('Worker', undefined);
+    const engine = await freshEngine();
+    evaluateLean.mockReturnValue('{}');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const updates: { engine: string; modes: { logLikelihood: number }[] }[] = [];
+    engine.evaluatePedigreeLean(input(), (next) => {
+      updates.push(next);
+    });
+    expect(updates).toHaveLength(1);
+    expect(at(updates, 0).engine).toBe('typescript');
+    expect(at(at(updates, 0).modes, 0).logLikelihood).toBeTypeOf('number');
+    expect(warn).toHaveBeenCalled();
   });
 
   it('does not let an abandoned solve’s deadline terminate a newer solve', async () => {

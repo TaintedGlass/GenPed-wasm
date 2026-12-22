@@ -1,7 +1,17 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
+// One version string: package.json is the source, the build and the tests both
+// see it through __APP_VERSION__ instead of a hand-kept copy.
+const { version } = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+  },
   // Relative asset URLs, so the same build works at the domain root, under a
   // GitHub Pages project subpath (/genped-wasm/), and from the local preview
   // server - no per-deployment subpath to keep in sync. The app is a single

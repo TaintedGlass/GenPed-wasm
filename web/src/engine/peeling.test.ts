@@ -4,7 +4,8 @@
  * duplicate ids.
  */
 import { describe, expect, it } from 'vitest';
-import { peel, type PeelModel } from './peeling';
+import { buildCliqueTree, calibrateCliqueTree, peel, type PeelModel } from './peeling';
+import { at } from '../utils/at';
 import type { Person } from '../types/genetics';
 
 function person(id: string, sex: Person['sex'], patch: Partial<Person> = {}): Person {
@@ -140,6 +141,60 @@ describe('log-only evidence', () => {
     expect(result.marginalsNormalized).toBe(true);
     expect(result.marginals.get('p')?.get('A')).toBe(1);
     expect(result.marginals.get('p')?.get('a')).toBe(0);
+  });
+});
+
+describe('the two-pass clique tree', () => {
+  it('handles a nuclear family with three children in one collect + distribute run', () => {
+    // Two parents and three children: each child's transmission factor shares
+    // both parents, so the raw factor graph carries the sibling 4-cycle that
+    // made the old forest gate reject the family and fall back to one
+    // elimination per person.
+    const personCount = 5;
+    const card = [3, 3, 3, 3, 3];
+    const factors = [0, 1, 2, 3, 4].map((i) => ({
+      scope: [i],
+      table: new Float64Array(3).fill(1),
+    }));
+    for (let child = 2; child < personCount; child += 1) {
+      const table = new Float64Array(27);
+      // Scope [0, 1, child] with strides [9, 3, 1]: entry % 3 is the child.
+      for (let entry = 0; entry < table.length; entry += 1) table[entry] = 1 + (entry % 3);
+      factors.push({ scope: [0, 1, child], table });
+    }
+
+    const tree = buildCliqueTree(factors, card, personCount);
+    // Cyclomatic number of the person/factor graph: a forest has zero, the
+    // sibling 4-cycles give two.
+    const edges = factors.reduce((sum, factor) => sum + factor.scope.length, 0);
+    const nodes = personCount + factors.length;
+    expect(tree.components).toBe(1);
+    expect(edges + tree.components).toBeGreaterThan(nodes);
+    // One clique per person: a single calibration runs one collect and one
+    // distribute pass over the clique tree and returns every marginal.
+    expect(tree.cliques.length).toBe(personCount);
+
+    const calibration = calibrateCliqueTree(tree, factors, card, personCount, 8_000_000);
+    if (!calibration) throw new Error('the two-pass path must handle the sibling family');
+    expect(calibration.beliefs.length).toBe(personCount);
+
+    // The exact marginals: z = 3·3·(1+2+3)^3 = 1944; a parent's state sums
+    // over the other parent and every child (3·6^3 = 648); a child's is
+    // 3·3·(1+s)·6^2 = 324(1+s).
+    expect(at(calibration.componentZ, 0)).toBeCloseTo(1944, 9);
+    for (const parent of [0, 1]) {
+      expect([...at(calibration.beliefs, parent)]).toEqual([648, 648, 648]);
+    }
+    for (const child of [2, 3, 4]) {
+      expect([...at(calibration.beliefs, child)]).toEqual([324, 648, 972]);
+    }
+
+    // The couple joint comes from the same run when the pair shares a clique.
+    const withJoint = calibrateCliqueTree(tree, factors, card, personCount, 8_000_000, [0, 1]);
+    if (!withJoint?.joint) throw new Error('the couple shares a clique');
+    let jointTotal = 0;
+    for (const value of withJoint.joint.table) jointTotal += value;
+    expect(jointTotal).toBeCloseTo(1944, 9);
   });
 });
 

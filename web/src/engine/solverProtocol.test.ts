@@ -9,19 +9,28 @@ import { at } from '../utils/at';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createSolveHandler,
+  parseAdvisorRequest,
   parseSolveRequest,
+  solveAdvisor,
   summariseReport,
+  type LeanOutcome,
   type SolveOutcome,
   type SolveResponse,
 } from './solver.worker';
+import { analyzePedigree, analyzePedigreeLean } from './genetics';
+import { PRESETS } from './presets';
 import { DEFAULT_CONFIG, type AnalysisReport, type PedigreeInput } from '../types/genetics';
 import { modeStatusOf } from '../utils/modeStatus';
 
-const { evaluateWorker } = vi.hoisted(() => ({ evaluateWorker: vi.fn() }));
+const { evaluateWorker, evaluateLeanWorker } = vi.hoisted(() => ({
+  evaluateWorker: vi.fn(),
+  evaluateLeanWorker: vi.fn(),
+}));
 
 vi.mock('../wasm/generated/solver_core.js', () => ({
   default: vi.fn(async () => undefined),
   evaluate_pedigree: (payload: string) => evaluateWorker(payload),
+  evaluate_pedigree_lean: (payload: string) => evaluateLeanWorker(payload),
 }));
 
 const input: PedigreeInput = {
@@ -372,6 +381,7 @@ describe('solvePedigree at the Wasm boundary', () => {
 
   beforeEach(() => {
     evaluateWorker.mockReset();
+    evaluateLeanWorker.mockReset();
   });
 
   it('uses the Wasm module when it returns a usable report', async () => {
@@ -405,5 +415,292 @@ describe('solvePedigree at the Wasm boundary', () => {
     const outcome = await solvePedigree(input);
     expect(outcome.engine).toBe('typescript');
     expect(outcome.report.modes.length).toBe(6);
+  });
+
+  it('uses the Wasm lean export for a lean solve', async () => {
+    const { solvePedigreeLean } = await freshWorker();
+    evaluateLeanWorker.mockReturnValue(
+      JSON.stringify({
+        targetId: 'C',
+        modes: [
+          {
+            mode: 'AutosomalDominant',
+            status: 'RuledOut',
+            logLikelihood: null,
+            carrierRisk: 0.25,
+          },
+        ],
+      }),
+    );
+    const outcome = await solvePedigreeLean(input);
+    expect(outcome.engine).toBe('wasm');
+    expect(outcome.lean).toEqual({
+      targetId: 'C',
+      modes: [
+        {
+          mode: 'AutosomalDominant',
+          status: 'RuledOut',
+          logLikelihood: Number.NEGATIVE_INFINITY,
+          carrierRisk: 0.25,
+        },
+      ],
+    });
+    const payload = JSON.parse(evaluateLeanWorker.mock.calls.at(-1)![0] as string) as PedigreeInput;
+    expect(payload.schema_version).toBe(1);
+  });
+
+  it('falls back to the reference lean engine when the Wasm lean export is unusable', async () => {
+    const { solvePedigreeLean } = await freshWorker();
+    evaluateLeanWorker.mockReturnValue('{}');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const outcome = await solvePedigreeLean(input);
+    expect(outcome.engine).toBe('typescript');
+    expect(outcome.lean.modes).toHaveLength(6);
+    expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('analyzePedigreeLean', () => {
+  it('matches the full report summary for every preset', () => {
+    for (const preset of PRESETS) {
+      const presetInput: PedigreeInput = {
+        schema_version: 1,
+        persons: preset.persons,
+        config: preset.config,
+        target_individual_id: preset.probandId,
+      };
+      const expected = summariseReport(analyzePedigree(presetInput), preset.probandId);
+      expect(analyzePedigreeLean(presetInput), preset.id).toEqual(expected);
+    }
+  });
+
+  it('leaves the carrier risk absent without a focused person', () => {
+    const summary = analyzePedigreeLean({
+      schema_version: 1,
+      persons: at(PRESETS, 0).persons,
+      config: DEFAULT_CONFIG,
+    });
+    expect(summary.targetId).toBeNull();
+    expect(summary.modes.every((mode) => mode.carrierRisk === null)).toBe(true);
+  });
+});
+
+describe('lean requests use the direct lean solver', () => {
+  it('calls solveLean and replies with its summary, without a full solve', async () => {
+    const messages: SolveResponse[] = [];
+    const solve = vi.fn(async (): Promise<SolveOutcome> => ({
+      report: reportFixture(),
+      engine: 'wasm',
+    }));
+    const solveLean = vi.fn(
+      async (): Promise<LeanOutcome> => ({
+        lean: {
+          targetId: 'C',
+          modes: [
+            {
+              mode: 'AutosomalDominant',
+              status: 'Compatible',
+              logLikelihood: -1.25,
+              carrierRisk: 0.5,
+            },
+          ],
+        },
+        engine: 'wasm',
+      }),
+    );
+    const handle = createSolveHandler(
+      { postMessage: (message) => messages.push(message) },
+      { solve, solveLean, schedule: (callback) => callback() },
+    );
+
+    handle({ id: 7, input, lean: true });
+    await flush();
+
+    expect(solve).not.toHaveBeenCalled();
+    expect(solveLean).toHaveBeenCalledTimes(1);
+    expect(messages).toEqual([
+      {
+        id: 7,
+        engine: 'wasm',
+        lean: {
+          targetId: 'C',
+          modes: [
+            {
+              mode: 'AutosomalDominant',
+              status: 'Compatible',
+              logLikelihood: -1.25,
+              carrierRisk: 0.5,
+            },
+          ],
+        },
+      },
+    ]);
+  });
+});
+
+describe('parseAdvisorRequest', () => {
+  it('reads an advisor request', () => {
+    expect(
+      parseAdvisorRequest({ id: 3, input, mode: 'AutosomalDominant', candidates: ['M', 'C'] }),
+    ).toEqual({ id: 3, input, mode: 'AutosomalDominant', candidates: ['M', 'C'] });
+  });
+
+  it('rejects anything that is not an advisor request', () => {
+    expect(parseAdvisorRequest(null)).toBeNull();
+    expect(
+      parseAdvisorRequest({ id: 'three', input, mode: 'AutosomalDominant', candidates: [] }),
+    ).toBeNull();
+    expect(parseAdvisorRequest({ id: 3, mode: 'AutosomalDominant', candidates: [] })).toBeNull();
+    expect(
+      parseAdvisorRequest({
+        id: 3,
+        input: { persons: 'no' },
+        mode: 'AutosomalDominant',
+        candidates: [],
+      }),
+    ).toBeNull();
+    expect(parseAdvisorRequest({ id: 3, input, candidates: [] })).toBeNull();
+    expect(parseAdvisorRequest({ id: 3, input, mode: '', candidates: [] })).toBeNull();
+    expect(
+      parseAdvisorRequest({ id: 3, input, mode: 'AutosomalDominant', candidates: [1] }),
+    ).toBeNull();
+  });
+});
+
+describe('solveAdvisor', () => {
+  it('re-solves each candidate twice under the one requested model', async () => {
+    const solved: PedigreeInput[] = [];
+    const solve = async (next: PedigreeInput): Promise<SolveOutcome> => {
+      solved.push(next);
+      const affected = next.persons.find((person) => person.id === 'M')?.affected === true;
+      const report = reportFixture();
+      at(report.modes, 0).logLikelihood = affected ? -1 : -5;
+      return { report, engine: 'wasm' };
+    };
+    const outcome = await solveAdvisor(
+      { id: 4, input, mode: 'AutosomalDominant', candidates: ['M'] },
+      solve,
+    );
+
+    expect(solved).toHaveLength(2);
+    // Only the focused model is asked, so each solve is one mode, not six.
+    expect(solved.map((next) => next.target_modes)).toEqual([
+      ['AutosomalDominant'],
+      ['AutosomalDominant'],
+    ]);
+    expect(
+      solved.map((next) => next.persons.find((person) => person.id === 'M')?.affected),
+    ).toEqual([true, false]);
+    expect(outcome.engine).toBe('wasm');
+    expect(outcome.advisor.entries).toEqual([
+      {
+        id: 'M',
+        ifAffected: { status: 'Compatible', logLikelihood: -1 },
+        ifUnaffected: { status: 'Compatible', logLikelihood: -5 },
+      },
+    ]);
+  });
+});
+
+describe('advisor requests in createSolveHandler', () => {
+  it('answers with per-candidate readings, not a report', async () => {
+    const messages: SolveResponse[] = [];
+    const posted: PedigreeInput[] = [];
+    const handle = createSolveHandler(
+      { postMessage: (message) => messages.push(message) },
+      {
+        solve: async (next) => {
+          posted.push(next);
+          const affected = next.persons.find((person) => person.id === 'M')?.affected === true;
+          const report = reportFixture();
+          at(report.modes, 0).logLikelihood = affected ? -1 : -5;
+          return { report, engine: 'wasm' };
+        },
+        schedule: (callback) => callback(),
+      },
+    );
+
+    handle({ id: 5, input, mode: 'AutosomalDominant', candidates: ['M'] });
+    await flush();
+
+    expect(messages).toEqual([
+      {
+        id: 5,
+        engine: 'wasm',
+        advisor: {
+          entries: [
+            {
+              id: 'M',
+              ifAffected: { status: 'Compatible', logLikelihood: -1 },
+              ifUnaffected: { status: 'Compatible', logLikelihood: -5 },
+            },
+          ],
+        },
+      },
+    ]);
+    expect(messages[0]?.report).toBeUndefined();
+    expect(posted).toHaveLength(2);
+  });
+
+  it('coalesces a burst of advisor requests to the newest queued one', async () => {
+    const messages: SolveResponse[] = [];
+    const frames: (() => void)[] = [];
+    const resolvers: ((outcome: SolveOutcome) => void)[] = [];
+    const solve = vi.fn(
+      () =>
+        new Promise<SolveOutcome>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const handle = createSolveHandler(
+      { postMessage: (message) => messages.push(message) },
+      { solve, schedule: (callback) => frames.push(callback) },
+    );
+
+    handle({ id: 1, input, mode: 'AutosomalDominant', candidates: ['M'] });
+    handle({ id: 2, input, mode: 'AutosomalDominant', candidates: ['M'] });
+    // The queued first run is replaced before it starts.
+    expect(messages).toEqual([{ id: 1, superseded: true }]);
+    expect(frames).toHaveLength(1);
+    frames.shift()?.();
+    expect(solve).toHaveBeenCalledTimes(1);
+
+    // While 2 runs, a newer run waits for the next frame.
+    handle({ id: 3, input, mode: 'AutosomalDominant', candidates: ['M'] });
+    expect(frames).toHaveLength(0);
+    resolvers.shift()?.({ report: reportFixture(), engine: 'wasm' });
+    await flush();
+    resolvers.shift()?.({ report: reportFixture(), engine: 'wasm' });
+    await flush();
+    expect(messages.map((message) => message.id)).toEqual([1, 2]);
+    expect(at(messages, 1).advisor?.entries).toHaveLength(1);
+    expect(frames).toHaveLength(1);
+
+    frames.shift()?.();
+    expect(solve).toHaveBeenCalledTimes(3);
+    resolvers.shift()?.({ report: reportFixture(), engine: 'typescript' });
+    await flush();
+    resolvers.shift()?.({ report: reportFixture(), engine: 'typescript' });
+    await flush();
+    expect(at(messages, 2).id).toBe(3);
+    expect(at(messages, 2).engine).toBe('typescript');
+  });
+
+  it('reports an advisor solver failure against its request id', async () => {
+    const messages: SolveResponse[] = [];
+    const handle = createSolveHandler(
+      { postMessage: (message) => messages.push(message) },
+      {
+        solve: async () => {
+          throw new Error('boom');
+        },
+        schedule: (callback) => callback(),
+      },
+    );
+
+    handle({ id: 9, input, mode: 'AutosomalDominant', candidates: ['M'] });
+    await flush();
+
+    expect(messages).toEqual([{ id: 9, error: 'boom' }]);
   });
 });

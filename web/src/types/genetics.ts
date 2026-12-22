@@ -239,6 +239,22 @@ export interface ModeReport {
   } | null;
 }
 
+/** One mode's live summary: the verdict, the score and the focused person. */
+export interface LeanModeSummary {
+  mode: InheritanceMode;
+  status: ModeStatus;
+  logLikelihood: number;
+  /** The focused person's carrier risk under this mode, or null without one. */
+  carrierRisk: number | null;
+}
+
+/** The live-update projection of a solve: verdict, score and target risk. */
+export interface LeanReport {
+  /** The person the carrier risks belong to, when the request focused one. */
+  targetId: string | null;
+  modes: LeanModeSummary[];
+}
+
 /**
  * How much one person's phenotype favours each inheritance model, holding the
  * rest of the pedigree fixed.

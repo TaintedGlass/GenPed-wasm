@@ -613,6 +613,25 @@ pub struct ModeReport {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LeanModeSummary {
+    pub mode: InheritanceMode,
+    pub status: ModeStatus,
+    #[serde(deserialize_with = "null_as_neg_infinity")]
+    pub log_likelihood: f64,
+    /// The focused person's carrier risk under this mode, or `None`.
+    pub carrier_risk: Option<f64>,
+}
+
+/// The live-update projection of a report: verdict, score and target risk.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeanReport {
+    pub target_id: Option<String>,
+    pub modes: Vec<LeanModeSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModePosterior {
     pub mode: InheritanceMode,
     pub weight: f64,

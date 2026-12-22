@@ -12,6 +12,8 @@
 import type {
   AnalysisReport,
   InheritanceMode,
+  LeanModeSummary,
+  LeanReport,
   ModeReport,
   PedigreeInput,
   Person,
@@ -462,4 +464,57 @@ export function normaliseReport(report: WireAnalysisReport): AnalysisReport | nu
 
   }
   return { ...report, modes };
+}
+
+/**
+ * Check and normalise a lean summary crossing the boundary.
+ *
+ * The same contract as `normaliseReport`: JSON writes an impossible model's
+ * -Infinity as `null`, so turn it back; any other non-finite likelihood or
+ * carrier risk, an unknown mode or status, or a malformed target id refuses
+ * the summary and lets the reference engine answer instead.
+ */
+export function normaliseLeanReport(
+  report: unknown,
+  fallbackTargetId: string | null = null,
+): LeanReport | null {
+  if (!report || typeof report !== "object") return null;
+  const candidate = report as Record<string, unknown>;
+  const targetId =
+    candidate.targetId === undefined ? fallbackTargetId : candidate.targetId;
+  if (targetId !== null && typeof targetId !== "string") return null;
+  if (!Array.isArray(candidate.modes)) return null;
+  const modes: LeanModeSummary[] = [];
+  for (const entry of candidate.modes) {
+    if (!entry || typeof entry !== "object") return null;
+    const mode = entry as Record<string, unknown>;
+    if (!KNOWN_MODES.has(mode.mode)) return null;
+    if (!KNOWN_STATUSES.has(mode.status)) return null;
+    let logLikelihood: number;
+    if (mode.logLikelihood === null) {
+      logLikelihood = Number.NEGATIVE_INFINITY;
+    } else if (
+      typeof mode.logLikelihood !== "number" ||
+      Number.isNaN(mode.logLikelihood) ||
+      mode.logLikelihood === Number.POSITIVE_INFINITY
+    ) {
+      return null;
+    } else {
+      logLikelihood = mode.logLikelihood;
+    }
+    const carrierRisk = mode.carrierRisk;
+    if (
+      carrierRisk !== null &&
+      (typeof carrierRisk !== "number" || !Number.isFinite(carrierRisk))
+    ) {
+      return null;
+    }
+    modes.push({
+      mode: mode.mode as InheritanceMode,
+      status: mode.status as LeanModeSummary["status"],
+      logLikelihood,
+      carrierRisk: carrierRisk as number | null,
+    });
+  }
+  return { targetId, modes };
 }

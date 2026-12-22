@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { type Person } from '../types/genetics';
 import { type MarkerOverlay } from '../types/genomics';
 import {
@@ -17,6 +17,8 @@ import { IconSearch, IconZoomIn, IconZoomOut } from './icons';
 import { PedigreeEdges } from './canvas/PedigreeEdges';
 import { PedigreeNodes } from './canvas/PedigreeNodes';
 import { useCanvasPanZoom } from './canvas/useCanvasPanZoom';
+import { NodeContextMenu, type NodeMenuAction, type NodeMenuState } from './canvas/NodeContextMenu';
+import { registerCanvasReveal } from './canvas/canvasReveal';
 
 interface Props {
   persons: Person[];
@@ -39,6 +41,12 @@ interface Props {
    * dataset", which is a different state from a no-call and is labelled as such.
    */
   markerOverlay?: MarkerOverlay | null;
+  /**
+   * What the node context menu's actions do. The canvas owns the menu and its
+   * vocabulary; the app owns the edits, so this maps each action onto the same
+   * functions the inspector uses. Absent keeps the browser's native menu.
+   */
+  onNodeAction?: (action: NodeMenuAction, person: Person) => void;
 }
 
 const ZOOM_STEP = 1.35;
@@ -143,6 +151,7 @@ export function PedigreeCanvas({
   zoomMode: externalZoomMode,
   onZoomModeChange,
   markerOverlay = null,
+  onNodeAction,
 }: Props) {
   // The drawing follows the theme: same tokens as the stylesheet, read here
   // because an SVG attribute cannot inherit a CSS variable.
@@ -166,6 +175,33 @@ export function PedigreeCanvas({
   });
   const box = sheet ?? frozenFit;
 
+  /**
+   * The node menu: which person, and where it was asked to appear.
+   *
+   * The trigger is the node the menu opened from, so closing restores focus
+   * there (the menu is portalled and unmounts on close). Without an
+   * `onNodeAction` there is nothing to offer, so the opener stays undefined
+   * and the browser's native menu is left alone.
+   */
+  const [nodeMenu, setNodeMenu] = useState<NodeMenuState | null>(null);
+  const menuTrigger = useRef<HTMLElement | null>(null);
+  const menuPerson = nodeMenu
+    ? persons.find((person) => person.id === nodeMenu.personId) ?? null
+    : null;
+  const closeNodeMenu = () => setNodeMenu(null);
+  const onNodeMenu = onNodeAction
+    ? (personId: string, anchor: Point, trigger: SVGGElement | null) => {
+        // The menu's shared keyboard hook types its trigger as an HTMLElement;
+        // a pedigree node is an SVGGElement, which focuses the same way, so
+        // the cast is only about the DOM interface, never the behaviour.
+        menuTrigger.current = trigger as unknown as HTMLElement;
+        // The menu's actions act on the selected person, the same person the
+        // inspector edits, so opening the menu selects its node.
+        onSelect(personId);
+        setNodeMenu({ personId, x: anchor.x, y: anchor.y });
+      }
+    : undefined;
+
   const {
     positions,
     frame,
@@ -185,6 +221,8 @@ export function PedigreeCanvas({
     onNodePointerDown,
     onNodeClick,
     onNodeKeyDown,
+    onNodeContextMenu,
+    revealPerson,
     changeZoom,
     resetZoom,
     fitZoom,
@@ -197,9 +235,21 @@ export function PedigreeCanvas({
     svgRef,
     onSelect,
     onMove,
+    onNodeMenu,
     externalZoomMode,
     onZoomModeChange,
   });
+
+  /**
+   * Jump requests from the palette: the canvas registers here while mounted,
+   * and `revealPerson` re-centres the viewport on the named person.
+   */
+  const revealRef = useRef(revealPerson);
+  revealRef.current = revealPerson;
+  useEffect(
+    () => registerCanvasReveal((personId) => revealRef.current(personId)),
+    [],
+  );
 
   const generations = useMemo(() => computeGenerations(persons), [persons]);
   const maxGen = persons.length ? Math.max(...persons.map((p) => generations.get(p.id) ?? 0)) : 0;
@@ -319,7 +369,7 @@ export function PedigreeCanvas({
         data-chart-box={`${box.x} ${box.y} ${box.width} ${box.height}`}
         preserveAspectRatio="xMidYMid meet"
         role="group"
-        aria-label="Pedigree chart on a finite sheet. Scroll to zoom, hold and drag to pan. The arrow buttons under the chart add a row or column. Tab reaches the chart once, arrow keys move between individuals, Enter selects, Shift+arrow nudges the person."
+        aria-label="Pedigree chart on a finite sheet. Scroll to zoom, hold and drag to pan. The arrow buttons under the chart add a row or column. Tab reaches the chart once, arrow keys move between individuals, Enter selects, Shift+arrow nudges the person, and Shift+F10 opens a person's actions."
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -408,8 +458,20 @@ export function PedigreeCanvas({
         onPointerDown={onNodePointerDown}
         onClick={onNodeClick}
         onKeyDown={onNodeKeyDown}
+        onContextMenu={onNodeAction ? onNodeContextMenu : undefined}
       />
     </svg>
+
+    <NodeContextMenu
+      menu={nodeMenu}
+      person={menuPerson}
+      onClose={closeNodeMenu}
+      onAction={(action, person) => {
+        closeNodeMenu();
+        onNodeAction?.(action, person);
+      }}
+      triggerRef={menuTrigger}
+    />
 
       {persons.length > 0 && (
         <div className="zoom-controls chart-zoom" role="group" aria-label="Zoom controls">

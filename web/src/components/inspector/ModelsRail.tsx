@@ -71,7 +71,15 @@ export function ModelsRail({
   const [advisorBusy, setAdvisorBusy] = useState(false);
   /** A failed advisor run, shown in the advisor panel (FIX-C 4). */
   const [advisorError, setAdvisorError] = useState<string | null>(null);
-  const advisorTimeout = useRef<number | null>(null);
+  /**
+   * The advisor run in flight, by number.
+   *
+   * Every new run and every change of the question bumps it, so an answer that
+   * arrives for an older question is dropped instead of written over the panel
+   * of the current one. The worker keeps its own request ids; this is the UI's
+   * half of the same cancellation.
+   */
+  const advisorRun = useRef(0);
 
   useEffect(() => {
     if (fromDetail.current) {
@@ -82,46 +90,45 @@ export function ModelsRail({
   }, [focusedMode, selected?.id]);
 
   // --- Finding 4 + 6: one advisor run at a time, dropped when inputs move ---
-  // The pending run is cleared when its inputs change or the rail unmounts,
-  // so a solve started for an older chart can never write its answer over
-  // the panel of the current one. `couples` is an input because the advisor
-  // passes it to every re-solve.
+  // The pending run is invalidated when its inputs change or the rail
+  // unmounts, so a solve started for an older chart can never write its answer
+  // over the panel of the current one. `couples` is an input because the
+  // advisor passes it to every re-solve.
   useEffect(() => {
+    advisorRun.current += 1;
     setAdvisor(null);
     setAdvisorError(null);
     setAdvisorBusy(false);
     return () => {
-      if (advisorTimeout.current !== null) {
-        window.clearTimeout(advisorTimeout.current);
-        advisorTimeout.current = null;
-      }
+      advisorRun.current += 1;
     };
   }, [focusedMode, persons, couples, config, markerEvidence]);
 
   const runAdvisor = () => {
-    if (advisorTimeout.current !== null) window.clearTimeout(advisorTimeout.current);
+    const run = (advisorRun.current += 1);
     setAdvisorBusy(true);
     setAdvisorError(null);
-    // Let the busy label paint before the synchronous solves.
-    advisorTimeout.current = window.setTimeout(() => {
-      advisorTimeout.current = null;
-      try {
-        setAdvisor(
-          phenotypeAdvisor(persons, couples, config, focusedMode, {
-            marker_evidence: markerEvidence ?? null,
-          }),
-        );
-      } catch (error) {
+    // The solves run in the solver worker, so this click returns immediately
+    // and the chart keeps handling input while the answer is computed.
+    void phenotypeAdvisor(persons, couples, config, focusedMode, {
+      marker_evidence: markerEvidence ?? null,
+    })
+      .then((suggestions) => {
+        if (run !== advisorRun.current) return;
+        setAdvisor(suggestions);
+      })
+      .catch((error: unknown) => {
         // A throwing solve must say so in the panel, not only in the console
         // (FIX-C 4): the busy flag clears either way (finally below).
+        if (run !== advisorRun.current) return;
         console.warn('The phenotype advisor failed.', error);
         setAdvisorError(
           'Scoring failed, so no suggestion was computed. The chart and model above are unchanged; try again.',
         );
-      } finally {
-        setAdvisorBusy(false);
-      }
-    }, 0);
+      })
+      .finally(() => {
+        if (run === advisorRun.current) setAdvisorBusy(false);
+      });
   };
 
   const selectFromDetail = (id: string) => {

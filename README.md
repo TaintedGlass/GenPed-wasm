@@ -1,5 +1,7 @@
 # GenPed — pedigree workbench
 
+<!-- Live demo: add the GitHub Pages URL here once the remote is set and the first Pages deploy completes. -->
+
 ![GenPed focusing a ruled-out model: the conflict ring on the chart, then the explanation](docs/img/conflict-attribution.gif)
 
 Draw a family, mark phenotypes, and interrogate six Mendelian inheritance models
@@ -16,35 +18,55 @@ Pedigree likelihood software is either a command-line package
 the same inference in a browser tab: no install, no account, no upload, and it
 says why a model fails instead of only that it does.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React desktop UI<br/>Pedigree · Genomics · Inheritance"]
+  Worker["Solver Worker<br/>full + lean solves, coalesced"]
+  Wasm["Rust/Wasm peeling core<br/>clique tree + variable elimination"]
+  TS["TypeScript reference engine<br/>fallback and parity check"]
+  Store[("IndexedDB<br/>genomic datasets")]
+  Validate["Independent validation<br/>Python enumerator · R pedprobr"]
+
+  UI --> Worker
+  UI --> Store
+  UI -->|no worker / module fallback| TS
+  Worker --> Wasm
+  Worker -->|Wasm unavailable| TS
+  Wasm -. shared fixtures .-> TS
+  TS -. external cross-checks .-> Validate
+```
+
 ## Numbers
 
-Median of 3 runs, one full report (conflict attribution included), one affected
+Median of 5 runs, one full report (conflict attribution included), one affected
 person so the attribution actually runs. `solve` is the six-mode inference
-alone. Loop pedigrees close a first-cousin mating, so the solver takes its
-variable-elimination path instead of tree peeling. Reproduce with
-`cd web && bun scripts/bench.mjs` for the native numbers and
-`bun scripts/bench-browser.mjs` for the Wasm-in-Chrome table; method and the
-raw tables in [docs/benchmarks.md](docs/benchmarks.md).
+alone. Loop pedigrees close a first-cousin mating, so they exercise the wider
+clique-tree path. Reproduce with
+`cd web && bun scripts/bench.mjs --runs 5` for the native numbers and
+`bun scripts/bench-browser.mjs --runs 5` for the Wasm-in-Chrome table; method
+and the raw tables in [docs/benchmarks.md](docs/benchmarks.md).
 
 | shape | people | loop | TS solve (ms) | TS full (ms) | Rust native full (ms) |
 |---|---:|:---:|---:|---:|---:|
-| tree | 10 | no | 10.1 | 16.2 | 16.8 |
-| tree | 22 | no | 70.3 | 154.0 | 73.8 |
-| tree | 46 | no | 513.1 | 1139.4 | 525.7 |
-| tree | 94 | no | 5090.1 | 12571.6 | 5147.0 |
-| loop | 11 | yes | 20.3 | 29.2 | 17.6 |
-| loop | 19 | yes | 45.9 | 82.6 | 55.6 |
-| loop | 31 | yes | 163.8 | 354.0 | 164.7 |
+| tree | 10 | no | 5.5 | 17.7 | 6.7 |
+| tree | 22 | no | 18.0 | 106.6 | 24.5 |
+| tree | 46 | no | 68.0 | 892.3 | 98.2 |
+| tree | 94 | no | 350.4 | 9003.1 | 404.6 |
+| loop | 11 | yes | 5.8 | 27.1 | 9.0 |
+| loop | 19 | yes | 14.8 | 78.1 | 17.1 |
+| loop | 31 | yes | 18.9 | 224.9 | 37.4 |
 
 The native numbers include process start-up and the JSON round trip, so on
-small pedigrees they mostly measure the process, not the solver; at the
-largest tree the Rust solver is still about 2.4x faster than the TypeScript
-engine. The Wasm build the app actually runs in the browser is timed too:
-about 2x faster than the TypeScript engine in-page. At 30+ people
-(`WORKER_THRESHOLD`) a solve is handed to a Web Worker instead: that costs
-wall-clock time (884.0 ms vs 422.9 ms at 46 people, 9,462.0 ms vs 4,897.9 ms
-at 94, about twice the in-page Wasm time) in exchange for keeping the UI
-responsive while a large pedigree solves. See
+small pedigrees they mostly measure the process, not the solver; at the largest
+tree the Rust solver is about 22x faster than the TypeScript full report. The
+Wasm build the app actually runs in the browser is timed too: in-page Wasm is
+about 3x faster than the TypeScript engine on the smallest pedigrees and 5-17x
+on the larger shapes in this run. At 30+ people (`WORKER_THRESHOLD`) a solve is
+handed to a Web Worker instead: that costs wall-clock time (204.8 ms vs 76.4 ms
+at 46 people, 849.5 ms vs 409.1 ms at 94, about 2-3x the in-page Wasm time) in
+exchange for keeping the UI responsive while a large pedigree solves. See
 [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Screenshots
@@ -87,11 +109,12 @@ launches everything with a double-click.
 The app deploys to GitHub Pages through `.github/workflows/pages.yml`, which
 builds `web/` and publishes it once CI succeeds on `master` (or on manual
 dispatch). The one repository setting it needs: **Settings → Pages → Source:
-GitHub Actions**.
+GitHub Actions**. Once the first deploy completes, add the live URL under the
+title (the file has a comment marking the spot).
 
 ## Evidence
 
-- **1,268 web tests** (82 files) and **115 Rust tests** (11 suites), plus
+- **1,316 web tests** (87 files) and **118 Rust tests** (11 suites), plus
   clippy/fmt/coverage gates and headless-Chrome interaction checks in CI.
 - **Two engines, cross-checked**: the TypeScript reference engine and the
   Rust/Wasm solver agree on every fixture, every build.
@@ -114,6 +137,7 @@ independent enumerator and closed forms only; MERLIN and LINKAGE were not run.
 
 - [docs/features.md](docs/features.md) — the full feature inventory
 - [docs/architecture.md](docs/architecture.md) — solver design, assumptions, and the [complexity & numerical stability](docs/architecture.md#complexity--numerical-stability) analysis
+- [docs/math.md](docs/math.md) — the formal model specification: likelihood factorization, genotype spaces, priors, transmission, evidence, Bayes factors, and references
 - [docs/cli.md](docs/cli.md) — the headless solver and its exit codes
 - [docs/external-validation.md](docs/external-validation.md) — the independent check
 - [docs/validation-cases.md](docs/validation-cases.md) — hand-solved regression cases
@@ -131,7 +155,8 @@ independent loci (linkage equilibrium): a genotype's allele order is
 canonicalised, so `A|G` and `G|A` are the same stored call, and no phase is
 carried across markers. No linkage, polygenic effects, imprinting, or
 mosaicism. A couple is a man and a woman; unknown sex may partner with anyone.
-The full list is in [docs/architecture.md](docs/architecture.md).
+The full list is in [docs/architecture.md](docs/architecture.md), and the formal
+formulation with its references is in [docs/math.md](docs/math.md).
 
 ## Intended use
 

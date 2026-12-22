@@ -7,11 +7,15 @@
  * support, a blocked fetch, a mismatched build — the app falls back to the
  * reference engine and says so, rather than showing nothing.
  */
-import { analyzePedigree as analyzeWithTypeScript } from '../engine/genetics';
+import { analyzePedigree as analyzeWithTypeScript, analyzePedigreeLean } from '../engine/genetics';
 import type { LeanReport, SolveRequest, WorkerEngine } from '../engine/solver.worker';
-import { MODES, type AnalysisReport, type PedigreeInput } from '../types/genetics';
-import { isUsableReport, normaliseReport, sanitiseInput } from './sanitise';
-import { modeStatusOf } from '../utils/modeStatus';
+import { type AnalysisReport, type PedigreeInput } from '../types/genetics';
+import {
+  isUsableReport,
+  normaliseLeanReport,
+  normaliseReport,
+  sanitiseInput,
+} from './sanitise';
 
 export type SolverBackend = 'wasm' | 'typescript' | 'loading';
 
@@ -20,6 +24,7 @@ interface WasmModule {
     unknown
   >;
   evaluate_pedigree: (payload: string) => string;
+  evaluate_pedigree_lean: (payload: string) => string;
 }
 
 let backend: SolverBackend = 'loading';
@@ -61,43 +66,6 @@ export async function loadSolver(): Promise<SolverBackend> {
     return backend;
   })();
   return loading;
-}
-
-const LEAN_MODES: ReadonlySet<unknown> = new Set(MODES.map((mode) => mode.id));
-// The ModeStatus union: a status becomes a label and a summary line.
-const LEAN_STATUSES: ReadonlySet<unknown> = new Set([
-  'Compatible',
-  'RuledOut',
-  'PossibleWithIncompletePenetranceOrDeNovo',
-  'TooComplex',
-]);
-
-/**
- * A lean summary the UI can paint.
- *
- * The summary crosses the worker boundary like a full report, so it is checked
- * the same way: a stale module must not paint an unknown mode or status, a NaN
- * likelihood, or a non-finite carrier risk onto the live report. -Infinity is a
- * legitimate likelihood for a ruled-out model; NaN and +Infinity are not.
- */
-function isUsableLean(lean: unknown): lean is LeanReport {
-  if (!lean || typeof lean !== 'object') return false;
-  const candidate = lean as Partial<LeanReport>;
-  if (candidate.targetId !== null && typeof candidate.targetId !== 'string') return false;
-  return (
-    Array.isArray(candidate.modes) &&
-    candidate.modes.every(
-      (mode) =>
-        mode &&
-        LEAN_MODES.has(mode.mode) &&
-        LEAN_STATUSES.has(mode.status) &&
-        typeof mode.logLikelihood === 'number' &&
-        !Number.isNaN(mode.logLikelihood) &&
-        mode.logLikelihood !== Number.POSITIVE_INFINITY &&
-        (mode.carrierRisk === null ||
-          (typeof mode.carrierRisk === 'number' && Number.isFinite(mode.carrierRisk))),
-    )
-  );
 }
 
 /**
@@ -238,8 +206,9 @@ function getSolverWorker(): Worker | null {
         // Lean requests are coalesced inside the worker, so a reply for an
         // older position is already stale: only the newest id paints.
         if (id === latestLeanId) {
-          if (isUsableLean(lean)) {
-            leanCallback?.({ engine: engine ?? 'typescript', ...lean });
+          const normalised = normaliseLeanReport(lean);
+          if (normalised) {
+            leanCallback?.({ engine: engine ?? 'typescript', ...normalised });
           } else {
             console.warn(
               'The lean solver returned a summary in an unexpected shape; waiting for the full solve.',
@@ -444,33 +413,30 @@ let latestLeanId = 0;
 let leanCallback: ((update: LeanUpdate) => void) | null = null;
 
 /**
- * The lean projection used when there is no worker to ask.
+ * The lean projection when there is no worker to ask.
  *
- * Mirrors the worker's `summariseReport`: the same fields from the same
- * report, so a listener cannot tell which side answered.
+ * Uses the Wasm module's lean export when it is healthy, then the TypeScript
+ * reference engine's matching lean path. Either answer is the same shape the
+ * worker would post back.
  */
-function summariseLocally(
-  report: AnalysisReport,
-  targetId: string | null | undefined,
-): LeanReport {
-  return {
-    targetId: targetId ?? null,
-    modes: report.modes.map((mode) => {
-      const focused =
-        targetId == null
-          ? undefined
-          : mode.target?.id === targetId
-            ? mode.target
-            : mode.individuals.find((person) => person.id === targetId);
-      return {
-        mode: mode.mode,
-        status: modeStatusOf(mode),
-        // Already normalised: the report carries a number, never the wire's null.
-        logLikelihood: mode.logLikelihood,
-        carrierRisk: focused ? focused.carrierRisk : null,
-      };
-    }),
-  };
+function leanLocally(input: PedigreeInput): LeanUpdate {
+  if (backend === 'wasm' && module) {
+    try {
+      const raw = JSON.parse(
+        module.evaluate_pedigree_lean(JSON.stringify(sanitiseInput(input))),
+      ) as unknown;
+      const lean = normaliseLeanReport(raw, input.target_individual_id ?? null);
+      if (lean) return { engine: 'wasm', ...lean };
+      console.warn(
+        'The lean solver returned a summary in an unexpected shape; using the reference engine.',
+      );
+    } catch (error) {
+      console.warn('The lean solver failed; using the reference engine.', error);
+    }
+    backend = 'typescript';
+    module = null;
+  }
+  return { engine: 'typescript', ...analyzePedigreeLean(input) };
 }
 
 /**
@@ -478,8 +444,8 @@ function summariseLocally(
  *
  * The worker coalesces a burst of calls to at most one solve per frame and
  * only the newest reply reaches `onUpdate`, so a caller may fire this on every
- * slider event. Without a worker the pedigree is solved here and the same
- * summary is projected from the full report.
+ * slider event. Without a worker the pedigree is solved here through the lean
+ * solver path and the same summary is passed to `onUpdate`.
  */
 export function evaluatePedigreeLean(
   input: PedigreeInput,
@@ -491,8 +457,7 @@ export function evaluatePedigreeLean(
     // summary is an optimisation on the way to the full solve: a failure must
     // not escape into the caller's effect and take the chart down with it.
     try {
-      const summary = summariseLocally(evaluatePedigree(input), input.target_individual_id);
-      onUpdate({ engine: solverBackend(), ...summary });
+      onUpdate(leanLocally(input));
     } catch (error) {
       console.warn('The lean solver failed; the full solve will follow.', error);
     }

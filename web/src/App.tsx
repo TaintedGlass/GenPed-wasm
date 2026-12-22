@@ -1,34 +1,4 @@
 import { useRef } from 'react';
-import {
-  clearEndedSessionWindows,
-  coalesce,
-  configHistoryKey,
-  endHistorySessionKey,
-  endMoveSessions,
-  keyupEndsMoveSession,
-  openTabHistories,
-} from './app/history';
-import {
-  activeTabAfterMerge,
-  detachedAfterFamilyDelete,
-  nextSyncedTabIds,
-  shouldArmMergeSuppression,
-  storeReadProtected,
-  tabsMergeWriteBackSuppressed,
-  tabsWriteEndsSuppression,
-} from './app/tabSync';
-import {
-  importedChartFingerprint,
-  importedPersonRefusal,
-  MAX_IMPORTED_PERSONS,
-  quickAddPersonRefusal,
-  sameImportedContent,
-} from './app/importChart';
-import {
-  isTextEntryTarget,
-  mayTogglePalette,
-} from './app/dom';
-import { personPatchChanges } from './app/people';
 import { useHistoryStore } from './app/useHistoryStore';
 import { useLinkState } from './app/useLinkState';
 import { usePersistenceNotices } from './app/usePersistenceNotices';
@@ -53,6 +23,7 @@ import { usePaletteCommands } from './app/usePaletteCommands';
 import { AppTopBar } from './app/AppChrome';
 import { AppDialogs } from './app/AppDialogs';
 import { AppShell } from './app/AppShell';
+import { PrintReport } from './components/PrintReport';
 import { useWorkbenchLeases } from './app/useWorkbenchLeases';
 import { useTabsStore } from './app/useTabsStore';
 import { useWorkspaceBackup } from './app/useWorkspaceBackup';
@@ -66,37 +37,6 @@ import type { DeclaredMarker } from './genomics/declaredEvidence';
 import {
   isTabDirty,
 } from './utils/tabs';
-
-// The selector-string escape lives in `utils/selector` so components can
-// use it without importing the App; re-exported here for its existing tests.
-export { attrSelector, familySelector } from './utils/selector';
-
-// The shell's pure helpers moved under `app/`; re-exported here for their
-// existing tests, which import them from the shell.
-export {
-  activeTabAfterMerge,
-  clearEndedSessionWindows,
-  coalesce,
-  configHistoryKey,
-  detachedAfterFamilyDelete,
-  endHistorySessionKey,
-  endMoveSessions,
-  importedChartFingerprint,
-  importedPersonRefusal,
-  isTextEntryTarget,
-  keyupEndsMoveSession,
-  MAX_IMPORTED_PERSONS,
-  mayTogglePalette,
-  nextSyncedTabIds,
-  openTabHistories,
-  personPatchChanges,
-  quickAddPersonRefusal,
-  sameImportedContent,
-  shouldArmMergeSuppression,
-  storeReadProtected,
-  tabsMergeWriteBackSuppressed,
-  tabsWriteEndsSuppression,
-};
 
 export default function App() {
   const shell = useShellUi();
@@ -369,6 +309,22 @@ export default function App() {
     patchTab,
     setNotice,
   });
+  /**
+   * Start link mode from a person's context menu: that person is the source,
+   * so the next click picks whom to link them to. Selection follows the source
+   * so the inspector edits the same person the menu opened on.
+   */
+  const beginLinkFrom = (personId: string) => {
+    setLinking(true);
+    setLinkSource(personId);
+    setLinkTarget(null);
+    if (activeTabId) patchTab(activeTabId, { selectedId: personId });
+    const person = persons.find((p) => p.id === personId);
+    setNotice({
+      text: `${person?.label ?? 'Person'} selected. Click a second person, or add a child of one parent.`,
+      kind: 'ok',
+    });
+  };
 
   const { beginTitleEdit, commitTitleEdit, cancelTitleEdit } = useTitleEditor({
     activeTab,
@@ -577,6 +533,7 @@ export default function App() {
         activeTabId={activeTabId}
         addChildOfSingleParent={addChildOfSingleParent}
         addPerson={addPerson}
+        beginLinkFrom={beginLinkFrom}
         beginTitleEdit={beginTitleEdit}
         cancelLink={cancelLink}
         cancelTitleEdit={cancelTitleEdit}
@@ -706,6 +663,21 @@ export default function App() {
         restoreError={workspaceBackup.restoreError}
         cancelRestore={workspaceBackup.cancelRestore}
         confirmRestore={() => void workspaceBackup.confirmRestore()}
+      />
+
+      <PrintReport
+        title={activeTab?.title ?? 'Untitled chart'}
+        report={report}
+        persons={persons}
+        selected={selected}
+        config={config}
+        dataset={genomics.dataset}
+        evidence={{
+          evidence: evidence.requests,
+          dosages: evidence.tables,
+          records: evidence.recordsByRequest,
+        }}
+        svgRef={svgRef}
       />
     </div>
   );

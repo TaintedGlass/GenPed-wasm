@@ -16,6 +16,37 @@ import { modeStatusOf } from '../utils/modeStatus';
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturesPath = resolve(here, '../../../solver-core/tests/fixtures.json');
 
+/**
+ * Round every computed float to 12 significant digits before serialising.
+ *
+ * The Rust cross-check compares floats with an absolute tolerance of `1e-9`
+ * (`solver-core/tests/cross_check.rs`). Last-ulp noise between runs - about
+ * `5.6e-16` even after the peeling rewrite - is meaningless at that tolerance
+ * but churns this generated file and fails the CI `git diff --exit-code`.
+ * Twelve significant digits keeps each value within `5e-13` of the computed
+ * one for probabilities (at most 1) and `5e-11` for the largest
+ * log-likelihood (~28), both far inside `1e-9`. It cannot hide a real
+ * regression either: two values that differ by `1e-9` or more - any
+ * difference the cross-check would reject - are at least a thousand rounding
+ * steps apart and always serialise differently. Integers (assignment counts,
+ * schema versions) pass through untouched, and significant-digit rounding
+ * (unlike fixed decimals) preserves tiny probabilities such as `1e-30`.
+ */
+function roundNumbers<T>(value: T): T {
+  if (typeof value === 'number') {
+    return (Number.isInteger(value) ? value : Number(value.toPrecision(12))) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => roundNumbers(entry)) as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, roundNumbers(entry)]),
+    ) as T;
+  }
+  return value;
+}
+
 function p(
   id: string,
   sex: Person['sex'],
@@ -478,7 +509,7 @@ describe('reference fixtures', () => {
         // twin fields flat: project through the same boundary the app uses.
         input: sanitiseInput(input),
         ...(entry.options ? { options: entry.options } : {}),
-        expected: {
+        expected: roundNumbers({
           modes: report.modes.map((m) => ({
             mode: m.mode,
             status: modeStatusOf(m),
@@ -526,7 +557,7 @@ describe('reference fixtures', () => {
           warnings: report.warnings,
           individuals: report.individuals,
           schemaVersion: report.schemaVersion,
-        },
+        }),
       };
     });
 
@@ -549,7 +580,7 @@ describe('reference fixtures', () => {
           config: preset.config,
           target_individual_id: preset.probandId,
         }),
-        expected: {
+        expected: roundNumbers({
           modes: report.modes.map((m) => ({
             mode: m.mode,
             status: modeStatusOf(m),
@@ -594,7 +625,7 @@ describe('reference fixtures', () => {
           warnings: report.warnings,
           individuals: report.individuals,
           schemaVersion: report.schemaVersion,
-        },
+        }),
       };
     });
 

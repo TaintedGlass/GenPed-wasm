@@ -13,12 +13,7 @@ import type { ParsedImport } from '../genomics/import';
 import { hasObservation } from '../types/genomics';
 import { suggestSampleMap } from '../genomics/import';
 import { at } from '../utils/at';
-import {
-  FORMAT_OPTIONS,
-  readImportFile,
-  type ImportFormat,
-  type ReadImportFileResult,
-} from '../genomics/formats';
+import { FORMAT_OPTIONS, readImportFile, type ReadImportFileResult } from '../genomics/formats';
 import {
   applyMapping,
   suggestMapping,
@@ -30,7 +25,6 @@ import {
   emptySampleMap,
   mappedSampleCount,
   withSampleMapping,
-  withoutSampleMapping,
 } from '../genomics/sampleMap';
 import {
   deleteImportConfiguration,
@@ -39,223 +33,34 @@ import {
   type SavedImportConfiguration,
 } from '../genomics/configurations';
 import { takeImportIntent, type ImportIntent, type ImportTemplate } from './importIntent';
-import { IconX } from './icons';
 import { lockBodyScroll, useDialogFocus } from '../utils/dialogFocus';
-import { plural } from '../utils/plural';
+import {
+  SAMPLE_PAGE,
+  applyTemplate,
+  claimedColumns,
+  copySamples,
+  droppedColumnsMessage,
+  inferredMapping,
+  layoutOf,
+  reconcileMapping,
+  unclaimedColumns,
+  type FormatChoice,
+  type Layout,
+  type MappingField,
+  type Step,
+} from './import/model';
+import { ImportSourceStep } from './import/ImportSourceStep';
+import { ImportMappingStep } from './import/ImportMappingStep';
+import { ImportCheckStep } from './import/ImportCheckStep';
+import { ImportSamplesStep } from './import/ImportSamplesStep';
+import { ImportFileRow } from './import/ImportFileRow';
+import { ImportWizardActions } from './import/ImportWizardActions';
+import { ImportWizardHeader } from './import/ImportWizardHeader';
 
 interface Props {
   api: GenomicsApi;
   open: boolean;
   onClose: () => void;
-}
-
-type Step = 1 | 2 | 3 | 4;
-type FormatChoice = ImportFormat | 'custom';
-type MappingField = Exclude<keyof ColumnMapping, 'samples' | 'samplesMapped'>;
-type Layout = 'wide' | 'long';
-
-const STEP_LABELS = ['Source', 'Columns', 'Check', 'Import'] as const;
-
-/** A detected source described to the user: the internal `kind` stays internal. */
-const SOURCE_KIND_LABELS: Record<ReadImportFileResult['kind'], string> = {
-  vcf: 'VCF',
-  table: 'delimited table',
-  plink: 'PLINK .raw',
-};
-
-/** Sample rows step 4 mounts at once; the rest are added on request. */
-const SAMPLE_PAGE = 100;
-
-const FIELDS: { key: MappingField; label: string; required?: boolean }[] = [
-  { key: 'chromosome', label: 'Chromosome', required: true },
-  { key: 'position', label: 'Position', required: true },
-  { key: 'rsid', label: 'rsID' },
-  { key: 'markerId', label: 'Marker ID' },
-  { key: 'gene', label: 'Gene' },
-  { key: 'ref', label: 'Reference allele' },
-  { key: 'alt', label: 'Alternate allele' },
-  { key: 'assembly', label: 'Assembly' },
-  { key: 'sample', label: 'Sample column' },
-  { key: 'genotype', label: 'Genotype column' },
-  { key: 'status', label: 'Status column' },
-  { key: 'quality', label: 'Quality column' },
-];
-
-const LONG_ONLY: MappingField[] = ['sample', 'genotype', 'status', 'quality'];
-
-const METADATA_HEADERS = new Set(['filter', 'info', 'format']);
-
-function headerKey(value: string): string {
-  return value.trim().replace(/^#/, '').toLowerCase();
-}
-
-function isMetadata(column: string): boolean {
-  return METADATA_HEADERS.has(headerKey(column));
-}
-
-function claimedColumns(mapping: ColumnMapping): Set<string> {
-  const claimed = new Set<string>();
-  for (const field of FIELDS) {
-    const value = mapping[field.key];
-    if (value) claimed.add(headerKey(value));
-  }
-  for (const source of Object.keys(mapping.samples)) claimed.add(headerKey(source));
-  return claimed;
-}
-
-function unclaimedColumns(header: string[], mapping: ColumnMapping): string[] {
-  const claimed = claimedColumns(mapping);
-  return header.filter((column) => {
-    const key = headerKey(column);
-    return key && !claimed.has(key) && !METADATA_HEADERS.has(key);
-  });
-}
-
-function layoutOf(mapping: ColumnMapping): Layout {
-  return mapping.sample || mapping.genotype ? 'long' : 'wide';
-}
-
-/** A null-prototype copy of a column -> label map: a column may be named "__proto__". */
-function copySamples(samples: Record<string, string>): Record<string, string> {
-  return Object.assign(Object.create(null), samples);
-}
-
-/**
- * The mapping a pending parse was read with, reconstructed from the parse
- * itself for validation-only use. `validateParsed` consults the mapping only
- * to name columns nobody claimed, and the columns a parse consumed are
- * exactly the ones it reports. Field names are recovered from `parsed.columns`
- * by the same canonical names the parsers recognised — an approximation, but
- * only ever used to decide which columns step 3 calls unmapped.
- */
-function inferredMapping(parsed: ParsedImport): ColumnMapping {
-  const columns = parsed.columns ?? [];
-  const samples = copySamples({});
-  const claimed = new Set<string>();
-  const mapping: ColumnMapping = {
-    chromosome: null,
-    position: null,
-    rsid: null,
-    markerId: null,
-    gene: null,
-    ref: null,
-    assembly: null,
-    alt: null,
-    sample: null,
-    genotype: null,
-    status: null,
-    quality: null,
-    samples,
-  };
-  type StringField = Exclude<keyof ColumnMapping, 'samples' | 'samplesMapped'>;
-  const pick = (field: StringField, pattern: RegExp) => {
-    const column = columns.find((candidate) => pattern.test(candidate.trim()));
-    if (column) {
-      mapping[field] = column;
-      claimed.add(headerKey(column));
-    }
-  };
-  pick('chromosome', /^(chr|chromosome)$/i);
-  pick('position', /^(pos|position)$/i);
-  pick('rsid', /^rsid$/i);
-  pick('markerId', /^(marker|variant|id)$/i);
-  pick('gene', /^gene$/i);
-  pick('ref', /^(ref|reference)$/i);
-  pick('alt', /^(alt|alternate)$/i);
-  pick('assembly', /^(assembly|build|genome)$/i);
-  pick('sample', /^(sample|individual|person|iid|subject)$/i);
-  pick('genotype', /^(genotype|gt|call|alleles)$/i);
-  pick('status', /^status$/i);
-  pick('quality', /^(quality|qual)$/i);
-  for (const column of columns) {
-    if (column.trim() && !claimed.has(headerKey(column)) && !isMetadata(column)) {
-      samples[column] = column;
-    }
-  }
-  return mapping;
-}
-
-/** A template is a starting shape, not a claim about the file. */
-function applyTemplate(
-  suggestion: MappingSuggestion,
-  template: ImportTemplate,
-): { mapping: ColumnMapping; layout: Layout } {
-  const mapping: ColumnMapping = { ...suggestion.mapping, samples: copySamples(suggestion.mapping.samples) };
-  if (template === 'wide') {
-    mapping.sample = null;
-    mapping.genotype = null;
-    mapping.status = null;
-    mapping.quality = null;
-    mapping.samples = copySamples({});
-    const claimed = claimedColumns(mapping);
-    for (const column of suggestion.header) {
-      if (!column.trim() || isMetadata(column) || claimed.has(headerKey(column))) continue;
-      mapping.samples[column] = column;
-    }
-    return { mapping, layout: 'wide' };
-  }
-  mapping.samples = copySamples({});
-  const pick = (pattern: RegExp, fallback: string | null) =>
-    suggestion.header.find((column) => pattern.test(column.trim())) ?? fallback;
-  mapping.sample = mapping.sample ?? pick(/^(sample|individual|person|iid|subject)/i, null);
-  mapping.genotype = mapping.genotype ?? pick(/^(genotype|gt|call|alleles)/i, null);
-  return { mapping, layout: 'long' };
-}
-
-/**
- * Drop the fields and sample columns a mapping names that `header` does not
- * have, and respell the ones it does to the header's exact text.
- *
- * A saved configuration is a claim about meaning, not about this file: once
- * one of its columns is absent, leaving it set renders a blank select while
- * the mapping behind it still counts as mapped. What was dropped is returned
- * so the wizard can say which columns went.
- */
-function reconcileMapping(
-  mapping: ColumnMapping,
-  header: string[],
-): { mapping: ColumnMapping; dropped: string[] } {
-  // The select options are the header text verbatim, so a case-insensitive
-  // match must also rewrite the saved spelling to the current one.
-  const byKey = new Map<string, string>();
-  for (const column of header) {
-    const key = headerKey(column);
-    if (!byKey.has(key)) byKey.set(key, column);
-  }
-  const next: ColumnMapping = { ...mapping, samples: copySamples(mapping.samples) };
-  const dropped: string[] = [];
-  for (const field of FIELDS) {
-    const value = next[field.key];
-    if (value === null) continue;
-    const current = byKey.get(headerKey(value));
-    if (current === undefined) {
-      dropped.push(value);
-      next[field.key] = null;
-    } else {
-      next[field.key] = current;
-    }
-  }
-  for (const column of Object.keys(next.samples)) {
-    const current = byKey.get(headerKey(column));
-    if (current === undefined) {
-      dropped.push(column);
-      delete next.samples[column];
-    } else if (current !== column) {
-      const label = next.samples[column];
-      delete next.samples[column];
-      if (label !== undefined) next.samples[current] = label;
-    }
-  }
-  return { mapping: next, dropped };
-}
-
-/** Name the saved columns this file does not have, without listing forever. */
-function droppedColumnsMessage(dropped: string[]): string {
-  const listed = dropped.slice(0, 8);
-  const rest = dropped.length - listed.length;
-  return `Not in this file, so cleared from the saved mapping: ${listed.join(', ')}${
-    rest > 0 ? ` and ${rest} more` : ''
-  }.`;
 }
 
 export function ImportWizard({ api, open, onClose }: Props) {
@@ -826,6 +631,18 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setStep(3);
   };
 
+  /** Leave the check step: back to the columns, or to the source when none. */
+  const backFromCheck = () => {
+    if (source) {
+      setStep(2);
+      return;
+    }
+    setFileName('');
+    setParsed(null);
+    setValidation(null);
+    setStep(1);
+  };
+
   const chosenFormat = FORMAT_OPTIONS.find((option) => option.id === formatChoice);
   const accept =
     formatChoice === 'custom'
@@ -847,23 +664,14 @@ export function ImportWizard({ api, open, onClose }: Props) {
   const unmappedSamples = samples.filter((sample) => !Object.hasOwn(sampleMap, sample));
 
   const fileRow = (
-    <div className="gx-file-row">
-      <label htmlFor="gx-import-file">Genotype file</label>
-      <input
-        ref={fileRef}
-        id="gx-import-file"
-        type="file"
-        accept={accept}
-        className="gx-file"
-        onChange={(event) => {
-          void readFile(event.target.files?.[0]);
-          event.target.value = '';
-        }}
-        disabled={busy}
-      />
-      {busy && <span className="gx-file-name">Reading…</span>}
-      {!busy && source && fileName && <span className="gx-file-name">{fileName}</span>}
-    </div>
+    <ImportFileRow
+      fileRef={fileRef}
+      accept={accept}
+      busy={busy}
+      hasSource={Boolean(source)}
+      fileName={fileName}
+      onFile={readFile}
+    />
   );
 
   return (
@@ -877,596 +685,102 @@ export function ImportWizard({ api, open, onClose }: Props) {
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="gx-dialog-head">
-          <h2 id="gx-import-title">Import genotype data</h2>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={close}
-            aria-label="Close import"
-            disabled={busy}
-            title={busy ? 'Wait for the current read to finish' : undefined}
-          >
-            <IconX />
-          </button>
-        </header>
-
-        {/* Mounted empty and filled later: a live region inserted together with
-            its text is often not announced at all. */}
-        <p className="visually-hidden" role="status" aria-live="polite">
-          {busy
-            ? step === 4
-              ? 'Importing the mapped samples…'
-              : step === 2
-                ? 'Checking the data…'
-                : 'Reading the file…'
-            : ''}
-        </p>
-
-        <nav aria-label="Import steps">
-          <ol className="gx-steps">
-            {STEP_LABELS.map((label, index) => {
-              const number = (index + 1) as Step;
-              const state = number === step ? 'is-current' : number < step ? 'is-done' : '';
-              return (
-                <li
-                  key={label}
-                  className={`gx-step ${state}`}
-                  aria-current={number === step ? 'step' : undefined}
-                >
-                  <span className="gx-step-num">{number}</span>
-                  <span className="gx-step-label">{label}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+        <ImportWizardHeader step={step} busy={busy} close={close} />
 
         <div className="gx-wizard-body" aria-busy={busy}>
           {step === 1 && (
-            <section aria-label="Select a source">
-              <h3 tabIndex={-1}>Select a source</h3>
-              <p className="gx-muted">
-                Nothing is uploaded: the file is read in this browser and stored in this browser.
-              </p>
-              <div className="gx-format-grid" role="group" aria-label="File format">
-                {FORMAT_OPTIONS.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={formatChoice === option.id}
-                    className={`gx-format-card ${formatChoice === option.id ? 'is-active' : ''}`}
-                    onClick={() => setFormatChoice(option.id)}
-                  >
-                    <strong>{option.label}</strong>
-                    <span>{option.hint}</span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  aria-pressed={formatChoice === 'custom'}
-                  className={`gx-format-card ${formatChoice === 'custom' ? 'is-active' : ''}`}
-                  onClick={() => setFormatChoice('custom')}
-                >
-                  <strong>Custom mapping</strong>
-                  <span>Read a delimited table as text and name every column yourself.</span>
-                </button>
-              </div>
-              <div className="gx-dropzone" onDragOver={onFileDragOver} onDrop={onFileDrop}>
-                {fileRow}
-              </div>
-              {error && (
-                <p className="gx-error" role="alert">
-                  {error}
-                </p>
-              )}
-            </section>
+            <ImportSourceStep
+              formatChoice={formatChoice}
+              setFormatChoice={setFormatChoice}
+              onFileDragOver={onFileDragOver}
+              onFileDrop={onFileDrop}
+              fileRow={fileRow}
+              error={error}
+            />
           )}
 
           {step === 2 && (
-            <section aria-label="Map columns">
-              <h3 tabIndex={-1}>Map columns</h3>
-              <p className="gx-muted">
-                {source
-                  ? `${fileName} · ${header.length} column${header.length === 1 ? '' : 's'}. Detected fields are editable; nothing is hidden.`
-                  : 'Choose a file to fill this template, then correct any column it guessed wrong.'}
-              </p>
-              {!source && (
-                <div className="gx-dropzone" onDragOver={onFileDragOver} onDrop={onFileDrop}>
-                  {fileRow}
-                  {template && (
-                    <p className="gx-small gx-muted">
-                      Template: {template === 'wide' ? 'wide table (one column per sample)' : 'long table (one row per call)'}.
-                    </p>
-                  )}
-                </div>
-              )}
-              {source && (
-                <>
-                  <div className="gx-header-chips" role="group" aria-label="Detected header">
-                    {headerColumns.map((column, index) => (
-                      <span
-                        key={`${column}-${index}`}
-                        className={`gx-header-chip ${unrecognised.includes(column) ? 'is-unrecognised' : ''}`}
-                        title={unrecognised.includes(column) ? 'Not mapped to a field or sample' : undefined}
-                      >
-                        {column}
-                      </span>
-                    ))}
-                  </div>
-
-                  <div className="gx-layout-toggle" role="radiogroup" aria-label="Table shape">
-                    <span className="gx-small">Table shape</span>
-                    <label className="gx-check">
-                      <input
-                        type="radio"
-                        name="gx-layout"
-                        checked={layout === 'wide'}
-                        onChange={() => changeLayout('wide')}
-                      />
-                      Wide: one column per sample
-                    </label>
-                    <label className="gx-check">
-                      <input
-                        type="radio"
-                        name="gx-layout"
-                        checked={layout === 'long'}
-                        onChange={() => changeLayout('long')}
-                      />
-                      Long: one row per call
-                    </label>
-                  </div>
-
-                  <div className="gx-field-grid">
-                    {FIELDS.filter((field) => layout === 'long' || !LONG_ONLY.includes(field.key)).map(
-                      (field) => (
-                        <div className="gx-field-row" key={field.key}>
-                          <label htmlFor={`gx-map-${field.key}`}>
-                            {field.label}
-                            {field.required ? ' *' : ''}
-                          </label>
-                          <select
-                            id={`gx-map-${field.key}`}
-                            value={effectiveField(field.key)}
-                            onChange={(event) => setField(field.key, event.target.value)}
-                          >
-                            {/* Detection refills a cleared field, so "Not in
-                                file" is only offered where it is true. */}
-                            <option
-                              value=""
-                              disabled={Boolean(suggestion?.mapping[field.key])}
-                            >
-                              Not in file
-                            </option>
-                            {headerColumns.map((column, index) => (
-                              <option key={`${column}-${index}`} value={column}>
-                                {column}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ),
-                    )}
-                  </div>
-
-                  {layout === 'wide' ? (
-                    <fieldset className="gx-sample-fieldset">
-                      <legend className="gx-small">Sample columns</legend>
-                      <div className="gx-sample-grid">
-                        {headerColumns.map((column, index) => {
-                          const checked = mapping ? Object.hasOwn(mapping.samples, column) : false;
-                          const isField = claimed.has(headerKey(column)) && !checked;
-                          return (
-                            <label className="gx-check" key={`${column}-${index}`}>
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                disabled={isField || isMetadata(column)}
-                                onChange={() => toggleSample(column)}
-                              />
-                              <span>{column}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
-                  ) : (
-                    <p className="gx-small gx-muted">
-                      {source.kind === 'plink'
-                        ? 'PLINK .raw: IID names the sample and the remaining columns are variants. Only the sample column needs mapping.'
-                        : 'A long table needs both a sample column and a genotype column. Rows without them stay in the validation report rather than being dropped silently.'}
-                    </p>
-                  )}
-
-                  <p className="gx-small">
-                    Unrecognised columns: {unrecognised.length === 0 ? 'none' : unrecognised.join(', ')}
-                  </p>
-
-                  <div className="gx-configs">
-                    <div className="gx-file-row">
-                      <label htmlFor="gx-config-name">Saved configuration</label>
-                      <input
-                        id="gx-config-name"
-                        className="gx-config-name"
-                        value={configurationName}
-                        placeholder="Name this mapping"
-                        onChange={(event) => setConfigurationName(event.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="small-button"
-                        onClick={saveConfiguration}
-                        disabled={!configurationName.trim() || !mapping}
-                      >
-                        Save
-                      </button>
-                    </div>
-                    {configurations.length > 0 && (
-                      <ul className="gx-config-list">
-                        {configurations.map((configuration) => (
-                          <li key={configuration.id}>
-                            <span className="gx-config-name">
-                              {configuration.name} <em>· {configuration.format}</em>
-                            </span>
-                            <button
-                              type="button"
-                              className="small-button"
-                              onClick={() => applyConfiguration(configuration)}
-                            >
-                              Load
-                            </button>
-                            <button
-                              type="button"
-                              className="small-button danger"
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Delete saved configuration “${configuration.name}”?`,
-                                  )
-                                ) {
-                                  removeConfiguration(configuration.id);
-                                }
-                              }}
-                              aria-label={`Delete configuration ${configuration.name}`}
-                            >
-                              Delete
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </>
-              )}
-              {error && (
-                <p className="gx-error" role="alert">
-                  {error}
-                </p>
-              )}
-              {notice && (
-                <p className="gx-small gx-muted" role="status">
-                  {notice}
-                </p>
-              )}
-              {!canMap && !busy && (
-                <p className="gx-small gx-muted">
-                  {source?.kind === 'plink'
-                    ? 'Choose the sample column before checking the data.'
-                    : 'Choose the chromosome and position columns before checking the data.'}
-                </p>
-              )}
-            </section>
+            <ImportMappingStep
+              source={source}
+              fileName={fileName}
+              onFileDragOver={onFileDragOver}
+              onFileDrop={onFileDrop}
+              fileRow={fileRow}
+              template={template}
+              header={header}
+              headerColumns={headerColumns}
+              unrecognised={unrecognised}
+              layout={layout}
+              changeLayout={changeLayout}
+              effectiveField={effectiveField}
+              setField={setField}
+              suggestion={suggestion}
+              mapping={mapping}
+              claimed={claimed}
+              toggleSample={toggleSample}
+              configurations={configurations}
+              configurationName={configurationName}
+              setConfigurationName={setConfigurationName}
+              saveConfiguration={saveConfiguration}
+              applyConfiguration={applyConfiguration}
+              removeConfiguration={removeConfiguration}
+              error={error}
+              notice={notice}
+              canMap={canMap}
+              busy={busy}
+            />
           )}
 
           {step === 3 && (
-            <section aria-label="Check the import">
-              <h3 tabIndex={-1}>Check what was read</h3>
-              {parsed && (
-                <p className="gx-muted">
-                  {fileName} · {parsed.markers.length} marker
-                  {parsed.markers.length === 1 ? '' : 's'} · {parsed.samples.length} sample
-                  {parsed.samples.length === 1 ? '' : 's'} · {parsed.format} layout
-                </p>
-              )}
-              {validation && (
-                <>
-                  <div className="gx-counts">
-                    <div className="gx-count">
-                      <strong>{validation.records.toLocaleString()}</strong>
-                      <span>records read</span>
-                    </div>
-                    <div className="gx-count">
-                      <strong>{validation.valid.toLocaleString()}</strong>
-                      <span>valid calls</span>
-                    </div>
-                    <div className={`gx-count ${validation.missingValues > 0 ? 'is-warn' : ''}`}>
-                      <strong>{validation.missingValues.toLocaleString()}</strong>
-                      <span>no genotype</span>
-                    </div>
-                    <div className={`gx-count ${validation.invalidGenotypes > 0 ? 'is-bad' : ''}`}>
-                      <strong>{validation.invalidGenotypes.toLocaleString()}</strong>
-                      <span>invalid genotypes</span>
-                    </div>
-                    <div className={`gx-count ${validation.duplicateMarkers.length > 0 ? 'is-warn' : ''}`}>
-                      <strong>{validation.duplicateMarkers.length.toLocaleString()}</strong>
-                      <span>duplicate markers</span>
-                    </div>
-                    <div className={`gx-count ${validation.unrecognisedColumns.length > 0 ? 'is-warn' : ''}`}>
-                      <strong>{validation.unrecognisedColumns.length.toLocaleString()}</strong>
-                      <span>unmapped columns</span>
-                    </div>
-                  </div>
-                  {validation.duplicateMarkers.length > 0 && (
-                    <p className="gx-small">
-                      Duplicate marker ids: {validation.duplicateMarkers.slice(0, 10).join(', ')}
-                      {validation.duplicateMarkers.length > 10
-                        ? ` …and ${validation.duplicateMarkers.length - 10} more`
-                        : ''}
-                    </p>
-                  )}
-                  {validation.unrecognisedColumns.length > 0 && (
-                    <p className="gx-small">
-                      Columns not mapped: {validation.unrecognisedColumns.join(', ')}
-                    </p>
-                  )}
-                  {validation.warnings.length > 0 && (
-                    <details className="gx-warnings" open>
-                      <summary>
-                        {validation.warnings.length} warning
-                        {validation.warnings.length === 1 ? '' : 's'}
-                      </summary>
-                      <ul>
-                        {validation.warnings.map((warning) => (
-                          <li key={warning}>{warning}</li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                  <p className="gx-note">
-                    Nothing is discarded at this step. Missing and invalid calls are kept with their
-                    status, and every unmapped column is named above.
-                  </p>
-                </>
-              )}
-              {error && (
-                <p className="gx-error" role="alert">
-                  {error}
-                </p>
-              )}
-            </section>
+            <ImportCheckStep
+              parsed={parsed}
+              fileName={fileName}
+              validation={validation}
+              error={error}
+            />
           )}
 
           {step === 4 && (
-            <section aria-label="Match samples to people">
-              <h3 tabIndex={-1}>Which person is each sample?</h3>
-              <p className="gx-muted">
-                {fileName} · {samples.length} sample{samples.length === 1 ? '' : 's'}. Unmapped
-                samples are skipped, never guessed.
-              </p>
-              {guessedCount > 0 && (
-                <p className="gx-small gx-muted">
-                  {plural(guessedCount, 'mapping was', 'mappings were')} suggested from the chart’s
-                  first people. Every row stays editable.
-                </p>
-              )}
-              <ul className="gx-mapping-list gx-mapping-import">
-                <li className="gx-mapping-head" aria-hidden="true">
-                  <span>Sample · records</span>
-                  <span>Person</span>
-                </li>
-                {samples.slice(0, visibleSampleCount).map((sample, index) => {
-                  const stats = sampleStats.get(sample);
-                  return (
-                  <li key={`${sample}-${index}`}>
-                    <span className="gx-sample">
-                      {sample}
-                      {stats && (
-                        <span className="gx-sample-meta">
-                          {' '}
-                          · {plural(stats.calls, 'call')}
-                          {stats.missing > 0 ? `, ${stats.missing} no genotype` : ''}
-                        </span>
-                      )}
-                    </span>
-                    <select
-                      aria-label={`Person for sample ${sample}`}
-                      value={Object.hasOwn(sampleMap, sample) ? sampleMap[sample] : ''}
-                      onChange={(event) =>
-                        // withSampleMapping copies into a null-prototype object:
-                        // a plain `{...current}` copy would lose a sample
-                        // literally named "__proto__" (see genomics/sampleMap.ts).
-                        setSampleMap((current) =>
-                          event.target.value
-                            ? withSampleMapping(current, sample, event.target.value)
-                            : withoutSampleMapping(current, sample),
-                        )
-                      }
-                    >
-                      <option value="">Skip this sample</option>
-                      {api.persons.map((person) => {
-                        const owner = personOwner.get(person.id);
-                        const takenBy = owner !== undefined && owner !== sample ? owner : null;
-                        return (
-                          <option key={person.id} value={person.id} disabled={takenBy !== null}>
-                            {person.label}
-                            {takenBy ? ` (already mapped to ${takenBy})` : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </li>
-                  );
-                })}
-                {samples.length > visibleSampleCount && (
-                  <li>
-                    <button
-                      type="button"
-                      className="small-button"
-                      onClick={() => setVisibleSampleCount((count) => count + SAMPLE_PAGE)}
-                    >
-                      Show {Math.min(SAMPLE_PAGE, samples.length - visibleSampleCount).toLocaleString()}{' '}
-                      more of {samples.length.toLocaleString()} samples
-                    </button>
-                  </li>
-                )}
-              </ul>
-
-              {report && (
-                <div
-                  className={`gx-report ${report.ok ? 'is-ok' : 'is-bad'}`}
-                  // A failure is urgent and must be announced even though it
-                  // mounts together with its text; success stays polite.
-                  role={report.ok ? 'status' : 'alert'}
-                >
-                  <p>{report.message}</p>
-                  {report.diff && (
-                    <p className="gx-small gx-muted">
-                      {report.diff.callsGained} calls gained · {report.diff.callsLost} lost ·{' '}
-                      {report.diff.callsChanged} changed
-                    </p>
-                  )}
-                  {report.warnings.length > 0 && (
-                    <ul>
-                      {report.warnings.slice(0, 8).map((warning) => (
-                        <li key={warning}>{warning}</li>
-                      ))}
-                      {report.warnings.length > 8 && <li>…and {report.warnings.length - 8} more.</li>}
-                    </ul>
-                  )}
-                </div>
-              )}
-
-              {error && (
-                <p className="gx-error" role="alert">
-                  {error}
-                </p>
-              )}
-            </section>
+            <ImportSamplesStep
+              fileName={fileName}
+              samples={samples}
+              guessedCount={guessedCount}
+              sampleStats={sampleStats}
+              visibleSampleCount={visibleSampleCount}
+              setVisibleSampleCount={setVisibleSampleCount}
+              sampleMap={sampleMap}
+              setSampleMap={setSampleMap}
+              personOwner={personOwner}
+              persons={api.persons}
+              report={report}
+              error={error}
+            />
           )}
         </div>
 
         {/* One action bar for every step, outside the body: the body keeps a
             fixed reserved height and the buttons stay on the dialog floor. */}
-        <footer className="gx-wizard-actions">
-          {step === 1 && (
-            <>
-              <span className="gx-wizard-summary">
-                {source
-                  ? `${fileName} · ${SOURCE_KIND_LABELS[source.kind]} · ${plural(suggestion?.header.length ?? 0, 'column')}`
-                  : 'Choose a file to continue.'}
-              </span>
-              <button
-                type="button"
-                className="primary-button gx-wizard-next"
-                onClick={() => setStep(2)}
-                disabled={!source || !suggestion || busy}
-              >
-                Next: map columns
-              </button>
-            </>
-          )}
-          {step === 2 && (
-            <>
-              <button type="button" className="small-button" onClick={() => setStep(1)}>
-                Back
-              </button>
-              <button
-                type="button"
-                className="primary-button gx-wizard-next"
-                onClick={previewValidation}
-                disabled={!canMap || busy}
-              >
-                {busy ? 'Checking…' : 'Check the data'}
-              </button>
-            </>
-          )}
-          {step === 3 && (
-            <>
-              <button
-                type="button"
-                className="small-button"
-                onClick={() => {
-                  if (source) {
-                    setStep(2);
-                    return;
-                  }
-                  setFileName('');
-                  setParsed(null);
-                  setValidation(null);
-                  setStep(1);
-                }}
-              >
-                Back
-              </button>
-              {!validation && (
-                <span className="gx-wizard-summary">
-                  Nothing has been checked yet — go Back and choose “Check the data”.
-                </span>
-              )}
-              {validation?.valid === 0 && (
-                <span className="gx-wizard-summary">
-                  No usable calls were read, so there is nothing to match.
-                </span>
-              )}
-              <button
-                type="button"
-                className="primary-button gx-wizard-next"
-                onClick={startImport}
-                disabled={!validation || validation.valid === 0}
-                title={
-                  !validation
-                    ? 'Check the data first (Back, then “Check the data”)'
-                    : validation.valid === 0
-                      ? 'No usable calls were read'
-                      : undefined
-                }
-              >
-                Match samples
-              </button>
-            </>
-          )}
-          {step === 4 && (
-            <>
-              {!report?.ok && (
-                <button type="button" className="small-button" onClick={backFromImport} disabled={busy}>
-                  Back
-                </button>
-              )}
-              <button
-                type="button"
-                className="small-button"
-                onClick={() => setSampleMap(emptySampleMap())}
-                disabled={busy || mappedCount === 0}
-              >
-                Clear all
-              </button>
-              <span className="gx-wizard-summary">
-                {mappedCount} of {samples.length} sample{samples.length === 1 ? '' : 's'} mapped
-                {unmappedSamples.length > 0
-                  ? ` · ${unmappedSamples.slice(0, 5).join(', ')}${
-                      unmappedSamples.length > 5 ? ` and ${unmappedSamples.length - 5} more` : ''
-                    } will be skipped`
-                  : ''}
-              </span>
-              {report?.ok ? (
-                <button type="button" className="primary-button" onClick={close}>
-                  Done
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => void commit()}
-                  disabled={busy || mappedCount === 0}
-                >
-                  {busy
-                    ? 'Importing…'
-                    : `Import ${mappedCount} sample${mappedCount === 1 ? '' : 's'}`}
-                </button>
-              )}
-            </>
-          )}
-        </footer>
+        <ImportWizardActions
+          step={step}
+          source={source}
+          fileName={fileName}
+          suggestion={suggestion}
+          busy={busy}
+          canMap={canMap}
+          validation={validation}
+          report={report}
+          mappedCount={mappedCount}
+          samples={samples}
+          unmappedSamples={unmappedSamples}
+          onStep={setStep}
+          previewValidation={previewValidation}
+          startImport={startImport}
+          backFromCheck={backFromCheck}
+          backFromImport={backFromImport}
+          clearSamples={() => setSampleMap(emptySampleMap())}
+          close={close}
+          commit={commit}
+        />
       </div>
     </div>
   );

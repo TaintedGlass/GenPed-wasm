@@ -36,6 +36,7 @@ interface Props {
   activeTabId: string | null;
   addChildOfSingleParent: (parentId: string) => void;
   addPerson: () => void;
+  beginLinkFrom: (personId: string) => void;
   beginTitleEdit: () => void;
   cancelLink: () => void;
   cancelTitleEdit: () => void;
@@ -132,6 +133,7 @@ export function AppShell({
   activeTabId,
   addChildOfSingleParent,
   addPerson,
+  beginLinkFrom,
   beginTitleEdit,
   cancelLink,
   cancelTitleEdit,
@@ -399,8 +401,11 @@ export function AppShell({
             activePreset={activePreset}
             activeTab={activeTab}
             activeTabId={activeTabId}
+            addChild={addChild}
             addChildOfSingleParent={addChildOfSingleParent}
+            addPartner={addPartner}
             addPerson={addPerson}
+            beginLinkFrom={beginLinkFrom}
             beginTitleEdit={beginTitleEdit}
             cancelLink={cancelLink}
             cancelTitleEdit={cancelTitleEdit}
@@ -409,6 +414,7 @@ export function AppShell({
             chartNameRef={chartNameRef}
             commitChart={commitChart}
             commitTitleEdit={commitTitleEdit}
+            deletePerson={deletePerson}
             dirty={dirty}
             displayedEngine={displayedEngine}
             extraCouples={extraCouples}
@@ -444,6 +450,7 @@ export function AppShell({
             titleFocusReturn={titleFocusReturn}
             titleInputRef={titleInputRef}
             toggleLinkMode={toggleLinkMode}
+            updatePerson={updatePerson}
             workspace={workspace}
             zoomMode={zoomMode}
           />

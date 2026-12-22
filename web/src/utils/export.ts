@@ -168,12 +168,20 @@ function chartBox(svg: SVGSVGElement): { x: number; y: number; width: number; he
 }
 
 function serializeSvg(svg: SVGSVGElement): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${printSvgMarkup(svg)}`;
+}
+
+/**
+ * The chart's clean, unzoomed SVG markup with computed paint inlined, for the
+ * print report. No XML declaration: it is injected into the page DOM.
+ */
+export function printSvgMarkup(svg: SVGSVGElement): string {
   const clone = cleanClone(svg);
   const box = chartBox(svg);
   clone.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
   clone.setAttribute('width', String(Math.round(box.width)));
   clone.setAttribute('height', String(Math.round(box.height)));
-  return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(clone)}`;
+  return new XMLSerializer().serializeToString(clone);
 }
 
 export function exportSvg(svg: SVGSVGElement, name = 'genped-pedigree'): void {

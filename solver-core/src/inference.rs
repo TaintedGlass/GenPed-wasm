@@ -6,8 +6,8 @@
 
 use crate::model::{
     AnalysisReport, ChildRisk, CoupleReport, GenotypeProbability, IndividualModePosterior,
-    IndividualPosterior, InheritanceMode, ModePosterior, ModeReport, ModeStatus, PedigreeInput,
-    Person, Sex, SolverConfig, TargetModelPosterior, TargetReport,
+    IndividualPosterior, InheritanceMode, LeanModeSummary, LeanReport, ModePosterior, ModeReport,
+    ModeStatus, PedigreeInput, Person, Sex, SolverConfig, TargetModelPosterior, TargetReport,
 };
 use crate::modes::{genotype_label, is_at_risk, is_carrier, transmission};
 use crate::peeling::{peel, PeelOptions, PeelResult};
@@ -30,6 +30,9 @@ struct EnumOptions<'a> {
     /// The caller reads only the likelihood, so the peel may skip the
     /// marginals, the joint and the exact count.
     likelihood_only: bool,
+    /// The caller reads the likelihood and selected marginals, not the exact
+    /// support count, so the second elimination over the support is skipped.
+    skip_counts: bool,
     /// MZ twin pairs, as person indices, sharing one genotype.
     same_genotype_pairs: Vec<(usize, usize)>,
     /// Cap on one factor table. The production default is
@@ -46,6 +49,7 @@ impl<'a> EnumOptions<'a> {
             accumulate_joint: Vec::new(),
             evidence: &[],
             likelihood_only: false,
+            skip_counts: false,
             same_genotype_pairs: Vec::new(),
             max_factor_entries: crate::peeling::MAX_FACTOR_ENTRIES,
         }
@@ -65,6 +69,7 @@ fn solve_mode(
         accumulate_joint: options.accumulate_joint.clone(),
         evidence: options.evidence,
         likelihood_only: options.likelihood_only,
+        skip_counts: options.skip_counts,
         max_factor_entries: options.max_factor_entries,
         same_genotype_pairs: options.same_genotype_pairs.clone(),
     };
@@ -544,6 +549,7 @@ fn find_conflicts(
             evidence: marker_evidence,
             // Only feasibility is read, so the peel may skip its extras.
             likelihood_only: true,
+            skip_counts: false,
             same_genotype_pairs: same_genotype_pairs.to_vec(),
             // The conflict search keeps the production cap: it only runs
             // when the strict solve was feasible, so a lowered test cap
@@ -847,28 +853,7 @@ fn unsupported_schema_report(input: &PedigreeInput) -> AnalysisReport {
     }
 }
 
-/// Screen a pedigree against every inheritance model, with bounded options.
-pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> AnalysisReport {
-    // The JSON wrapper is not the only entry point: a native caller can build
-    // `PedigreeInput` with any version. Enforce the contract here too.
-    if input.schema_version != 1 {
-        return unsupported_schema_report(input);
-    }
-    let declared = &input.persons;
-    let mut warnings =
-        crate::validate::validate_pedigree(declared, input.couples.as_deref().unwrap_or_default());
-    // The solve reads sex through the parental role (a mother is a woman, a
-    // father is a man), so an unknown-sex parent still gets the right genotype
-    // space. The warnings above describe the pedigree as it was declared.
-    let normalised = crate::validate::normalise_parent_sexes(declared);
-    let persons: &[Person] = &normalised;
-    let config = input.config.clamped();
-
-    let modes: Vec<InheritanceMode> = match &input.target_modes {
-        Some(list) if !list.is_empty() => list.clone(),
-        _ => InheritanceMode::ALL.to_vec(),
-    };
-
+fn collect_couple_keys(input: &PedigreeInput, persons: &[Person]) -> Vec<Vec<String>> {
     // Explicit partner links are part of the model: a linked couple is a couple
     // even when they share no child yet.
     let valid_ids: HashSet<&str> = persons.iter().map(|p| p.id.as_str()).collect();
@@ -894,14 +879,16 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
             couple_keys.push(vec![a.clone(), b.clone()]);
         }
     }
+    couple_keys
+}
 
+fn collect_same_genotype_pairs(persons: &[Person], couples: &[Vec<String>]) -> Vec<(usize, usize)> {
     // MZ twins share one genotype. The pair list comes from the same validator
     // that wrote the warnings and reads the same effective sexes as the solve,
     // so a refused link is never modelled. The pair is stored in index order;
     // peeling chooses which member's base factor to skip from the pair's sexes,
     // never from that order.
-    let (twin_pairs, _) =
-        crate::validate::twin_links(persons, input.couples.as_deref().unwrap_or_default());
+    let (twin_pairs, _) = crate::validate::twin_links(persons, couples);
     let person_index: HashMap<&str, usize> = persons
         .iter()
         .enumerate()
@@ -924,32 +911,13 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
         .collect();
     same_genotype_pairs.sort_unstable();
     same_genotype_pairs.dedup();
+    same_genotype_pairs
+}
 
-    let target_id = input
-        .target_individual_id
-        .as_ref()
-        .filter(|id| !id.is_empty() && persons.iter().any(|p| &p.id == *id))
-        .cloned();
-    let target_person = target_id
-        .as_ref()
-        .and_then(|id| persons.iter().find(|p| &p.id == id));
-    let target_partners = target_id
-        .as_ref()
-        .map(|id| partners_of(persons, &couple_keys, id))
-        .unwrap_or_default();
-    let partner_id = input
-        .target_partner_id
-        .as_ref()
-        .filter(|id| !id.is_empty() && target_partners.contains(id))
-        .cloned()
-        .or_else(|| target_partners.first().cloned());
-    let partner = partner_id
-        .as_ref()
-        .and_then(|id| persons.iter().find(|p| &p.id == id));
-
-    let strict_config = config.strict();
-    let config_is_strict = config.is_strict();
-
+fn collect_evidence(
+    input: &PedigreeInput,
+    persons: &[Person],
+) -> Vec<crate::model::MarkerEvidence> {
     // Marker evidence, if the caller declared one for this solve.
     //
     // Only dosages the model can represent are kept: anything above two copies,
@@ -962,7 +930,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
     // entry: it means no observation for that person, never a fallback to
     // their dosage. A marker left with neither a usable call nor a table is
     // dropped whole rather than acting as a factor of one.
-    let evidence: Vec<crate::model::MarkerEvidence> = input
+    input
         .marker_evidence
         .iter()
         .flatten()
@@ -1014,7 +982,61 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                     .as_ref()
                     .is_some_and(|tables| !tables.is_empty())
         })
-        .collect();
+        .collect()
+}
+
+/// Screen a pedigree against every inheritance model, with bounded options.
+pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> AnalysisReport {
+    // The JSON wrapper is not the only entry point: a native caller can build
+    // `PedigreeInput` with any version. Enforce the contract here too.
+    if input.schema_version != 1 {
+        return unsupported_schema_report(input);
+    }
+    let declared = &input.persons;
+    let mut warnings =
+        crate::validate::validate_pedigree(declared, input.couples.as_deref().unwrap_or_default());
+    // The solve reads sex through the parental role (a mother is a woman, a
+    // father is a man), so an unknown-sex parent still gets the right genotype
+    // space. The warnings above describe the pedigree as it was declared.
+    let normalised = crate::validate::normalise_parent_sexes(declared);
+    let persons: &[Person] = &normalised;
+    let config = input.config.clamped();
+
+    let modes: Vec<InheritanceMode> = match &input.target_modes {
+        Some(list) if !list.is_empty() => list.clone(),
+        _ => InheritanceMode::ALL.to_vec(),
+    };
+
+    let couple_keys = collect_couple_keys(input, persons);
+    let same_genotype_pairs =
+        collect_same_genotype_pairs(persons, input.couples.as_deref().unwrap_or_default());
+
+    let target_id = input
+        .target_individual_id
+        .as_ref()
+        .filter(|id| !id.is_empty() && persons.iter().any(|p| &p.id == *id))
+        .cloned();
+    let target_person = target_id
+        .as_ref()
+        .and_then(|id| persons.iter().find(|p| &p.id == id));
+    let target_partners = target_id
+        .as_ref()
+        .map(|id| partners_of(persons, &couple_keys, id))
+        .unwrap_or_default();
+    let partner_id = input
+        .target_partner_id
+        .as_ref()
+        .filter(|id| !id.is_empty() && target_partners.contains(id))
+        .cloned()
+        .or_else(|| target_partners.first().cloned());
+    let partner = partner_id
+        .as_ref()
+        .and_then(|id| persons.iter().find(|p| &p.id == id));
+
+    let strict_config = config.strict();
+    let config_is_strict = config.is_strict();
+
+    let evidence = collect_evidence(input, persons);
 
     // Every person contributes a factor, including an isolated unknown-sex
     // founder: their Hardy-Weinberg prior and phenotype are evidence, and
@@ -1116,6 +1138,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                     evidence: &evidence,
                     // Only log_z is read below.
                     likelihood_only: true,
+                    skip_counts: false,
                     same_genotype_pairs: same_genotype_pairs.clone(),
                     max_factor_entries: options.max_factor_entries,
                 };
@@ -1144,6 +1167,7 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
                         evidence: &evidence,
                         // Only log_z is read below.
                         likelihood_only: true,
+                        skip_counts: false,
                         same_genotype_pairs: same_genotype_pairs.clone(),
                         max_factor_entries: options.max_factor_entries,
                     };
@@ -1398,6 +1422,126 @@ pub fn analyze_pedigree_with(input: &PedigreeInput, options: AnalyzeOptions) -> 
             .collect(),
         model_posterior,
         target_model_posterior,
+    }
+}
+
+/// Screen a pedigree for the live-update summary: verdict, score and target risk.
+///
+/// The same exact inference as `analyze_pedigree`, without the work only the
+/// full report reads: no conflict attribution, no valid-assignment count, no
+/// leave-one-out evidence and no couple joint. The likelihood, verdict and
+/// focused person's carrier risk match the full report exactly.
+pub fn analyze_pedigree_lean(input: &PedigreeInput) -> LeanReport {
+    if input.schema_version != 1 {
+        return LeanReport {
+            target_id: None,
+            modes: Vec::new(),
+        };
+    }
+    let normalised = crate::validate::normalise_parent_sexes(&input.persons);
+    let persons: &[Person] = &normalised;
+    let config = input.config.clamped();
+    let modes: Vec<InheritanceMode> = match &input.target_modes {
+        Some(list) if !list.is_empty() => list.clone(),
+        _ => InheritanceMode::ALL.to_vec(),
+    };
+    let couple_keys = collect_couple_keys(input, persons);
+    let same_genotype_pairs =
+        collect_same_genotype_pairs(persons, input.couples.as_deref().unwrap_or_default());
+    let evidence = collect_evidence(input, persons);
+    let target_id = input
+        .target_individual_id
+        .as_ref()
+        .filter(|id| !id.is_empty() && persons.iter().any(|p| &p.id == *id))
+        .cloned();
+    let target_person = target_id
+        .as_ref()
+        .and_then(|id| persons.iter().find(|p| &p.id == id));
+    let core = core_phenotype_ids(persons, &couple_keys);
+    let non_core: HashSet<&str> = persons
+        .iter()
+        .filter(|p| !core.contains(&p.id))
+        .map(|p| p.id.as_str())
+        .collect();
+
+    let strict_config = config.strict();
+    let config_is_strict = config.is_strict();
+
+    let modes_out: Vec<LeanModeSummary> = modes
+        .iter()
+        .map(|&mode| {
+            let mut current_options = EnumOptions::empty();
+            current_options.evidence = &evidence;
+            current_options.same_genotype_pairs = same_genotype_pairs.clone();
+            current_options.skip_counts = true;
+            if let Some(id) = target_id.as_ref() {
+                current_options.accumulate = vec![id.clone()];
+            } else {
+                current_options.likelihood_only = true;
+            }
+            let current = solve_mode(mode, persons, &config, &current_options);
+
+            let (strict_feasible, strict_too_complex) = if config_is_strict {
+                (current.log_z.is_finite(), current.too_complex)
+            } else {
+                let mut strict_options = EnumOptions::empty();
+                strict_options.evidence = &evidence;
+                strict_options.same_genotype_pairs = same_genotype_pairs.clone();
+                strict_options.likelihood_only = true;
+                strict_options.skip_counts = true;
+                let strict = solve_mode(mode, persons, &strict_config, &strict_options);
+                (strict.log_z.is_finite(), strict.too_complex)
+            };
+
+            let current_feasible = current.log_z.is_finite();
+            let too_complex = current.too_complex || strict_too_complex;
+            let status = if too_complex {
+                ModeStatus::TooComplex
+            } else if !current_feasible {
+                ModeStatus::RuledOut
+            } else if strict_feasible {
+                ModeStatus::Compatible
+            } else {
+                ModeStatus::PossibleWithIncompletePenetranceOrDeNovo
+            };
+
+            let likelihood_log_z = if non_core.is_empty() {
+                current.log_z
+            } else {
+                let mut options = EnumOptions::empty();
+                options.ignore_phenotypes = non_core.clone();
+                options.evidence = &evidence;
+                options.likelihood_only = true;
+                options.skip_counts = true;
+                options.same_genotype_pairs = same_genotype_pairs.clone();
+                solve_mode(mode, persons, &config, &options).log_z
+            };
+
+            let marginal_total = if current.marginals_normalized {
+                1.0
+            } else {
+                current.z
+            };
+            let carrier_risk = match (target_id.as_ref(), target_person) {
+                (Some(id), Some(person)) => Some(
+                    posterior_for(mode, person, current.marginals.get(id), marginal_total)
+                        .carrier_risk,
+                ),
+                _ => None,
+            };
+
+            LeanModeSummary {
+                mode,
+                status,
+                log_likelihood: likelihood_log_z,
+                carrier_risk,
+            }
+        })
+        .collect();
+
+    LeanReport {
+        target_id,
+        modes: modes_out,
     }
 }
 
@@ -1735,5 +1879,59 @@ mod tests {
             "{}",
             ar.explanation
         );
+    }
+
+    #[test]
+    fn the_lean_screen_matches_the_full_report_for_every_preset() {
+        for preset in crate::presets::presets() {
+            let input = PedigreeInput {
+                schema_version: 1,
+                persons: preset.persons.clone(),
+                config: preset.config,
+                target_modes: None,
+                target_individual_id: Some(preset.proband_id.to_string()),
+                target_partner_id: None,
+                couples: None,
+                marker_evidence: None,
+            };
+            let full = analyze_pedigree(&input);
+            let lean = analyze_pedigree_lean(&input);
+            assert_eq!(lean.target_id.as_deref(), Some(preset.proband_id));
+            assert_eq!(lean.modes.len(), full.modes.len(), "{}", preset.id);
+            for (summary, mode) in lean.modes.iter().zip(full.modes.iter()) {
+                assert_eq!(summary.mode, mode.mode, "{}", preset.id);
+                assert_eq!(summary.status, mode.status, "{}", preset.id);
+                match (summary.log_likelihood, mode.log_likelihood) {
+                    (a, b) if !a.is_finite() || !b.is_finite() => {
+                        assert_eq!(a.is_infinite(), b.is_infinite(), "{}", preset.id);
+                        assert_eq!(a.is_sign_negative(), b.is_sign_negative(), "{}", preset.id);
+                    }
+                    (a, b) => assert!((a - b).abs() <= 1e-12, "{}: {a} vs {b}", preset.id),
+                }
+                let risk = mode
+                    .target
+                    .as_ref()
+                    .map(|target| target.carrier_risk)
+                    .or_else(|| {
+                        mode.individuals
+                            .iter()
+                            .find(|person| person.id == preset.proband_id)
+                            .map(|person| person.carrier_risk)
+                    });
+                match (summary.carrier_risk, risk) {
+                    (Some(a), Some(b)) => {
+                        assert!((a - b).abs() <= 1e-12, "{}: {a} vs {b}", preset.id)
+                    }
+                    (None, None) => {}
+                    (a, b) => panic!("{}: lean carrier risk {a:?} vs full {b:?}", preset.id),
+                }
+            }
+
+            let mut untargeted = input.clone();
+            untargeted.target_individual_id = None;
+            let lean = analyze_pedigree_lean(&untargeted);
+            assert!(lean.target_id.is_none());
+            assert!(lean.modes.iter().all(|mode| mode.carrier_risk.is_none()));
+        }
     }
 }

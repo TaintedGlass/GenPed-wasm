@@ -9,6 +9,7 @@ import type { FamilyTab } from '../utils/tabs';
 import type { GenomicsApi } from '../genomics/useGenomics';
 import type { SolverBackend } from '../wasm/engine';
 import { GenomicLegend } from '../components/GenomicControls';
+import { nodeMenuPatch, type NodeMenuAction } from '../components/canvas/NodeContextMenu';
 import { PedigreeCanvas, PedigreeKey } from '../components/PedigreeCanvas';
 import { WorkspaceInfo } from '../components/WorkspaceInfo';
 import type { Workspace } from '../components/WorkspaceNav';
@@ -30,8 +31,11 @@ interface Props {
   activePreset: Preset | null;
   activeTab: FamilyTab | null;
   activeTabId: string | null;
+  addChild: () => void;
   addChildOfSingleParent: (parentId: string) => void;
+  addPartner: () => void;
   addPerson: () => void;
+  beginLinkFrom: (personId: string) => void;
   beginTitleEdit: () => void;
   cancelLink: () => void;
   cancelSolve: () => void;
@@ -44,6 +48,7 @@ interface Props {
   chartNameRef: RefObject<HTMLButtonElement | null>;
   commitChart: (patch: TabPatch, options?: { key?: string }) => void;
   commitTitleEdit: () => void;
+  deletePerson: (id: string) => void;
   dirty: boolean;
   displayedEngine: SolverBackend;
   extraCouples: [string, string][];
@@ -75,6 +80,7 @@ interface Props {
   titleFocusReturn: MutableRefObject<boolean>;
   titleInputRef: RefObject<HTMLInputElement | null>;
   toggleLinkMode: () => void;
+  updatePerson: (id: string, patch: Partial<Person>, key?: string) => string | null;
   workspace: Workspace;
   zoomMode: boolean;
 }
@@ -87,8 +93,11 @@ export function PedigreeWorkspace({
   activePreset,
   activeTab,
   activeTabId,
+  addChild,
   addChildOfSingleParent,
+  addPartner,
   addPerson,
+  beginLinkFrom,
   beginTitleEdit,
   cancelLink,
   cancelSolve,
@@ -101,6 +110,7 @@ export function PedigreeWorkspace({
   chartNameRef,
   commitChart,
   commitTitleEdit,
+  deletePerson,
   dirty,
   displayedEngine,
   extraCouples,
@@ -132,6 +142,7 @@ export function PedigreeWorkspace({
   titleFocusReturn,
   titleInputRef,
   toggleLinkMode,
+  updatePerson,
   workspace,
   zoomMode,
 }: Props) {
@@ -152,6 +163,33 @@ export function PedigreeWorkspace({
     // when the previous (empty) report is still the one in state.
     (warning) => !warning.startsWith('Add at least two'),
   );
+
+  /**
+   * The node context menu's actions: the state toggles map onto
+   * `updatePerson`, and the rest onto the same edits the inspector uses. Add
+   * partner and add child act on the selection the menu set when it opened.
+   */
+  const handleNodeAction = (action: NodeMenuAction, person: Person) => {
+    const patch = nodeMenuPatch(action, person);
+    if (patch) {
+      updatePerson(person.id, patch);
+      return;
+    }
+    switch (action) {
+      case 'add-partner':
+        addPartner();
+        break;
+      case 'add-child':
+        addChild();
+        break;
+      case 'link':
+        beginLinkFrom(person.id);
+        break;
+      case 'delete':
+        deletePerson(person.id);
+        break;
+    }
+  };
 
   return (
           <section
@@ -518,6 +556,7 @@ export function PedigreeWorkspace({
               zoomMode={zoomMode}
               onZoomModeChange={setZoomMode}
               markerOverlay={genomics.overlay}
+              onNodeAction={handleNodeAction}
             />
             {persons.length === 0 && (
               <div className="canvas-empty">

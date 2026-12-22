@@ -1,212 +1,399 @@
-//! Elston–Stewart tree message passing.
+//! Junction-tree (clique-tree) message passing.
 //!
-//! When the factor graph is a forest, one upward and one downward sweep over
-//! each tree produce every marginal at once, instead of one bucket
-//! elimination per query. A cyclic graph falls back to the per-query
-//! elimination in `eliminate`.
+//! The Elston–Stewart fast path used to require the raw factor graph to be a
+//! forest. A couple with two or more children never is one: every child's
+//! transmission factor shares both parents, so two siblings close a 4-cycle
+//! and the gate fell back to one bucket elimination per query.
+//!
+//! The fix is the general form of the same algorithm. Replaying the min-size
+//! elimination order symbolically gives one clique per elimination step;
+//! linking each clique to the clique that eliminates the earliest variable of
+//! its separator gives a clique tree (the running-intersection property holds
+//! by construction). One collect (upward) and one distribute (downward) sweep
+//! then produce every person's marginal and the couple joint at once, and the
+//! calibrated beliefs also carry the partition function. A factor forest is
+//! just the case where the cliques are tiny; a sibling 4-cycle only makes them
+//! slightly larger. Consanguinity loops work too: the elimination is exact for
+//! them, so their clique tree is.
 
-use std::collections::{HashMap, VecDeque};
+use super::factor::{
+    clone_factor, multiply_many, size_of, sum_out, Factor, FactorTooLarge, NumericIssues,
+};
 
-use super::factor::{clone_factor, multiply_many, sum_out, Factor, FactorTooLarge, NumericIssues};
-
-pub(super) fn is_forest(factors: &[Factor], person_count: usize) -> bool {
-    let total = person_count + factors.len();
-    let mut parent: Vec<usize> = (0..total).collect();
-    fn find(parent: &mut [usize], mut x: usize) -> usize {
-        let mut root = x;
-        while parent[root] != root {
-            root = parent[root];
-        }
-        while parent[x] != root {
-            let next = parent[x];
-            parent[x] = root;
-            x = next;
-        }
-        root
-    }
-    for (f, factor) in factors.iter().enumerate() {
-        let a = person_count + f;
-        for &v in &factor.scope {
-            let ra = find(&mut parent, a);
-            let rb = find(&mut parent, v);
-            if ra == rb {
-                return false;
-            }
-            parent[ra] = rb;
-        }
-    }
-    true
+/// One elimination step, as a clique of the junction tree.
+pub(super) struct Clique {
+    /// The clique's variables, ascending: the union scope of the factors
+    /// merged when its variable was eliminated.
+    pub(super) vars: Vec<usize>,
+    /// The variables shared with the parent, ascending: the scope of the
+    /// message this clique sends upward (its union without the eliminated
+    /// variable). The parent contains every one of them.
+    separator: Vec<usize>,
+    /// The clique that eliminates the earliest separator variable, or
+    /// `usize::MAX` for a root.
+    parent: usize,
+    children: Vec<usize>,
 }
 
-pub(super) struct Beliefs {
-    pub(super) beliefs: Vec<Vec<f64>>,
-    pub(super) component: Vec<usize>,
+pub(super) struct CliqueTree {
+    pub(super) cliques: Vec<Clique>,
+    /// The clique that eliminated each person.
+    position: Vec<usize>,
+    /// The component id of every clique.
+    component_of: Vec<usize>,
+    /// The number of connected components (clique-tree roots).
+    pub(super) components: usize,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_message(
-    from: usize,
-    to: usize,
-    factors: &[Factor],
-    adjacency: &[Vec<usize>],
-    messages: &HashMap<(usize, usize), Vec<f64>>,
-    card: &[usize],
-    person_count: usize,
-    limit: usize,
-    issues: &mut NumericIssues,
-) -> Result<Vec<f64>, FactorTooLarge> {
-    if from >= person_count {
-        // Factor → variable: multiply the factor by every other variable's
-        // message into it, then sum the other variables out.
-        let f = from - person_count;
-        let mut parts = vec![clone_factor(&factors[f])];
-        for &u in &factors[f].scope {
-            if u == to {
-                continue;
-            }
-            let table = messages
-                .get(&(u, from))
-                .cloned()
-                .unwrap_or_else(|| vec![1.0; card[u]]);
-            parts.push(Factor {
-                scope: vec![u],
-                table,
-            });
-        }
-        let mut merged = multiply_many(&parts, card, person_count, limit, issues)?;
-        let others: Vec<usize> = merged.scope.iter().copied().filter(|&v| v != to).collect();
-        for u in others {
-            merged = sum_out(&merged, u, card, person_count, issues);
-        }
-        Ok(merged.table)
-    } else {
-        // Variable → factor: product of every other neighbouring factor's message.
-        let mut out = vec![1.0; card[from]];
-        for &g in &adjacency[from] {
-            if g == to {
-                continue;
-            }
-            if let Some(incoming) = messages.get(&(g, from)) {
-                for (slot, value) in out.iter_mut().zip(incoming.iter()) {
-                    *slot *= *value;
-                    if !slot.is_finite() {
-                        issues.degraded = true;
-                    }
+impl CliqueTree {
+    /// Build the clique tree by replaying the bucket elimination's min-size
+    /// order on scopes only.
+    pub(super) fn build(factors: &[Factor], card: &[usize], person_count: usize) -> Self {
+        // Same candidate discovery (pool order, then scope order) and same
+        // strict-less tie-break as `eliminate`, but with adjacency lists so a
+        // candidate's union costs its degree, not the whole pool.
+        let mut pool: Vec<Option<Vec<usize>>> = factors
+            .iter()
+            .map(|factor| Some(factor.scope.clone()))
+            .collect();
+        let mut var_factors: Vec<Vec<usize>> = vec![Vec::new(); person_count];
+        for (f, scope) in pool.iter().enumerate() {
+            if let Some(scope) = scope {
+                for &v in scope {
+                    var_factors[v].push(f);
                 }
             }
         }
-        Ok(out)
+        let mut position = vec![usize::MAX; person_count];
+        let mut cliques: Vec<Vec<usize>> = Vec::new();
+        let mut separators: Vec<Vec<usize>> = Vec::new();
+        let mut mark = vec![usize::MAX; person_count];
+        let mut seen = vec![usize::MAX; person_count];
+        let mut stamp = 0usize;
+        loop {
+            // Candidates in pool order, exactly as the elimination finds them.
+            stamp += 1;
+            let mut candidates: Vec<usize> = Vec::new();
+            for scope in pool.iter().flatten() {
+                for &v in scope {
+                    if seen[v] != stamp {
+                        seen[v] = stamp;
+                        candidates.push(v);
+                    }
+                }
+            }
+            if candidates.is_empty() {
+                break;
+            }
+            let mut best = usize::MAX;
+            let mut best_size = usize::MAX;
+            let mut best_union: Vec<usize> = Vec::new();
+            for &v in &candidates {
+                stamp += 1;
+                let mut union: Vec<usize> = Vec::new();
+                for &f in &var_factors[v] {
+                    let Some(scope) = &pool[f] else { continue };
+                    for &x in scope {
+                        if mark[x] != stamp {
+                            mark[x] = stamp;
+                            union.push(x);
+                        }
+                    }
+                }
+                let size = size_of(&union, card);
+                if size < best_size {
+                    best_size = size;
+                    best = v;
+                    best_union = union;
+                }
+            }
+
+            let step = cliques.len();
+            position[best] = step;
+            let mut vars = best_union;
+            vars.sort_unstable();
+            let separator: Vec<usize> = vars.iter().copied().filter(|&v| v != best).collect();
+            for &f in &var_factors[best] {
+                pool[f] = None;
+            }
+            let new_index = pool.len();
+            pool.push(Some(separator.clone()));
+            for &v in &separator {
+                var_factors[v].push(new_index);
+            }
+            cliques.push(vars);
+            separators.push(separator);
+        }
+
+        // The parent is the clique that eliminates the earliest variable left
+        // in the separator. It contains the whole separator: the elimination
+        // merged every factor sharing that variable, the separator factor
+        // included.
+        let mut parent = vec![usize::MAX; cliques.len()];
+        for (i, separator) in separators.iter().enumerate() {
+            let mut chosen = usize::MAX;
+            let mut chosen_position = usize::MAX;
+            for &v in separator {
+                if position[v] < chosen_position {
+                    chosen_position = position[v];
+                    chosen = position[v];
+                }
+            }
+            parent[i] = chosen;
+        }
+        let mut children: Vec<Vec<usize>> = vec![Vec::new(); cliques.len()];
+        for (i, &p) in parent.iter().enumerate() {
+            if p != usize::MAX {
+                children[p].push(i);
+            }
+        }
+        // Component ids from the roots. Descending order visits a parent
+        // before its children (parent index > child index), so one pass is
+        // enough.
+        let mut component_of = vec![0usize; cliques.len()];
+        let mut components = 0usize;
+        for c in (0..cliques.len()).rev() {
+            let p = parent[c];
+            if p == usize::MAX {
+                component_of[c] = components;
+                components += 1;
+            } else {
+                component_of[c] = component_of[p];
+            }
+        }
+
+        let mut built = Vec::with_capacity(cliques.len());
+        for (i, vars) in cliques.into_iter().enumerate() {
+            built.push(Clique {
+                vars,
+                separator: separators[i].clone(),
+                parent: parent[i],
+                children: children[i].clone(),
+            });
+        }
+        Self {
+            cliques: built,
+            position,
+            component_of,
+            components,
+        }
+    }
+
+    /// The first clique containing every variable in `wanted`.
+    fn clique_containing(&self, wanted: &[usize]) -> Option<usize> {
+        self.cliques
+            .iter()
+            .position(|clique| wanted.iter().all(|v| clique.vars.contains(v)))
     }
 }
 
-/// Sum-product message passing on a factor forest: one upward and one
-/// downward sweep produce every marginal at once.
+/// The result of one collect + distribute sweep.
+pub(super) struct Calibration {
+    /// Per person, the summed-out clique belief: unnormalised weights that sum
+    /// to the person's component partition function.
+    pub(super) beliefs: Vec<Vec<f64>>,
+    /// The component id of each person.
+    pub(super) component: Vec<usize>,
+    /// The partition function of each component, read from the beliefs.
+    pub(super) component_z: Vec<f64>,
+    /// The calibrated joint of the requested pair, when both people share a
+    /// clique. `None` means the caller must run its targeted elimination.
+    pub(super) joint: Option<Factor>,
+}
+
+/// One collect (upward) and one distribute (downward) sweep over the clique
+/// tree: every clique sends exactly one message to its parent and receives
+/// exactly one from it, so all beliefs come out of a single two-pass run.
 ///
 /// `Ok(None)` means a message or belief entry overflowed or underflowed: the
 /// caller falls back to one exact elimination per query instead of trusting
 /// non-finite beliefs.
-pub(super) fn message_beliefs(
+pub(super) fn calibrate(
+    tree: &CliqueTree,
     factors: &[Factor],
     card: &[usize],
     person_count: usize,
     limit: usize,
-) -> Result<Option<Beliefs>, FactorTooLarge> {
+    joint_pair: Option<(usize, usize)>,
+) -> Result<Option<Calibration>, FactorTooLarge> {
+    let clique_count = tree.cliques.len();
+    if clique_count == 0 {
+        // No factors at all: every assignment weighs one.
+        let beliefs: Vec<Vec<f64>> = card.iter().map(|&size| vec![1.0; size]).collect();
+        let component_z = if person_count > 0 {
+            beliefs[0].iter().sum()
+        } else {
+            1.0
+        };
+        return Ok(Some(Calibration {
+            beliefs,
+            component: vec![0; person_count],
+            component_z: vec![component_z],
+            joint: None,
+        }));
+    }
     let mut issues = NumericIssues::default();
-    let factor_count = factors.len();
-    let total = person_count + factor_count;
-    let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); total];
+
+    // Assign every factor to the clique that eliminates the earliest variable
+    // in its scope. That clique contains the whole scope (the factor was in
+    // the pool at that step), and every clique receives at least the factor
+    // that created it, so the initial potential of a clique is the product of
+    // the factors assigned to it.
+    let mut assigned: Vec<Vec<usize>> = vec![Vec::new(); clique_count];
     for (f, factor) in factors.iter().enumerate() {
-        let node = person_count + f;
+        let mut target = usize::MAX;
+        let mut target_position = usize::MAX;
         for &v in &factor.scope {
-            adjacency[v].push(node);
-            adjacency[node].push(v);
+            if tree.position[v] < target_position {
+                target_position = tree.position[v];
+                target = target_position;
+            }
+        }
+        if target != usize::MAX {
+            assigned[target].push(f);
         }
     }
+    let mut potentials: Vec<Factor> = Vec::with_capacity(clique_count);
+    for selected in &assigned {
+        let parts: Vec<Factor> = selected
+            .iter()
+            .map(|&f| clone_factor(&factors[f]))
+            .collect();
+        potentials.push(multiply_many(
+            &parts,
+            card,
+            person_count,
+            limit,
+            &mut issues,
+        )?);
+    }
 
-    let mut messages: HashMap<(usize, usize), Vec<f64>> = HashMap::new();
-    let mut parent = vec![usize::MAX; total];
-    let mut component = vec![usize::MAX; total];
-    let mut order = Vec::with_capacity(total);
-    let mut visited = vec![false; total];
-    let mut component_id = 0usize;
-
-    for start in 0..total {
-        if visited[start] {
+    // Collect: children before parents. A clique's index is below its
+    // parent's (the parent eliminates a later variable), so ascending order is
+    // a post-order.
+    let mut up: Vec<Option<Factor>> = (0..clique_count).map(|_| None).collect();
+    for c in 0..clique_count {
+        if tree.cliques[c].parent == usize::MAX {
             continue;
         }
-        visited[start] = true;
-        component[start] = component_id;
-        let mut queue = VecDeque::new();
-        queue.push_back(start);
-        while let Some(node) = queue.pop_front() {
-            order.push(node);
-            for &neighbour in &adjacency[node] {
-                if visited[neighbour] {
-                    continue;
-                }
-                visited[neighbour] = true;
-                component[neighbour] = component_id;
-                parent[neighbour] = node;
-                queue.push_back(neighbour);
+        let mut parts: Vec<Factor> = vec![clone_factor(&potentials[c])];
+        for &child in &tree.cliques[c].children {
+            if let Some(message) = &up[child] {
+                parts.push(clone_factor(message));
             }
         }
-        component_id += 1;
+        let merged = multiply_many(&parts, card, person_count, limit, &mut issues)?;
+        let separator = &tree.cliques[c].separator;
+        let others: Vec<usize> = merged
+            .scope
+            .iter()
+            .copied()
+            .filter(|v| !separator.contains(v))
+            .collect();
+        let mut message = merged;
+        for v in others {
+            message = sum_out(&message, v, card, person_count, &mut issues);
+        }
+        up[c] = Some(message);
     }
 
-    for i in (0..order.len()).rev() {
-        let node = order[i];
-        let p = parent[node];
-        if p != usize::MAX {
-            let table = compute_message(
-                node,
-                p,
-                factors,
-                &adjacency,
-                &messages,
-                card,
-                person_count,
-                limit,
-                &mut issues,
-            )?;
-            messages.insert((node, p), table);
+    // Distribute: parents before children, i.e. descending index.
+    let mut down: Vec<Option<Factor>> = (0..clique_count).map(|_| None).collect();
+    for c in (0..clique_count).rev() {
+        let parent = tree.cliques[c].parent;
+        if parent == usize::MAX {
+            continue;
         }
-    }
-    for &node in &order {
-        let p = parent[node];
-        if p != usize::MAX {
-            let table = compute_message(
-                p,
-                node,
-                factors,
-                &adjacency,
-                &messages,
-                card,
-                person_count,
-                limit,
-                &mut issues,
-            )?;
-            messages.insert((p, node), table);
+        let mut parts: Vec<Factor> = vec![clone_factor(&potentials[parent])];
+        if let Some(message) = &down[parent] {
+            parts.push(clone_factor(message));
         }
+        for &sibling in &tree.cliques[parent].children {
+            if sibling == c {
+                continue;
+            }
+            if let Some(message) = &up[sibling] {
+                parts.push(clone_factor(message));
+            }
+        }
+        let merged = multiply_many(&parts, card, person_count, limit, &mut issues)?;
+        let separator = &tree.cliques[c].separator;
+        let others: Vec<usize> = merged
+            .scope
+            .iter()
+            .copied()
+            .filter(|v| !separator.contains(v))
+            .collect();
+        let mut message = merged;
+        for v in others {
+            message = sum_out(&message, v, card, person_count, &mut issues);
+        }
+        down[c] = Some(message);
     }
 
-    let mut beliefs = Vec::with_capacity(person_count);
+    // Every person's marginal is one calibrated clique belief summed down to
+    // the person's variable.
+    let joint_clique =
+        joint_pair.and_then(|(a, b)| tree.clique_containing(&[a, b]).map(|c| (c, a, b)));
+    let mut joint: Option<Factor> = None;
+    let mut beliefs: Vec<Vec<f64>> = Vec::with_capacity(person_count);
     for v in 0..person_count {
-        let mut belief = vec![1.0; card[v]];
-        for &neighbour in &adjacency[v] {
-            if let Some(incoming) = messages.get(&(neighbour, v)) {
-                for (slot, value) in belief.iter_mut().zip(incoming.iter()) {
-                    *slot *= *value;
-                    if !slot.is_finite() {
-                        issues.degraded = true;
-                    }
-                }
+        let c = tree.position[v];
+        let mut parts: Vec<Factor> = vec![clone_factor(&potentials[c])];
+        if let Some(message) = &down[c] {
+            parts.push(clone_factor(message));
+        }
+        for &child in &tree.cliques[c].children {
+            if let Some(message) = &up[child] {
+                parts.push(clone_factor(message));
             }
         }
-        beliefs.push(belief);
+        let merged = multiply_many(&parts, card, person_count, limit, &mut issues)?;
+        if let Some((clique, a, b)) = joint_clique {
+            if clique == c {
+                let mut reduced = clone_factor(&merged);
+                let others: Vec<usize> = reduced
+                    .scope
+                    .iter()
+                    .copied()
+                    .filter(|&x| x != a && x != b)
+                    .collect();
+                for x in others {
+                    reduced = sum_out(&reduced, x, card, person_count, &mut issues);
+                }
+                joint = Some(reduced);
+            }
+        }
+        let others: Vec<usize> = merged.scope.iter().copied().filter(|&x| x != v).collect();
+        let mut reduced = merged;
+        for x in others {
+            reduced = sum_out(&reduced, x, card, person_count, &mut issues);
+        }
+        beliefs.push(reduced.table);
+    }
+
+    // Component ids come from the tree; the first person seen in a component
+    // carries that component's total in its belief.
+    let component: Vec<usize> = (0..person_count)
+        .map(|v| tree.component_of[tree.position[v]])
+        .collect();
+    let mut component_z = vec![0.0; tree.components];
+    let mut filled = vec![false; tree.components];
+    for v in 0..person_count {
+        let c = component[v];
+        if !filled[c] {
+            filled[c] = true;
+            component_z[c] = beliefs[v].iter().sum();
+        }
     }
 
     if issues.degraded {
         return Ok(None);
     }
-    Ok(Some(Beliefs { beliefs, component }))
+    Ok(Some(Calibration {
+        beliefs,
+        component,
+        component_z,
+        joint,
+    }))
 }

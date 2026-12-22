@@ -33,7 +33,7 @@ use self::factor::{
     build_factor, build_log_factor, count_factor, strides_of, to_support_factor, Factor,
     FactorTooLarge, NumericIssues,
 };
-use self::tree::{is_forest, message_beliefs};
+use self::tree::{calibrate, CliqueTree};
 
 /// The default largest intermediate factor table, in entries.
 ///
@@ -78,6 +78,10 @@ pub struct PeelOptions<'a> {
     /// the exact support count. `marginals` and `joint` are then empty and
     /// `valid_assignments` is zero; read `z`/`log_z`.
     pub likelihood_only: bool,
+    /// Skip the exact support count only. The caller reads the likelihood and
+    /// (optionally) selected marginals, not `valid_assignments`, so the second
+    /// elimination over the support table is wasted work.
+    pub skip_counts: bool,
     /// Largest intermediate factor table allowed, in entries. A table above
     /// it is refused before allocation, and the result is marked `truncated`
     /// and `too_complex` with a reason.
@@ -105,6 +109,7 @@ impl<'a> PeelOptions<'a> {
             accumulate_joint: Vec::new(),
             evidence: &[],
             likelihood_only: false,
+            skip_counts: false,
             max_factor_entries: MAX_FACTOR_ENTRIES,
             same_genotype_pairs: Vec::new(),
         }
@@ -526,7 +531,8 @@ pub fn peel(
     let mut truncation_reason: Option<String> = None;
     let mut likelihood_issues = NumericIssues::default();
 
-    let (likelihood, mut truncated) = eliminate(
+    let mut truncated = false;
+    let likelihood = eliminate(
         &factors,
         &HashSet::new(),
         &card,
@@ -558,7 +564,6 @@ pub fn peel(
     let mut log_z = if z > 0.0 { z.ln() } else { f64::NEG_INFINITY };
     let mut marginals_normalized = false;
     let mut log_factors: Option<Vec<Factor>> = None;
-    let count_source: Vec<Factor>;
 
     // When the linear answer underflowed or overflowed, redo the same graph in
     // log space. The floor catches subnormals too: a value that small has
@@ -573,12 +578,11 @@ pub fn peel(
     // elimination, and the log rerun recovers the dropped terms.
     const UNDERFLOW_FLOOR: f64 = 1e-300;
     if !likelihood_issues.degraded && z.is_finite() && z > UNDERFLOW_FLOOR {
-        count_source = factors.iter().map(count_factor).collect();
+        // The likelihood path kept its factors; the count branch below reuses
+        // them directly when it runs.
     } else {
         let built = build_factors(true);
-        let (log_likelihood, log_truncated) =
-            eliminate_log(&built, &HashSet::new(), &card, person_count, limit);
-        truncated |= log_truncated;
+        let log_likelihood = eliminate_log(&built, &HashSet::new(), &card, person_count, limit);
         match log_likelihood {
             Ok(factor) => {
                 log_z = factor.table.first().copied().unwrap_or(f64::NEG_INFINITY);
@@ -597,11 +601,6 @@ pub fn peel(
                 marginals_normalized = false;
             }
         }
-        count_source = built
-            .iter()
-            .map(to_support_factor)
-            .map(|factor| count_factor(&factor))
-            .collect();
         log_factors = Some(built);
     }
 
@@ -623,59 +622,75 @@ pub fn peel(
         };
     }
 
-    let mut count_issues = NumericIssues::default();
-    let (counts, count_truncated) = eliminate(
-        &count_source,
-        &HashSet::new(),
-        &card,
-        person_count,
-        limit,
-        &mut count_issues,
-    );
-    truncated |= count_truncated;
-    let valid_assignments = match counts {
-        Ok(counts) => assignment_count(counts.table.first().copied().unwrap_or(0.0)),
-        Err(error) => {
-            too_complex = true;
-            truncated = true;
-            truncation_reason
-                .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
-            0
+    let valid_assignments = if options.skip_counts {
+        0
+    } else {
+        let count_source: Vec<Factor> = match &log_factors {
+            Some(built) => built
+                .iter()
+                .map(to_support_factor)
+                .map(|factor| count_factor(&factor))
+                .collect(),
+            None => factors.iter().map(count_factor).collect(),
+        };
+        let mut count_issues = NumericIssues::default();
+        let counts = eliminate(
+            &count_source,
+            &HashSet::new(),
+            &card,
+            person_count,
+            limit,
+            &mut count_issues,
+        );
+        match counts {
+            Ok(counts) => assignment_count(counts.table.first().copied().unwrap_or(0.0)),
+            Err(error) => {
+                too_complex = true;
+                truncated = true;
+                truncation_reason
+                    .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
+                0
+            }
         }
     };
 
-    // A forest gives every marginal in one upward/downward sweep. A cyclic
-    // pedigree (consanguinity) needs one bucket elimination per query. The
-    // underflow fallback skips the sweep: its messages would underflow too,
-    // and one log elimination per accumulated person is exact.
-    let forest =
-        if !marginals_normalized && !factors.is_empty() && is_forest(&factors, person_count) {
-            match message_beliefs(&factors, &card, person_count, limit) {
-                Ok(Some(beliefs)) => Some(beliefs),
-                // A non-finite message: fall back to one exact elimination
-                // per query instead of reporting all-zero marginals.
-                Ok(None) => None,
-                Err(error) => {
-                    too_complex = true;
-                    truncated = true;
-                    truncation_reason
-                        .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
-                    None
-                }
-            }
-        } else {
-            None
-        };
-    let mut component_z: HashMap<usize, f64> = HashMap::new();
-    if let Some(forest) = &forest {
-        for v in 0..person_count {
-            let c = forest.component[v];
-            if component_z.contains_key(&c) {
-                continue;
-            }
-            component_z.insert(c, forest.beliefs[v].iter().sum());
+    // The clique tree gives every marginal -- and the couple joint, when the
+    // pair shares a clique -- from one collect and one distribute pass. The
+    // old forest gate rejected any couple with two or more children; the
+    // clique tree is the general form and stays exact on consanguinity loops
+    // too. The underflow fallback skips the sweep: its messages would
+    // underflow too, and one log elimination per accumulated person is exact.
+    let joint_pair = if options.accumulate_joint.len() == 2 {
+        let a = index.get(options.accumulate_joint[0].as_str()).copied();
+        let b = index.get(options.accumulate_joint[1].as_str()).copied();
+        match (a, b) {
+            (Some(a), Some(b)) => Some((a, b)),
+            _ => None,
         }
-    }
+    } else {
+        None
+    };
+    let calibration = if !marginals_normalized
+        && !factors.is_empty()
+        && (!options.accumulate.is_empty() || joint_pair.is_some())
+    {
+        let cliques = CliqueTree::build(&factors, &card, person_count);
+        match calibrate(&cliques, &factors, &card, person_count, limit, joint_pair) {
+            Ok(Some(calibration)) => Some(calibration),
+            // A non-finite message: fall back to one exact elimination per
+            // query instead of reporting all-zero marginals.
+            Ok(None) => None,
+            Err(error) => {
+                too_complex = true;
+                truncated = true;
+                truncation_reason
+                    .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
+                None
+            }
+        }
+    } else {
+        None
+    };
 
     // One query elimination in log space, for a linear query that lost
     // entries. The log graph is rebuilt on demand and the result is read the
@@ -692,7 +707,7 @@ pub fn peel(
                 &built_owned
             }
         };
-        let (result, _) = eliminate_log(built, keep, &card, person_count, limit);
+        let result = eliminate_log(built, keep, &card, person_count, limit);
         result.map(Some)
     };
 
@@ -703,14 +718,11 @@ pub fn peel(
         };
         let mut bucket = HashMap::new();
         let keep: HashSet<usize> = HashSet::from([person_index]);
-        if let Some(forest) = &forest {
-            // Message beliefs are component-local; scale by the partition
+        if let Some(calibration) = &calibration {
+            // Clique beliefs are component-local; scale by the partition
             // functions of the other components to get the whole-pedigree weight.
-            let local = &forest.beliefs[person_index];
-            let z_component = component_z
-                .get(&forest.component[person_index])
-                .copied()
-                .unwrap_or(0.0);
+            let local = &calibration.beliefs[person_index];
+            let z_component = calibration.component_z[calibration.component[person_index]];
             let scale = if z_component > 0.0 {
                 z / z_component
             } else {
@@ -724,9 +736,7 @@ pub fn peel(
             }
         } else if let Some(log_factors) = &log_factors {
             // Already normalised: exp(log marginal - log_z).
-            let (query, query_truncated) =
-                eliminate_log(log_factors, &keep, &card, person_count, limit);
-            truncated |= query_truncated;
+            let query = eliminate_log(log_factors, &keep, &card, person_count, limit);
             let query = match query {
                 Ok(query) => query,
                 Err(error) => {
@@ -755,9 +765,7 @@ pub fn peel(
             }
         } else {
             let mut issues = NumericIssues::default();
-            let (query, query_truncated) =
-                eliminate(&factors, &keep, &card, person_count, limit, &mut issues);
-            truncated |= query_truncated;
+            let query = eliminate(&factors, &keep, &card, person_count, limit, &mut issues);
             let mut from_log = false;
             let mut query = match query {
                 Ok(query) => Some(query),
@@ -821,75 +829,112 @@ pub fn peel(
         let a = index.get(options.accumulate_joint[0].as_str()).copied();
         let b = index.get(options.accumulate_joint[1].as_str()).copied();
         if let (Some(a), Some(b)) = (a, b) {
-            let keep: HashSet<usize> = HashSet::from([a, b]);
-            let mut issues = NumericIssues::default();
-            let (query, query_truncated) = if let Some(log_factors) = &log_factors {
-                eliminate_log(log_factors, &keep, &card, person_count, limit)
-            } else {
-                eliminate(&factors, &keep, &card, person_count, limit, &mut issues)
-            };
-            truncated |= query_truncated;
-            let mut from_log = log_factors.is_some();
-            let mut query = match query {
-                Ok(query) => Some(query),
-                Err(error) => {
-                    too_complex = true;
-                    truncated = true;
-                    truncation_reason
-                        .get_or_insert_with(|| factor_too_large_reason(error.entries, error.limit));
-                    None
-                }
-            };
-            if query.is_some() && issues.degraded {
-                // See the marginal loop: a lost linear query is redone in log
-                // space.
-                match redo_in_log(&keep) {
-                    Ok(Some(redone)) => {
-                        query = Some(redone);
-                        from_log = true;
+            // When both people share a clique, the calibrated belief from the
+            // two-pass run already holds the joint: no elimination needed.
+            let calibrated = calibration.as_ref().and_then(|calibration| {
+                calibration.joint.as_ref().map(|query| {
+                    let z_component = calibration.component_z[calibration.component[a]];
+                    let scale = if z_component > 0.0 {
+                        z / z_component
+                    } else {
+                        0.0
+                    };
+                    (query, scale)
+                })
+            });
+            if let Some((query, scale)) = calibrated {
+                let strides = strides_of(&query.scope, &card);
+                let mut states = vec![-1i32; person_count];
+                for (entry, &raw) in query.table.iter().enumerate() {
+                    // Clique beliefs are component-local, like the marginals.
+                    let weight = raw * scale;
+                    if weight <= 0.0 {
+                        continue;
                     }
-                    Ok(None) => query = None,
+                    let mut rest = entry;
+                    for k in 0..query.scope.len() {
+                        let value = rest / strides[k];
+                        states[query.scope[k]] = value as i32;
+                        rest -= value * strides[k];
+                    }
+                    let key = format!(
+                        "{}|{}",
+                        spaces[a][states[a] as usize], spaces[b][states[b] as usize]
+                    );
+                    *joint.entry(key).or_insert(0.0) += weight;
+                }
+            } else {
+                // No clique holds both people: one targeted elimination.
+                let keep: HashSet<usize> = HashSet::from([a, b]);
+                let mut issues = NumericIssues::default();
+                let query = if let Some(log_factors) = &log_factors {
+                    eliminate_log(log_factors, &keep, &card, person_count, limit)
+                } else {
+                    eliminate(&factors, &keep, &card, person_count, limit, &mut issues)
+                };
+                let mut from_log = log_factors.is_some();
+                let mut query = match query {
+                    Ok(query) => Some(query),
                     Err(error) => {
                         too_complex = true;
                         truncated = true;
                         truncation_reason.get_or_insert_with(|| {
                             factor_too_large_reason(error.entries, error.limit)
                         });
-                        query = None;
+                        None
+                    }
+                };
+                if query.is_some() && issues.degraded {
+                    // See the marginal loop: a lost linear query is redone in log
+                    // space.
+                    match redo_in_log(&keep) {
+                        Ok(Some(redone)) => {
+                            query = Some(redone);
+                            from_log = true;
+                        }
+                        Ok(None) => query = None,
+                        Err(error) => {
+                            too_complex = true;
+                            truncated = true;
+                            truncation_reason.get_or_insert_with(|| {
+                                factor_too_large_reason(error.entries, error.limit)
+                            });
+                            query = None;
+                        }
                     }
                 }
-            }
-            if let Some(query) = query {
-                // A refused log likelihood leaves no usable joint: skip it.
-                if !from_log || log_z.is_finite() {
-                    let strides = strides_of(&query.scope, &card);
-                    let mut states = vec![-1i32; person_count];
-                    for (entry, &raw) in query.table.iter().enumerate() {
-                        // Log tables are normalised by the same log_z the
-                        // marginals use.
-                        let weight = if from_log {
-                            if raw == f64::NEG_INFINITY {
-                                0.0
+                if let Some(query) = query {
+                    // A refused log likelihood leaves no usable joint: skip it.
+                    if !from_log || log_z.is_finite() {
+                        let strides = strides_of(&query.scope, &card);
+                        let mut states = vec![-1i32; person_count];
+                        for (entry, &raw) in query.table.iter().enumerate() {
+                            // Log tables are normalised by the same log_z the
+                            // marginals use.
+                            let weight = if from_log {
+                                if raw == f64::NEG_INFINITY {
+                                    0.0
+                                } else {
+                                    (raw - log_z).exp()
+                                }
                             } else {
-                                (raw - log_z).exp()
+                                raw
+                            };
+                            if weight <= 0.0 {
+                                continue;
                             }
-                        } else {
-                            raw
-                        };
-                        if weight <= 0.0 {
-                            continue;
+                            let mut rest = entry;
+                            for k in 0..query.scope.len() {
+                                let value = rest / strides[k];
+                                states[query.scope[k]] = value as i32;
+                                rest -= value * strides[k];
+                            }
+                            let key = format!(
+                                "{}|{}",
+                                spaces[a][states[a] as usize], spaces[b][states[b] as usize]
+                            );
+                            *joint.entry(key).or_insert(0.0) += weight;
                         }
-                        let mut rest = entry;
-                        for k in 0..query.scope.len() {
-                            let value = rest / strides[k];
-                            states[query.scope[k]] = value as i32;
-                            rest -= value * strides[k];
-                        }
-                        let key = format!(
-                            "{}|{}",
-                            spaces[a][states[a] as usize], spaces[b][states[b] as usize]
-                        );
-                        *joint.entry(key).or_insert(0.0) += weight;
                     }
                 }
             }
@@ -971,7 +1016,7 @@ mod tests {
             },
         ];
         let mut issues = NumericIssues::default();
-        let (linear, _) = eliminate(
+        let linear = eliminate(
             &factors,
             &HashSet::new(),
             &card,
@@ -994,8 +1039,7 @@ mod tests {
                 table: factor.table.iter().map(|&value| value.ln()).collect(),
             })
             .collect();
-        let (log_result, _) =
-            eliminate_log(&log_factors, &HashSet::new(), &card, 1, MAX_FACTOR_ENTRIES);
+        let log_result = eliminate_log(&log_factors, &HashSet::new(), &card, 1, MAX_FACTOR_ENTRIES);
         let log_z = log_result.unwrap().table[0];
         assert!(
             (log_z.exp() - 3e-200).abs() < 3e-213,
@@ -1250,5 +1294,91 @@ mod tests {
         assert!(result.too_complex, "the 10-entry cap must refuse a query");
         assert!(result.truncated, "a refused query is a partial answer");
         assert!(result.joint.is_empty());
+    }
+
+    #[test]
+    fn a_nuclear_family_with_three_children_takes_the_two_pass_path() {
+        // Two parents and three children: every child's transmission factor
+        // shares both parents, so the raw factor graph carries the sibling
+        // 4-cycle that made the old forest gate reject the family and fall
+        // back to one elimination per person.
+        let person_count = 5;
+        let card = vec![3usize; person_count];
+        let mut factors: Vec<Factor> = (0..person_count)
+            .map(|i| build_factor(vec![i], &card, person_count, |_| 1.0))
+            .collect();
+        for child in 2..person_count {
+            factors.push(build_factor(
+                vec![child, 0, 1],
+                &card,
+                person_count,
+                |states| 1.0 + states[child] as f64,
+            ));
+        }
+
+        let tree = CliqueTree::build(&factors, &card, person_count);
+        // Cyclomatic number of the person/factor bipartite graph: a forest
+        // has zero, the sibling 4-cycles give two.
+        let edges: usize = factors.iter().map(|factor| factor.scope.len()).sum();
+        let nodes = person_count + factors.len();
+        assert_eq!(tree.components, 1);
+        assert!(
+            edges + tree.components > nodes,
+            "the sibling 4-cycles are present"
+        );
+
+        // One clique per person; a single calibration runs one collect and
+        // one distribute pass over the four clique-tree edges and returns
+        // every marginal at once.
+        assert_eq!(tree.cliques.len(), person_count);
+        let calibration = calibrate(
+            &tree,
+            &factors,
+            &card,
+            person_count,
+            MAX_FACTOR_ENTRIES,
+            None,
+        )
+        .expect("every clique fits the default cap")
+        .expect("the two-pass path must handle the sibling family");
+        assert_eq!(calibration.beliefs.len(), person_count);
+
+        // Each marginal equals what one bucket elimination per query
+        // produces: the path this family used to fall back to.
+        for v in 0..person_count {
+            let keep = HashSet::from([v]);
+            let mut issues = NumericIssues::default();
+            let query = eliminate(
+                &factors,
+                &keep,
+                &card,
+                person_count,
+                MAX_FACTOR_ENTRIES,
+                &mut issues,
+            );
+            let query = query.expect("the query fits the cap");
+            assert!(!issues.degraded);
+            for (s, &want) in query.table.iter().enumerate() {
+                let got = calibration.beliefs[v][s];
+                assert!(
+                    (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+                    "{v}/{s}: {got} vs {want}"
+                );
+            }
+        }
+
+        // The calibrated component total is the partition function the
+        // elimination reports, so the same run also yields log_z.
+        let mut issues = NumericIssues::default();
+        let z_factor = eliminate(
+            &factors,
+            &HashSet::new(),
+            &card,
+            person_count,
+            MAX_FACTOR_ENTRIES,
+            &mut issues,
+        );
+        let z = z_factor.expect("the likelihood fits the cap").table[0];
+        assert!((calibration.component_z[0] - z).abs() <= 1e-12 * z.abs().max(1.0));
     }
 }

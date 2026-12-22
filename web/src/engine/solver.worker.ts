@@ -12,17 +12,25 @@
  * summary an inspector needs while a slider is dragged. Lean requests are
  * coalesced to at most one solve per frame, because a drag emits faster than a
  * solve completes and only the newest position is worth painting.
+ *
+ * It also understands an advisor request: the phenotype advisor's burst of
+ * per-person re-solves, which used to freeze the main thread. The worker runs
+ * them with the same solver chain and answers with one verdict and one score
+ * per reading; ranking stays in `advisor.ts`.
  */
 
-import { analyzePedigree } from './genetics';
-import { isUsableReport, normaliseReport, sanitiseInput } from '../wasm/sanitise';
+import { analyzePedigree, analyzePedigreeLean } from './genetics';
+import { isUsableReport, normaliseLeanReport, normaliseReport, sanitiseInput } from '../wasm/sanitise';
 import type {
   AnalysisReport,
   InheritanceMode,
+  LeanReport,
   ModeStatus,
   PedigreeInput,
 } from '../types/genetics';
 import { modeStatusOf } from '../utils/modeStatus';
+
+export type { LeanModeSummary, LeanReport } from '../types/genetics';
 
 export type WorkerEngine = 'wasm' | 'typescript';
 
@@ -37,19 +45,35 @@ export interface SolveRequest {
   lean?: boolean;
 }
 
-/** One mode's live summary: the verdict, the score and the focused person. */
-export interface LeanModeSummary {
-  mode: InheritanceMode;
+/** One reading of a model for one candidate phenotype: verdict and score. */
+export interface AdvisorReading {
   status: ModeStatus;
   logLikelihood: number;
-  /** The focused person's carrier risk under this mode, or null without one. */
-  carrierRisk: number | null;
 }
 
-export interface LeanReport {
-  /** The person the carrier risks belong to, when the request focused one. */
-  targetId: string | null;
-  modes: LeanModeSummary[];
+/** The two readings a phenotype advisor compares for one person. */
+export interface AdvisorEntry {
+  id: string;
+  ifAffected: AdvisorReading;
+  ifUnaffected: AdvisorReading;
+}
+
+/** Every candidate's two readings, from one advisor request. */
+export interface AdvisorReport {
+  entries: AdvisorEntry[];
+}
+
+/**
+ * A phenotype-advisor request: score `candidates` under one model.
+ *
+ * The base pedigree crosses the boundary once, not once per solve: the worker
+ * re-solves it twice per candidate, with that person affected and unaffected.
+ */
+export interface AdvisorRequest {
+  id: number;
+  input: PedigreeInput;
+  mode: InheritanceMode;
+  candidates: string[];
 }
 
 export interface SolveResponse {
@@ -62,6 +86,7 @@ export interface SolveResponse {
   engine?: WorkerEngine;
   report?: AnalysisReport;
   lean?: LeanReport;
+  advisor?: AdvisorReport;
   error?: string;
 }
 
@@ -70,6 +95,7 @@ interface WasmGlue {
     unknown
   >;
   evaluate_pedigree: (payload: string) => string;
+  evaluate_pedigree_lean: (payload: string) => string;
 }
 
 let wasmGlue: WasmGlue | null = null;
@@ -137,6 +163,30 @@ export async function solvePedigree(input: PedigreeInput): Promise<SolveOutcome>
   return { report: analyzePedigree(input), engine: 'typescript' };
 }
 
+/** The lean solver path: Wasm when healthy, the TypeScript reference otherwise. */
+export async function solvePedigreeLean(input: PedigreeInput): Promise<LeanOutcome> {
+  if (!wasmRetired) {
+    const glue = wasmGlue ?? (await loadWasm());
+    if (glue) {
+      try {
+        const raw = JSON.parse(
+          glue.evaluate_pedigree_lean(JSON.stringify(sanitiseInput(input))),
+        ) as unknown;
+        const lean = normaliseLeanReport(raw, input.target_individual_id ?? null);
+        if (lean) return { lean, engine: 'wasm' };
+        console.warn(
+          'The Wasm solver returned an unexpected lean summary in the worker; using the reference engine.',
+        );
+      } catch (error) {
+        console.warn('The Wasm lean solver failed in the worker; using the reference engine.', error);
+      }
+      wasmRetired = true;
+      wasmGlue = null;
+    }
+  }
+  return { lean: analyzePedigreeLean(input), engine: 'typescript' };
+}
+
 /** Read a message off the worker boundary, or null when it is not a request. */
 export function parseSolveRequest(data: unknown): SolveRequest | null {
   if (!data || typeof data !== 'object') return null;
@@ -146,6 +196,32 @@ export function parseSolveRequest(data: unknown): SolveRequest | null {
   if (!input || typeof input !== 'object' || !Array.isArray(input.persons)) return null;
   // `lean: false` and a missing field must post the same request as before.
   return { id: candidate.id, input, ...(candidate.lean === true ? { lean: true } : {}) };
+}
+
+/**
+ * Read an advisor request off the worker boundary, or null when it is not one.
+ *
+ * Checked before `parseSolveRequest`: an advisor request carries the same id
+ * and input, so the full-solve reader would otherwise accept it and solve the
+ * unmodified chart instead of the candidate phenotypes.
+ */
+export function parseAdvisorRequest(data: unknown): AdvisorRequest | null {
+  if (!data || typeof data !== 'object') return null;
+  const candidate = data as Partial<AdvisorRequest>;
+  if (typeof candidate.id !== 'number' || !Number.isFinite(candidate.id)) return null;
+  const input = candidate.input;
+  if (!input || typeof input !== 'object' || !Array.isArray(input.persons)) return null;
+  if (typeof candidate.mode !== 'string' || candidate.mode.length === 0) return null;
+  const candidates = candidate.candidates;
+  if (!Array.isArray(candidates) || !candidates.every((id) => typeof id === 'string')) {
+    return null;
+  }
+  return {
+    id: candidate.id,
+    input,
+    mode: candidate.mode as InheritanceMode,
+    candidates,
+  };
 }
 
 /**
@@ -181,9 +257,81 @@ export interface SolvePort {
   postMessage: (message: SolveResponse) => void;
 }
 
+/**
+ * One mode's verdict and score from a report.
+ *
+ * A request that asked for a single mode answers with that mode; the first
+ * mode is the fallback for a report that dropped it (both engines filter an
+ * unknown mode out), which is the reading the advisor used before the solves
+ * moved into the worker.
+ */
+function readModeReading(report: AnalysisReport, mode: InheritanceMode): AdvisorReading {
+  const entry = report.modes.find((candidate) => candidate.mode === mode) ?? report.modes[0];
+  return {
+    status: entry ? modeStatusOf(entry) : 'RuledOut',
+    logLikelihood: entry?.logLikelihood ?? Number.NEGATIVE_INFINITY,
+  };
+}
+
+/** The same pedigree with one person's phenotype set and only `mode` requested. */
+function withPhenotype(
+  input: PedigreeInput,
+  personId: string,
+  affected: boolean,
+  mode: InheritanceMode,
+): PedigreeInput {
+  return {
+    ...input,
+    persons: input.persons.map((person) =>
+      person.id === personId ? { ...person, affected } : person,
+    ),
+    target_modes: [mode],
+  };
+}
+
+/** A solved advisor request and the engine that answered the last solve. */
+export interface AdvisorOutcome {
+  advisor: AdvisorReport;
+  engine: WorkerEngine;
+}
+
+/**
+ * Score every candidate under one model.
+ *
+ * Each candidate costs two exact re-solves, one per reading, through the same
+ * solver chain as a chart solve: Wasm when it loaded, the TypeScript reference
+ * engine otherwise. This only produces the readings; `rankSuggestions` in
+ * `advisor.ts` decides what they mean.
+ */
+export async function solveAdvisor(
+  request: AdvisorRequest,
+  solve: (input: PedigreeInput) => Promise<SolveOutcome> = solvePedigree,
+): Promise<AdvisorOutcome> {
+  const entries: AdvisorEntry[] = [];
+  let engine: WorkerEngine = 'typescript';
+  for (const id of request.candidates) {
+    const affected = await solve(withPhenotype(request.input, id, true, request.mode));
+    const unaffected = await solve(withPhenotype(request.input, id, false, request.mode));
+    engine = unaffected.engine;
+    entries.push({
+      id,
+      ifAffected: readModeReading(affected.report, request.mode),
+      ifUnaffected: readModeReading(unaffected.report, request.mode),
+    });
+  }
+  return { advisor: { entries }, engine };
+}
+
+export interface LeanOutcome {
+  lean: LeanReport;
+  engine: WorkerEngine;
+}
+
 export interface SolveHandlerOptions {
   /** The solver, injectable so the protocol can be tested without Wasm. */
   solve?: (input: PedigreeInput) => Promise<SolveOutcome>;
+  /** The lean solver, injectable for the same reason. */
+  solveLean?: (input: PedigreeInput) => Promise<LeanOutcome>;
   /** The frame scheduler, injectable so coalescing is testable without a clock. */
   schedule?: (callback: () => void) => void;
 }
@@ -209,6 +357,18 @@ export function createSolveHandler(
   options: SolveHandlerOptions = {},
 ): (data: unknown) => void {
   const solve = options.solve ?? solvePedigree;
+  const injectedSolve = options.solve;
+  const solveLean =
+    options.solveLean ??
+    (injectedSolve
+      ? async (input: PedigreeInput): Promise<LeanOutcome> => {
+          const outcome = await injectedSolve(input);
+          return {
+            lean: summariseReport(outcome.report, input.target_individual_id),
+            engine: outcome.engine,
+          };
+        }
+      : solvePedigreeLean);
   const schedule = options.schedule ?? scheduleFrame;
 
   let pendingLean: SolveRequest | null = null;
@@ -219,13 +379,19 @@ export function createSolveHandler(
     port.postMessage({
       id: request.id,
       engine: outcome.engine,
-      ...(request.lean
-        ? { lean: summariseReport(outcome.report, request.input.target_individual_id) }
-        : { report: outcome.report }),
+      report: outcome.report,
     });
   };
 
-  const fail = (request: SolveRequest, error: unknown) => {
+  const replyLean = (request: SolveRequest, outcome: LeanOutcome) => {
+    port.postMessage({
+      id: request.id,
+      engine: outcome.engine,
+      lean: outcome.lean,
+    });
+  };
+
+  const fail = (request: { id: number }, error: unknown) => {
     port.postMessage({ id: request.id, error: describeError(error) });
   };
 
@@ -234,8 +400,8 @@ export function createSolveHandler(
     const request = pendingLean;
     pendingLean = null;
     leanBusy = true;
-    void solve(request.input)
-      .then((outcome) => reply(request, outcome))
+    void solveLean(request.input)
+      .then((outcome) => replyLean(request, outcome))
       .catch((error) => fail(request, error))
       .finally(() => {
         leanBusy = false;
@@ -274,7 +440,47 @@ export function createSolveHandler(
       });
   };
 
+  // Advisor runs get their own queue, separate from chart solves: a burst of
+  // up to 24 re-solves must not replace (or be replaced by) the chart's next
+  // report. Only the newest queued run survives a burst, as with full solves.
+  let pendingAdvisor: AdvisorRequest | null = null;
+  let advisorBusy = false;
+  let advisorScheduled = false;
+
+  const pumpAdvisor = () => {
+    if (advisorBusy || !pendingAdvisor) return;
+    const request = pendingAdvisor;
+    pendingAdvisor = null;
+    advisorBusy = true;
+    void solveAdvisor(request, solve)
+      .then((outcome) =>
+        port.postMessage({ id: request.id, engine: outcome.engine, advisor: outcome.advisor }),
+      )
+      .catch((error) => fail(request, error))
+      .finally(() => {
+        advisorBusy = false;
+        if (!pendingAdvisor) return;
+        advisorScheduled = true;
+        schedule(() => {
+          advisorScheduled = false;
+          pumpAdvisor();
+        });
+      });
+  };
+
   return (data) => {
+    const advisorRequest = parseAdvisorRequest(data);
+    if (advisorRequest) {
+      if (pendingAdvisor) port.postMessage({ id: pendingAdvisor.id, superseded: true });
+      pendingAdvisor = advisorRequest;
+      if (advisorBusy || advisorScheduled) return;
+      advisorScheduled = true;
+      schedule(() => {
+        advisorScheduled = false;
+        pumpAdvisor();
+      });
+      return;
+    }
     const request = parseSolveRequest(data);
     if (!request) return;
     if (!request.lean) {

@@ -14,13 +14,14 @@
  * the 50+ person path needs, and it is the same maths for every inheritance
  * mode.
  *
- * The factors are a tree whenever the pedigree is a tree with no couple
- * having two or more children (multiple partners are fine: they are separate
- * children through the same person). Pedigrees with consanguinity carry a
- * loop, and two children of one couple close a loop through their shared
- * parents; where tree peeling is not valid the same factors are eliminated
- * one variable at a time (bucket elimination), which is the general, exact
- * form of peeling. Both paths return identical quantities.
+ * The fast path is the general form of peeling: the min-size elimination
+ * order, replayed symbolically, gives a clique tree. One collect and one
+ * distribute sweep over it produce every person's marginal and the couple
+ * joint at once. A factor forest is the case where the cliques are tiny; a
+ * couple with two or more children (whose transmission factors close a
+ * sibling 4-cycle) only makes them slightly larger, and a consanguinity loop
+ * peels exactly through the same tree because variable elimination is exact
+ * for it.
  */
 
 import type { Person, Sex } from '../types/genetics';
@@ -76,6 +77,14 @@ export interface PeelOptions {
    * returned `marginals` and `joint` are empty and `validAssignments` is zero.
    */
   likelihoodOnly?: boolean;
+  /**
+   * Skip only the exact support count.
+   *
+   * The caller reads the likelihood and selected marginals but not
+   * `validAssignments`, so the second elimination over the support table is
+   * wasted work; `validAssignments` is zero.
+   */
+  skipCounts?: boolean;
   /**
    * Largest intermediate factor table allowed, in entries. Defaults to 8M.
    * A table above it is refused before allocation, and the result is marked
@@ -611,169 +620,316 @@ function toCountFactor(factor: Factor): Factor {
 }
 
 /**
- * True when the factor graph is a forest.
+ * A clique of the junction tree: one elimination step.
  *
- * A union–find pass over factor↔person edges: any edge that closes a cycle
- * means tree peeling is not valid and the caller must use bucket elimination.
- * A consanguineous loop closes one, and so does a couple with two or more
- * children (their per-child transmission factors share both parents), so
- * ordinary sibling pedigrees eliminate instead of message-passing.
+ * `vars` is the union scope of the factors merged when the step's variable was
+ * eliminated; `separator` is that scope without the variable, the message this
+ * clique sends to its parent.
  */
-function isForest(factors: Factor[], personCount: number): boolean {
-  const factorCount = factors.length;
-  const total = personCount + factorCount;
-  const parent = new Int32Array(total);
-  for (let i = 0; i < total; i += 1) parent[i] = i;
-  const find = (x: number): number => {
-    let root = x;
-    while (at(parent, root) !== root) root = at(parent, root);
-    while (at(parent, x) !== root) {
-      const next = at(parent, x);
-      parent[x] = root;
-      x = next;
-    }
-    return root;
-  };
-  for (let f = 0; f < factorCount; f += 1) {
-    const a = personCount + f;
-    for (const v of at(factors, f).scope) {
-      const ra = find(a);
-      const rb = find(v);
-      if (ra === rb) return false;
-      parent[ra] = rb;
-    }
-  }
-  return true;
-}
-
-interface Beliefs {
-  beliefs: Float64Array[];
-  component: Int32Array;
+interface Clique {
+  vars: number[];
+  separator: number[];
+  parent: number;
+  children: number[];
 }
 
 /**
- * Sum-product message passing on a factor forest — the classic peeling pass.
+ * The clique tree of the min-size elimination order.
  *
- * One upward and one downward sweep produce every person's marginal at once,
- * instead of one elimination per person. This is what makes the 50+ person
- * path cheap; cyclic pedigrees fall back to bucket elimination.
+ * Exported with `calibrateCliqueTree` for the peeling tests, which assert that
+ * a nuclear family with siblings (a couple with two or more children closes a
+ * 4-cycle in the raw factor graph) takes the two-pass path; the engine itself
+ * calls both from `peel`.
  */
-function messageBeliefs(
+export interface CliqueTree {
+  cliques: Clique[];
+  /** The clique that eliminated each person. */
+  position: number[];
+  /** The component id of every clique. */
+  componentOf: number[];
+  /** The number of connected components. */
+  components: number;
+}
+
+/**
+ * Build the clique tree by replaying the bucket elimination's min-size order
+ * on scopes only.
+ *
+ * Candidate discovery (pool order, then scope order) and the strict-less
+ * tie-break are the same as `eliminate`'s, but adjacency lists make a
+ * candidate's merge scope cost its degree instead of a pool rescan.
+ */
+export function buildCliqueTree(factors: Factor[], card: number[], personCount: number): CliqueTree {
+  const pool: Array<number[] | null> = factors.map((factor) => [...factor.scope]);
+  const varFactors: number[][] = Array.from({ length: personCount }, () => []);
+  pool.forEach((scope, f) => {
+    if (!scope) return;
+    for (const v of scope) at(varFactors, v).push(f);
+  });
+  const position = new Array<number>(personCount).fill(-1);
+  const cliqueVars: number[][] = [];
+  const separators: number[][] = [];
+  const mark = new Array<number>(personCount).fill(-1);
+  const seen = new Array<number>(personCount).fill(-1);
+  let stamp = 0;
+
+  for (;;) {
+    // Candidates in pool order, exactly as the elimination finds them.
+    stamp += 1;
+    const candidates: number[] = [];
+    for (const scope of pool) {
+      if (!scope) continue;
+      for (const v of scope) {
+        if (at(seen, v) !== stamp) {
+          seen[v] = stamp;
+          candidates.push(v);
+        }
+      }
+    }
+    if (candidates.length === 0) break;
+
+    let best = -1;
+    let bestSize = Infinity;
+    let bestUnion: number[] = [];
+    for (const v of candidates) {
+      stamp += 1;
+      const union: number[] = [];
+      for (const f of at(varFactors, v)) {
+        const scope = pool[f];
+        if (!scope) continue;
+        for (const x of scope) {
+          if (at(mark, x) !== stamp) {
+            mark[x] = stamp;
+            union.push(x);
+          }
+        }
+      }
+      const size = sizeOf(union, card);
+      if (size < bestSize) {
+        bestSize = size;
+        best = v;
+        bestUnion = union;
+      }
+    }
+
+    position[best] = cliqueVars.length;
+    const vars = [...bestUnion].sort((a, b) => a - b);
+    const separator = vars.filter((v) => v !== best);
+    for (const f of at(varFactors, best)) pool[f] = null;
+    const newIndex = pool.length;
+    pool.push([...separator]);
+    for (const v of separator) at(varFactors, v).push(newIndex);
+    cliqueVars.push(vars);
+    separators.push(separator);
+  }
+
+  // The parent is the clique that eliminates the earliest variable left in the
+  // separator; it contains the whole separator because the elimination merged
+  // every factor sharing that variable, the separator included.
+  const parent = new Array<number>(cliqueVars.length).fill(-1);
+  separators.forEach((separator, i) => {
+    let chosen = -1;
+    let chosenPosition = Infinity;
+    for (const v of separator) {
+      const p = at(position, v);
+      if (p < chosenPosition) {
+        chosenPosition = p;
+        chosen = p;
+      }
+    }
+    parent[i] = chosen;
+  });
+  const children: number[][] = cliqueVars.map(() => []);
+  parent.forEach((p, i) => {
+    if (p >= 0) at(children, p).push(i);
+  });
+  // Component ids from the roots. Descending order visits a parent before its
+  // children (parent index > child index), so one pass is enough.
+  const componentOf = new Array<number>(cliqueVars.length).fill(0);
+  let components = 0;
+  for (let c = cliqueVars.length - 1; c >= 0; c -= 1) {
+    const p = at(parent, c);
+    if (p < 0) {
+      componentOf[c] = components;
+      components += 1;
+    } else {
+      componentOf[c] = at(componentOf, p);
+    }
+  }
+
+  const cliques: Clique[] = cliqueVars.map((vars, i) => ({
+    vars,
+    separator: at(separators, i),
+    parent: at(parent, i),
+    children: at(children, i),
+  }));
+  return { cliques, position, componentOf, components };
+}
+
+/** The result of one collect + distribute sweep. */
+export interface Calibration {
+  /** Per person, the summed-out clique belief: weights that sum to the component's partition function. */
+  beliefs: Float64Array[];
+  /** The component id of each person. */
+  component: number[];
+  /** The partition function of each component, read from the beliefs. */
+  componentZ: number[];
+  /** The calibrated joint of the requested pair, when both share a clique. */
+  joint: Factor | null;
+}
+
+/**
+ * One collect (upward) and one distribute (downward) sweep over the clique
+ * tree: every clique sends exactly one message to its parent and receives
+ * exactly one from it, so all beliefs come out of a single two-pass run.
+ *
+ * Returns null when a message entry overflowed or underflowed: the caller then
+ * falls back to one exact elimination per query instead of trusting non-finite
+ * beliefs. A table above the memory cap throws `FactorTooLargeError`.
+ */
+export function calibrateCliqueTree(
+  tree: CliqueTree,
   factors: Factor[],
   card: number[],
   personCount: number,
   limit: number,
-): Beliefs | null {
-  // A message entry can overflow or underflow while the whole answer stays
-  // ordinary; a non-finite belief would then leak Infinity or NaN into every
-  // posterior. Report failure instead and let the caller eliminate per query.
+  jointPair?: [number, number],
+): Calibration | null {
+  const cliqueCount = tree.cliques.length;
+  if (cliqueCount === 0) {
+    // No factors at all: every assignment weighs one.
+    const beliefs = card.map((size) => new Float64Array(size).fill(1));
+    const componentZ = personCount > 0 ? at(beliefs, 0).reduce((sum, value) => sum + value, 0) : 1;
+    return {
+      beliefs,
+      component: new Array<number>(personCount).fill(0),
+      componentZ: [componentZ],
+      joint: null,
+    };
+  }
   const issues: NumericIssues = { degraded: false };
-  const factorCount = factors.length;
-  const total = personCount + factorCount;
-  const adjacency: number[][] = Array.from({ length: total }, () => []);
-  for (let f = 0; f < factorCount; f += 1) {
-    const node = personCount + f;
-    for (const v of at(factors, f).scope) {
-      at(adjacency, v).push(node);
-      at(adjacency, node).push(v);
-    }
-  }
 
-  const messages = new Map<number, Float64Array>();
-  const messageKey = (from: number, to: number) => from * total + to;
-  const put = (from: number, to: number, table: Float64Array) =>
-    messages.set(messageKey(from, to), table);
-  const get = (from: number, to: number) => messages.get(messageKey(from, to));
-
-  const parent = new Int32Array(total).fill(-1);
-  const component = new Int32Array(total).fill(-1);
-  const order: number[] = [];
-  const visited = new Uint8Array(total);
-  let componentId = 0;
-
-  for (let start = 0; start < total; start += 1) {
-    if (visited[start]) continue;
-    visited[start] = 1;
-    component[start] = componentId;
-    const queue = [start];
-    // Head index instead of shift(): see isAcyclic.
-    for (let head = 0; head < queue.length; head += 1) {
-      const node = at(queue, head);
-      order.push(node);
-      for (const neighbour of at(adjacency, node)) {
-        if (visited[neighbour]) continue;
-        visited[neighbour] = 1;
-        component[neighbour] = componentId;
-        parent[neighbour] = node;
-        queue.push(neighbour);
+  // Assign every factor to the clique that eliminates the earliest variable in
+  // its scope. That clique contains the whole scope (the factor was in the pool
+  // at that step), and every clique receives at least the factor that created
+  // it, so the initial potential is the product of the assigned factors.
+  const assigned: number[][] = tree.cliques.map(() => []);
+  factors.forEach((factor, f) => {
+    let target = -1;
+    let targetPosition = Infinity;
+    for (const v of factor.scope) {
+      const p = at(tree.position, v);
+      if (p < targetPosition) {
+        targetPosition = p;
+        target = p;
       }
     }
-    componentId += 1;
-  }
+    if (target >= 0) at(assigned, target).push(f);
+  });
+  const potentials = assigned.map((selected) =>
+    multiplyMany(
+      selected.map((f) => at(factors, f)),
+      card,
+      personCount,
+      limit,
+      issues,
+    ),
+  );
 
-  const message = (from: number, to: number): Float64Array => {
-    if (from >= personCount) {
-      // Factor → variable: multiply the factor by every other variable's
-      // message into it, then sum the other variables out.
-      const f = from - personCount;
-      const factor = at(factors, f);
-      const parts: Factor[] = [factor];
-      for (const u of factor.scope) {
-        if (u === to) continue;
-        const incoming = get(u, from);
-        parts.push({
-          scope: [u],
-          table: incoming ?? new Float64Array(at(card, u)).fill(1),
-        });
-      }
-      const merged = multiplyMany(parts, card, personCount, limit, issues);
-      let reduced = merged;
-      for (const u of merged.scope.filter((v) => v !== to)) {
-        reduced = sumOut(reduced, u, card, personCount, issues);
-      }
-      return reduced.table;
+  // Collect: children before parents. A clique's index is below its parent's
+  // (the parent eliminates a later variable), so ascending order is a
+  // post-order.
+  const up: Array<Factor | null> = tree.cliques.map(() => null);
+  for (let c = 0; c < cliqueCount; c += 1) {
+    const clique = at(tree.cliques, c);
+    if (clique.parent < 0) continue;
+    const parts: Factor[] = [at(potentials, c)];
+    for (const child of clique.children) {
+      const message = at(up, child);
+      if (message) parts.push(message);
     }
-    // Variable → factor: product of every other neighbouring factor's message.
-    const out = new Float64Array(at(card, from)).fill(1);
-    for (const g of at(adjacency, from)) {
-      if (g === to) continue;
-      const incoming = get(g, from);
-      if (!incoming) continue;
-      for (let s = 0; s < out.length; s += 1) {
-        out[s] = at(out, s) * at(incoming, s);
-        if (!Number.isFinite(at(out, s))) issues.degraded = true;
-      }
+    const merged = multiplyMany(parts, card, personCount, limit, issues);
+    const others = merged.scope.filter((v) => !clique.separator.includes(v));
+    let message = merged;
+    for (const v of others) message = sumOut(message, v, card, personCount, issues);
+    up[c] = message;
+  }
+
+  // Distribute: parents before children, i.e. descending index.
+  const down: Array<Factor | null> = tree.cliques.map(() => null);
+  for (let c = cliqueCount - 1; c >= 0; c -= 1) {
+    const clique = at(tree.cliques, c);
+    const parent = clique.parent;
+    if (parent < 0) continue;
+    const parentClique = at(tree.cliques, parent);
+    const parts: Factor[] = [at(potentials, parent)];
+    const downMessage = at(down, parent);
+    if (downMessage) parts.push(downMessage);
+    for (const sibling of parentClique.children) {
+      if (sibling === c) continue;
+      const message = at(up, sibling);
+      if (message) parts.push(message);
     }
-    return out;
-  };
-
-  // Upward sweep: children before parents.
-  for (let i = order.length - 1; i >= 0; i -= 1) {
-    const node = at(order, i);
-    const p = at(parent, node);
-    if (p >= 0) put(node, p, message(node, p));
-  }
-  // Downward sweep: parents before children.
-  for (const node of order) {
-    const p = at(parent, node);
-    if (p >= 0) put(p, node, message(p, node));
+    const merged = multiplyMany(parts, card, personCount, limit, issues);
+    const others = merged.scope.filter((v) => !clique.separator.includes(v));
+    let message = merged;
+    for (const v of others) message = sumOut(message, v, card, personCount, issues);
+    down[c] = message;
   }
 
+  // Every person's marginal is one calibrated clique belief summed down to
+  // the person's variable; the couple joint is read from the same belief when
+  // a clique holds both.
+  let jointClique: { clique: number; a: number; b: number } | null = null;
+  if (jointPair) {
+    const [a, b] = jointPair;
+    const found = tree.cliques.findIndex(
+      (clique) => clique.vars.includes(a) && clique.vars.includes(b),
+    );
+    if (found >= 0) jointClique = { clique: found, a, b };
+  }
+  let joint: Factor | null = null;
   const beliefs: Float64Array[] = [];
   for (let v = 0; v < personCount; v += 1) {
-    const belief = new Float64Array(at(card, v)).fill(1);
-    for (const neighbour of at(adjacency, v)) {
-      const incoming = get(neighbour, v);
-      if (!incoming) continue;
-      for (let s = 0; s < belief.length; s += 1) {
-        belief[s] = at(belief, s) * at(incoming, s);
-        if (!Number.isFinite(at(belief, s))) issues.degraded = true;
-      }
+    const c = at(tree.position, v);
+    const clique = at(tree.cliques, c);
+    const parts: Factor[] = [at(potentials, c)];
+    const downMessage = at(down, c);
+    if (downMessage) parts.push(downMessage);
+    for (const child of clique.children) {
+      const message = at(up, child);
+      if (message) parts.push(message);
     }
-    beliefs.push(belief);
+    const merged = multiplyMany(parts, card, personCount, limit, issues);
+    if (jointClique && jointClique.clique === c) {
+      let reduced = merged;
+      const others = merged.scope.filter((x) => x !== jointClique.a && x !== jointClique.b);
+      for (const x of others) reduced = sumOut(reduced, x, card, personCount, issues);
+      joint = reduced;
+    }
+    let reduced = merged;
+    const others = merged.scope.filter((x) => x !== v);
+    for (const x of others) reduced = sumOut(reduced, x, card, personCount, issues);
+    beliefs.push(reduced.table);
   }
+
+  // Component ids come from the tree; the first person seen in a component
+  // carries that component's total in its belief.
+  const component = Array.from({ length: personCount }, (_, v) =>
+    at(tree.componentOf, at(tree.position, v)),
+  );
+  const componentZ = new Array<number>(tree.components).fill(0);
+  const filled = new Array<boolean>(tree.components).fill(false);
+  for (let v = 0; v < personCount; v += 1) {
+    const c = at(component, v);
+    if (!at(filled, c)) {
+      filled[c] = true;
+      componentZ[c] = at(beliefs, v).reduce((sum, value) => sum + value, 0);
+    }
+  }
+
   if (issues.degraded) return null;
-  return { beliefs, component };
+  return { beliefs, component, componentZ, joint };
 }
 
 function emptyResult(): PeelResult {
@@ -1028,7 +1184,7 @@ export function peel(
   const UNDERFLOW_FLOOR = 1e-300;
   let logZ = z > 0 ? Math.log(z) : NEG_INF;
   let marginalsNormalized = false;
-  let countFactors = factors;
+  let countFactors: Factor[] | null = null;
   let logFactors: Factor[] | null = null;
   if (likelihoodIssues.degraded || !Number.isFinite(z) || !(z > UNDERFLOW_FLOOR)) {
     const logGraph = buildFactors(true);
@@ -1053,7 +1209,7 @@ export function peel(
     // read as impossible states, undercounting validAssignments. The Rust
     // engine counts the same support factors; if the count is refused too, the
     // guard reports TooComplex and the count stays zero in both engines.
-    countFactors = logGraph.map(toSupportFactor);
+    if (!options.skipCounts) countFactors = logGraph.map(toSupportFactor);
   }
 
   // A caller that only reads the likelihood pays for neither the marginals
@@ -1077,11 +1233,20 @@ export function peel(
   // The count is a second elimination over the support of the same factors.
   // It replaces the old "visited assignments" counter exactly: a complete
   // assignment contributed to `z` iff every one of its local factors was > 0.
-  const counts = guard(() =>
-    eliminate(countFactors.map(toCountFactor), new Set(), card, personCount, limit),
-  );
-  const validAssignments = counts ? Math.round(counts.factor.table[0] ?? 0) : 0;
-  if (counts) truncated = truncated || counts.truncated;
+  let validAssignments = 0;
+  if (!options.skipCounts) {
+    const counts = guard(() =>
+      eliminate(
+        (countFactors ?? factors).map(toCountFactor),
+        new Set(),
+        card,
+        personCount,
+        limit,
+      ),
+    );
+    validAssignments = counts ? Math.round(counts.factor.table[0] ?? 0) : 0;
+    if (counts) truncated = truncated || counts.truncated;
+  }
 
   /**
    * One query elimination in log space, for a linear query that lost entries.
@@ -1097,35 +1262,45 @@ export function peel(
   };
 
   const marginals = new Map<string, Map<string, number>>();
-  // A forest gives every marginal in one upward/downward sweep. A cyclic
-  // pedigree (consanguinity) needs one bucket elimination per query. The
+  // The clique tree gives every marginal -- and the couple joint, when the
+  // pair shares a clique -- from one collect and one distribute pass. The old
+  // forest gate rejected any couple with two or more children; the clique tree
+  // is the general form and stays exact on consanguinity loops too. The
   // underflow fallback skips the sweep: its messages would underflow too, and
   // one log elimination per accumulated person is exact.
-  const forest =
-    !marginalsNormalized && factors.length > 0 && isForest(factors, personCount)
-      ? guard(() => messageBeliefs(factors, card, personCount, limit))
-      : null;
-  const componentZ = new Map<number, number>();
-  if (forest) {
-    for (let v = 0; v < personCount; v += 1) {
-      const c = at(forest.component, v);
-      if (componentZ.has(c)) continue;
-      let total = 0;
-      for (const value of at(forest.beliefs, v)) total += value;
-      componentZ.set(c, total);
-    }
+  let jointPair: [number, number] | null = null;
+  const jointIdsForCalibration = options.accumulateJoint ?? [];
+  if (jointIdsForCalibration.length === 2) {
+    const a = index.get(at(jointIdsForCalibration, 0));
+    const b = index.get(at(jointIdsForCalibration, 1));
+    if (a !== undefined && b !== undefined) jointPair = [a, b];
   }
+  const calibration =
+    !marginalsNormalized &&
+    factors.length > 0 &&
+    ((options.accumulate ?? []).length > 0 || jointPair !== null)
+      ? guard(() =>
+          calibrateCliqueTree(
+            buildCliqueTree(factors, card, personCount),
+            factors,
+            card,
+            personCount,
+            limit,
+            jointPair ?? undefined,
+          ),
+        )
+      : null;
 
   for (const id of options.accumulate ?? []) {
     const personIndex = index.get(id);
     if (personIndex === undefined) continue;
     const bucket = new Map<string, number>();
     const space = at(spaces, personIndex);
-    if (forest) {
-      // Message beliefs are component-local; multiply by the partition
-      // functions of the other components to get the whole-pedigree weight.
-      const local = at(forest.beliefs, personIndex);
-      const zComponent = componentZ.get(at(forest.component, personIndex)) ?? 0;
+    if (calibration) {
+      // Clique beliefs are component-local; scale by the partition functions
+      // of the other components to get the whole-pedigree weight.
+      const local = at(calibration.beliefs, personIndex);
+      const zComponent = at(calibration.componentZ, at(calibration.component, personIndex));
       const scale = zComponent > 0 ? z / zComponent : 0;
       for (let s = 0; s < space.length; s += 1) {
         bucket.set(at(space, s), at(local, s) * scale);
@@ -1184,11 +1359,32 @@ export function peel(
   }
 
   const joint = new Map<string, number>();
-  const jointIds = options.accumulateJoint ?? [];
-  if (jointIds.length === 2) {
-    const a = index.get(at(jointIds, 0));
-    const b = index.get(at(jointIds, 1));
-    if (a !== undefined && b !== undefined) {
+  if (jointPair) {
+    const [a, b] = jointPair;
+    if (calibration?.joint) {
+      // The calibrated clique belief already holds the joint: read it off the
+      // same two-pass run. Clique beliefs are component-local, like the
+      // marginals, so scale by the other components' partition functions.
+      const query = calibration.joint;
+      const zComponent = at(calibration.componentZ, at(calibration.component, a));
+      const scale = zComponent > 0 ? z / zComponent : 0;
+      const strides = stridesOf(query.scope, card);
+      const states = new Int32Array(personCount);
+      for (let entry = 0; entry < query.table.length; entry += 1) {
+        const weight = at(query.table, entry) * scale;
+        if (!(weight > 0)) continue;
+        let rest = entry;
+        for (let k = 0; k < query.scope.length; k += 1) {
+          const stride = at(strides, k);
+          const value = Math.floor(rest / stride);
+          states[at(query.scope, k)] = value;
+          rest -= value * stride;
+        }
+        const key = `${at(at(spaces, a), at(states, a))}|${at(at(spaces, b), at(states, b))}`;
+        joint.set(key, (joint.get(key) ?? 0) + weight);
+      }
+    } else {
+      // No clique holds both people: one targeted elimination.
       const keep = new Set([a, b]);
       const issues: NumericIssues = { degraded: false };
       const logGraph = logFactors;
