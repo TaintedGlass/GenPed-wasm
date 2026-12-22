@@ -5,7 +5,8 @@ edition = "2021"
 rust-version = "1.81"
 description = "Exact Bayesian pedigree solver: the Rust/Wasm port of the GenPed TypeScript reference engine."
 license = "MIT"
-repository = "https://github.com/genped/genped-wasm"
+# No public remote yet: add `repository = "..."` with the real URL before
+# publishing.
 readme = "../README.md"
 
 [lib]

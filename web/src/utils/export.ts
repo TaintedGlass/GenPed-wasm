@@ -1,5 +1,12 @@
-import type { CouplePair, Person, SolverConfig, TwinLink } from '../types/genetics';
+import type {
+  CouplePair,
+  Person,
+  SolverConfig,
+  TwinLink,
+  TwinZygosity,
+} from '../types/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
+import { PEDIGREE_SCHEMA, validateJsonSchema } from './schemaValidate';
 import {
   canBePartners,
   coupleFromKey,
@@ -440,6 +447,7 @@ export function exportPed(persons: Person[], familyId = 'FAM'): void {
   downloadText(`${familyId.toLowerCase()}-pedigree.ped`, pedText(persons, familyId), 'text/plain');
 }
 
+/** A parsed pedigree file in the app's in-memory shape: twin links nested. */
 export interface PedigreeFile {
   schema_version: number;
   persons: Person[];
@@ -448,11 +456,31 @@ export interface PedigreeFile {
   couples: CouplePair[];
 }
 
+/**
+ * One person as the FILE carries them.
+ *
+ * `schema/pedigree.json` declares the twin link as the flat
+ * `twin_id`/`twin_zygosity` pair, not the nested `Person.twin` the app keeps in
+ * memory; the reader accepts both, because older exports wrote the nested one.
+ */
+export interface PedigreeFilePerson extends Omit<Person, 'twin'> {
+  twin_id?: string | null;
+  twin_zygosity?: TwinZygosity | null;
+}
+
+/** The schema-v1 document written to disk. */
+export interface PedigreeFileDocument {
+  schema_version: number;
+  persons: PedigreeFilePerson[];
+  config: SolverConfig;
+  couples: CouplePair[];
+}
+
 export function toPedigreeFile(
   persons: Person[],
   config: SolverConfig,
   couples: string[] = [],
-): PedigreeFile {
+): PedigreeFileDocument {
   const blockers = pedigreeExportBlockers(persons);
   if (blockers.length) throw new Error(blockers.join(' '));
   const byId = new Map(persons.map((p) => [p.id, p]));
@@ -487,12 +515,22 @@ export function toPedigreeFile(
   }
   return {
     schema_version: 1,
-    persons: persons.map((p) => ({
-      ...p,
-      mother_id: p.mother_id ?? null,
-      father_id: p.father_id ?? null,
-      // JSON carries the twin link; the PED table below cannot.
-    })),
+    persons: persons.map((person) => {
+      // JSON carries the twin link; the PED table below cannot. The file
+      // schema writes it as the flat pair, so the nested in-memory link is
+      // projected here instead of being spread through as an unknown field.
+      const { twin, ...rest } = person;
+      const record: PedigreeFilePerson = {
+        ...rest,
+        mother_id: person.mother_id ?? null,
+        father_id: person.father_id ?? null,
+      };
+      if (twin) {
+        record.twin_id = twin.id;
+        record.twin_zygosity = twin.zygosity;
+      }
+      return record;
+    }),
     config,
     couples: linked,
   };
@@ -527,6 +565,90 @@ function configNumber(value: unknown, field: string, fallback: number): number {
     );
   }
   return value;
+}
+
+/**
+ * One person as the schema should judge them: with the reader's documented
+ * fallbacks applied.
+ *
+ * The reader is deliberately lenient about fields an old file may omit (it
+ * defaults a label to the id, a phenotype to "not recorded", flags to false,
+ * parent/generation fields to null), so validating the raw omission would
+ * refuse files the app has always read. Everything the reader does *not*
+ * normalise stays as written and is what the schema now catches.
+ */
+function personSchemaView(person: unknown): unknown {
+  if (!person || typeof person !== 'object' || Array.isArray(person)) return person;
+  const record = person as Record<string, unknown>;
+  const twin = record.twin;
+  const twinRecord =
+    twin && typeof twin === 'object' && !Array.isArray(twin)
+      ? (twin as Record<string, unknown>)
+      : null;
+  const view: Record<string, unknown> = {
+    ...record,
+    label: record.label === undefined ? record.id : record.label,
+    affected: record.affected === undefined ? null : record.affected,
+    obligate_carrier:
+      record.obligate_carrier === undefined ? false : record.obligate_carrier,
+    deceased: record.deceased === undefined ? false : record.deceased,
+    mother_id: record.mother_id ?? null,
+    father_id: record.father_id ?? null,
+    generation: record.generation ?? null,
+    twin_id: record.twin_id ?? twinRecord?.id ?? null,
+    twin_zygosity: record.twin_zygosity ?? twinRecord?.zygosity ?? null,
+  };
+  // The nested pair is the pre-schema spelling the reader still accepts; the
+  // schema declares the flat pair above, so validate what it stands for.
+  delete view.twin;
+  return view;
+}
+
+/**
+ * The document the schema should judge: what the reader will make of it.
+ *
+ * Same principle as `personSchemaView`: an absent config means the defaults,
+ * an absent probability keeps its default, and the founder inbreeding
+ * coefficient is clamped rather than refused, exactly as the reader does.
+ */
+function pedigreeSchemaView(raw: Record<string, unknown>): Record<string, unknown> {
+  const config = raw.config;
+  let configView: unknown = config;
+  if (config === undefined || config === null) {
+    configView = DEFAULT_CONFIG;
+  } else if (typeof config === 'object' && !Array.isArray(config)) {
+    const record = config as Record<string, unknown>;
+    const founder = record.founder_inbreeding;
+    configView = {
+      ...record,
+      penetrance: record.penetrance ?? DEFAULT_CONFIG.penetrance,
+      phenocopy_rate: record.phenocopy_rate ?? DEFAULT_CONFIG.phenocopy_rate,
+      de_novo_rate: record.de_novo_rate ?? DEFAULT_CONFIG.de_novo_rate,
+      allele_freq_q: record.allele_freq_q ?? DEFAULT_CONFIG.allele_freq_q,
+      founder_inbreeding:
+        typeof founder === 'number' && Number.isFinite(founder)
+          ? Math.min(1, Math.max(0, founder))
+          : null,
+    };
+  }
+  return {
+    ...raw,
+    config: configView,
+    persons: Array.isArray(raw.persons) ? raw.persons.map(personSchemaView) : raw.persons,
+  };
+}
+
+/** Problems shown before the rest are counted; one per person would be noise. */
+const SCHEMA_PROBLEM_SAMPLE = 5;
+
+function schemaProblemMessage(problems: string[]): string {
+  const shown = problems.slice(0, SCHEMA_PROBLEM_SAMPLE);
+  const rest = problems.length - shown.length;
+  return (
+    `This file does not match schema/pedigree.json, the pedigree file format: ${shown.join('; ')}` +
+    `${rest > 0 ? `; and ${rest} more problem${rest === 1 ? '' : 's'}` : ''}. ` +
+    'Fix the file, or open the chart JSON the app exported.'
+  );
 }
 
 export function parsePedigreeFile(text: string): PedigreeFile {
@@ -565,6 +687,16 @@ export function parsePedigreeFile(text: string): PedigreeFile {
   // table; accepting `persons: []` here would make the two formats disagree
   // about what an empty file means.
   if (personCount === 0) throw new Error('The file holds no people.');
+  // The file schema runs before the per-person reader below. Its problems are
+  // held until the reader has had its say: the reader names the person and the
+  // field ("invalid mother_id"), which is more useful than a generic path, but
+  // a document the reader accepts and the schema refuses is still rejected
+  // before this function returns. The person cap above runs first, so a
+  // hostile cast is refused before it is validated person by person.
+  const schemaProblems = validateJsonSchema(
+    pedigreeSchemaView(raw as Record<string, unknown>),
+    PEDIGREE_SCHEMA,
+  );
   const seen = new Set<string>();
   const persons = candidate.persons.map((person, index) => {
     if (!person || typeof person !== 'object') throw new Error(`Person ${index} is not an object.`);
@@ -735,6 +867,7 @@ export function parsePedigreeFile(text: string): PedigreeFile {
   ) {
     throw new Error('The "config" field must be an object of solver settings.');
   }
+  if (schemaProblems.length > 0) throw new Error(schemaProblemMessage(schemaProblems));
   const founderInbreeding = config?.founder_inbreeding;
   return {
     schema_version: 1,

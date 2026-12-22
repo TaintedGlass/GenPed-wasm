@@ -120,8 +120,9 @@ function callKey(scope: string, markerId: string, individualId: string): string 
 let datasetSequence = 0;
 
 /**
- * A library id. Content hashing is the next step: two imports of the same file
- * still become two records, because an id says nothing about the content yet.
+ * A library id. Identity of an import is its content hash, not this id: the
+ * id only names the record, and a re-import of known content keeps the one
+ * already stored under it.
  *
  * The random slice matters under concurrency: a per-load sequence resets on
  * reload, so two windows importing in the same millisecond used to mint the
@@ -223,8 +224,8 @@ export function buildLibraryDataset(
   id: string,
   applied: AppliedImport,
   meta: { name: string; sampleMap: Record<string, string> },
+  contentHash: string = datasetSignatureSync(applied, meta),
 ): { dataset: DatasetRecord; calls: GenotypeCall[]; markers: Marker[] } {
-  const signature = datasetSignature(applied, meta);
   const byPerson = sampleByPerson(meta.sampleMap);
   const calls = applied.calls.map((call) => {
     const sample = sampleOf(call, byPerson);
@@ -260,7 +261,7 @@ export function buildLibraryDataset(
     individuals: [...new Set(calls.map((call) => call.individualId))],
     chromosomeCounts: applied.chromosomeCounts,
     genes: applied.genes,
-    contentHash: signature,
+    contentHash,
     warnings: applied.warnings,
     storedBytes,
   };
@@ -268,35 +269,166 @@ export function buildLibraryDataset(
 }
 
 /**
- * A stable fingerprint of an import's contents (sample-labelled calls and
- * markers), independent of the library id or file name warp. Re-importing the
- * same data reuses the existing library record instead of stacking a copy.
+ * The canonical text an import's identity is hashed from: sample-labelled
+ * calls and markers, plus the source file name. The library id and the chart
+ * mapping's person ids are not part of it, so the same file imported into two
+ * charts is one library record.
+ *
+ * The file name is part of the identity: two differently named files with the
+ * same rows are two datasets the user imported on purpose.
  */
-function datasetSignature(
+function datasetFingerprint(
   applied: AppliedImport,
   meta: { name: string; sampleMap: Record<string, string> },
 ): string {
   const byPerson = sampleByPerson(meta.sampleMap);
-  let hash = 2166136261;
-  const feed = (text: string) => {
-    for (let index = 0; index < text.length; index += 1) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-  };
-  // The source file name is part of the identity: two differently named files
-  // with the same rows are two datasets the user imported on purpose.
-  feed(meta.name);
+  const parts = [meta.name];
   for (const marker of applied.markers) {
-    feed(`${marker.id}|${marker.chromosome}|${marker.position}|${marker.ref ?? ''}|${marker.alt ?? ''}|${marker.gene ?? ''}`);
+    parts.push(
+      `${marker.id}|${marker.chromosome}|${marker.position}|${marker.ref ?? ''}|${marker.alt ?? ''}|${marker.gene ?? ''}`,
+    );
   }
   for (const call of applied.calls) {
     const sample = sampleOf(call, byPerson);
-    feed(
+    parts.push(
       `${call.markerId}|${sample}|${isObservedCall(call) ? call.genotype : ''}|${call.status}|${call.quality ?? ''}|${isObservedCall(call) ? call.phased : ''}`,
     );
   }
-  return `${(hash >>> 0).toString(16)}-${applied.markers.length}-${applied.calls.length}`;
+  // Length-prefix every part, like the storage keys: a file name or marker id
+  // may itself contain the separator, and two different imports must never
+  // hash alike (that would silently merge two datasets).
+  return parts.map((part) => `${part.length}:${part}`).join('');
+}
+
+/** The SHA-256 round constants, from FIPS 180-4. */
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+function rotateRight(value: number, bits: number): number {
+  return (value >>> bits) | (value << (32 - bits));
+}
+
+/**
+ * SHA-256 in plain JavaScript.
+ *
+ * WebCrypto's `subtle` only exists in secure contexts, so a test runner or a
+ * page served over plain http has no digest at all. This fallback must agree
+ * with `crypto.subtle` byte for byte: a different digest would make the same
+ * import one library record in a browser and two in a test.
+ */
+function sha256HexFallback(bytes: Uint8Array): string {
+  const bitLength = bytes.length * 8;
+  const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLength);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  // The length field is 64 bits big-endian. A JS array cannot reach 2^53
+  // bits, so splitting it into two 32-bit halves is exact.
+  view.setUint32(paddedLength - 8, Math.floor(bitLength / 0x1_0000_0000));
+  view.setUint32(paddedLength - 4, bitLength >>> 0);
+
+  const hash = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const words = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLength; offset += 64) {
+    for (let index = 0; index < 16; index += 1) {
+      words[index] = view.getUint32(offset + index * 4);
+    }
+    for (let index = 16; index < 64; index += 1) {
+      const x = at(words, index - 15);
+      const y = at(words, index - 2);
+      const s0 = rotateRight(x, 7) ^ rotateRight(x, 18) ^ (x >>> 3);
+      const s1 = rotateRight(y, 17) ^ rotateRight(y, 19) ^ (y >>> 10);
+      words[index] = (at(words, index - 16) + s0 + at(words, index - 7) + s1) >>> 0;
+    }
+    let a = at(hash, 0);
+    let b = at(hash, 1);
+    let c = at(hash, 2);
+    let d = at(hash, 3);
+    let e = at(hash, 4);
+    let f = at(hash, 5);
+    let g = at(hash, 6);
+    let h = at(hash, 7);
+    for (let index = 0; index < 64; index += 1) {
+      const s1 = rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25);
+      const choice = (e & f) ^ (~e & g);
+      const temp1 = (h + s1 + choice + at(SHA256_K, index) + at(words, index)) >>> 0;
+      const s0 = rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22);
+      const majority = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (s0 + majority) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+    hash[0] = (at(hash, 0) + a) >>> 0;
+    hash[1] = (at(hash, 1) + b) >>> 0;
+    hash[2] = (at(hash, 2) + c) >>> 0;
+    hash[3] = (at(hash, 3) + d) >>> 0;
+    hash[4] = (at(hash, 4) + e) >>> 0;
+    hash[5] = (at(hash, 5) + f) >>> 0;
+    hash[6] = (at(hash, 6) + g) >>> 0;
+    hash[7] = (at(hash, 7) + h) >>> 0;
+  }
+  return [...hash].map((word) => word.toString(16).padStart(8, '0')).join('');
+}
+
+/** Lower-case hex, the form both digest paths return. */
+function hex(bytes: Uint8Array): string {
+  let text = '';
+  for (const byte of bytes) text += byte.toString(16).padStart(2, '0');
+  return text;
+}
+
+/**
+ * SHA-256 of a text, as lower-case hex.
+ *
+ * `crypto.subtle` is the browser's native digest; without it (a non-secure
+ * context, or a test environment that does not provide one) the pure-JS
+ * implementation answers instead. A WebCrypto that exists but refuses the
+ * digest falls back too: hashing must never be the reason an import fails.
+ */
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && typeof subtle.digest === 'function') {
+    try {
+      return hex(new Uint8Array(await subtle.digest('SHA-256', bytes)));
+    } catch {
+      // Fall through to the plain-JS digest.
+    }
+  }
+  return sha256HexFallback(bytes);
+}
+
+/** The same digest without WebCrypto, for the synchronous builder. */
+function datasetSignatureSync(
+  applied: AppliedImport,
+  meta: { name: string; sampleMap: Record<string, string> },
+): string {
+  return sha256HexFallback(new TextEncoder().encode(datasetFingerprint(applied, meta)));
+}
+
+/** SHA-256 of an import's canonical content, as lower-case hex. */
+async function datasetSignature(
+  applied: AppliedImport,
+  meta: { name: string; sampleMap: Record<string, string> },
+): Promise<string> {
+  return sha256Hex(datasetFingerprint(applied, meta));
 }
 
 /** Summaries for the people a chart's own rows mention. */
@@ -710,6 +842,49 @@ function sortAndSlice(
 }
 
 /**
+ * One page of an index in its own key order.
+ *
+ * `advance(offset)` moves the cursor without delivering the skipped records,
+ * so a page deep into a large dataset costs one cursor step plus the page
+ * itself, not a walk (or a sort) of every earlier match. The caller has
+ * already proven that the index holds exactly the rows this page may return,
+ * so a position in it is a position in the match set.
+ */
+function indexPage(index: IDBIndex, offset: number, limit: number): Promise<GenotypeCall[]> {
+  const skip = Math.max(0, Math.floor(offset));
+  const take = Math.max(0, Math.floor(limit));
+  return new Promise<GenotypeCall[]>((resolve, reject) => {
+    if (take === 0) {
+      resolve([]);
+      return;
+    }
+    const rows: GenotypeCall[] = [];
+    const cursorRequest = index.openCursor();
+    let skipping = skip > 0;
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) {
+        resolve(rows);
+        return;
+      }
+      if (skipping) {
+        skipping = false;
+        // advance(0) throws, hence the `skip > 0` guard above.
+        cursor.advance(skip);
+        return;
+      }
+      rows.push(cursor.value as GenotypeCall);
+      if (rows.length >= take) {
+        resolve(rows);
+        return;
+      }
+      cursor.continue();
+    };
+    cursorRequest.onerror = () => reject(cursorRequest.error ?? new Error('Cursor failed'));
+  });
+}
+
+/**
  * What the browser says about this origin's storage.
  *
  * Both backends answer from here: the estimate is a property of the origin,
@@ -867,15 +1042,27 @@ export class MemoryGenomicStore implements GenomicStore {
       this.db.datasets.set(datasetKey(this.scope), built.dataset);
       return this.load();
     }
-    const signature = datasetSignature(applied, meta);
+    const signature = await datasetSignature(applied, meta);
     const existing = [...this.db.datasets.values()].find(
       (record) => record.contentHash === signature,
     );
     const id = existing?.id ?? newDatasetId();
-    const built = buildLibraryDataset(id, applied, meta);
-    this.db.datasets.set(id, built.dataset);
-    this.db.datasetCalls.set(id, built.calls);
-    this.db.datasetMarkers.set(id, built.markers);
+    // A re-import of known content keeps the library copy it already has:
+    // master rows are keyed by sample and marker, so rewriting them would store
+    // the same records again. Only an incomplete copy (a record from before
+    // the library split, or an interrupted write) is rebuilt.
+    const masterCalls = this.db.datasetCalls.get(id) ?? [];
+    const masterMarkers = this.db.datasetMarkers.get(id) ?? [];
+    if (
+      !existing ||
+      masterCalls.length !== applied.calls.length ||
+      masterMarkers.length !== applied.markers.length
+    ) {
+      const built = buildLibraryDataset(id, applied, meta, signature);
+      this.db.datasets.set(id, built.dataset);
+      this.db.datasetCalls.set(id, built.calls);
+      this.db.datasetMarkers.set(id, built.markers);
+    }
     // Only this scope's rows are replaced. A second chart importing the same
     // rsID gets its own record instead of overwriting the first chart's
     // REF/ALT (which silently dropped its evidence). Pre-scope rows stay as
@@ -1893,7 +2080,9 @@ export class IndexedDbGenomicStore implements GenomicStore {
       await finished(transaction);
       return this.loadIn(generation);
     }
-    const signature = datasetSignature(applied, meta);
+    // Hash before the transaction opens: awaiting a non-IndexedDB promise
+    // between requests lets a transaction auto-commit.
+    const signature = await datasetSignature(applied, meta);
     const transaction = db.transaction(
       ['markers', 'calls', 'dataset', 'datasetCalls', 'datasetMarkers', 'attachment'],
       'readwrite',
@@ -1907,21 +2096,35 @@ export class IndexedDbGenomicStore implements GenomicStore {
     )) as DatasetRecord[];
     const existing = records.find((record) => record.contentHash === signature);
     const id = existing?.id ?? newDatasetId();
-    const built = buildLibraryDataset(id, applied, meta);
-    await this.dropChartRows(transaction);
     const masterCallStore = transaction.objectStore('datasetCalls');
-    for (const call of built.calls) masterCallStore.put({ ...call, datasetId: id });
     const masterMarkerStore = transaction.objectStore('datasetMarkers');
-    for (const marker of built.markers) {
-      masterMarkerStore.put({
-        ...marker,
-        id: markerKey(id, marker.id),
-        markerId: marker.id,
-        datasetId: id,
-        scope: datasetScope(id),
-      });
+    const masterCalls = await request(masterCallStore.index('datasetId').count(IDBKeyRange.only(id)));
+    const masterMarkers = await request(
+      masterMarkerStore.index('datasetId').count(IDBKeyRange.only(id)),
+    );
+    // A re-import of known content keeps the library copy it already has:
+    // master rows are keyed by sample and marker, so rewriting them would store
+    // the same records again. Only an incomplete copy (a record from before
+    // the library split, or an interrupted write) is rebuilt.
+    if (
+      !existing ||
+      masterCalls !== applied.calls.length ||
+      masterMarkers !== applied.markers.length
+    ) {
+      const built = buildLibraryDataset(id, applied, meta, signature);
+      for (const call of built.calls) masterCallStore.put({ ...call, datasetId: id });
+      for (const marker of built.markers) {
+        masterMarkerStore.put({
+          ...marker,
+          id: markerKey(id, marker.id),
+          markerId: marker.id,
+          datasetId: id,
+          scope: datasetScope(id),
+        });
+      }
+      transaction.objectStore('dataset').put(built.dataset);
     }
-    transaction.objectStore('dataset').put(built.dataset);
+    await this.dropChartRows(transaction);
     const markerStore = transaction.objectStore('markers');
     for (const marker of applied.markers) {
       markerStore.put({
@@ -2651,47 +2854,31 @@ export class IndexedDbGenomicStore implements GenomicStore {
       const transaction = db.transaction('calls', 'readonly');
       const store = transaction.objectStore('calls');
 
-      // Ascending position: the index is numeric, like every other sort path.
-      // Marker id is deliberately not walked: the index orders raw strings
-      // (`rs10` before `rs2`) while sortRows compares numerically, so the same
-      // query would page in two different orders.
-      const sortIndex = w.sortKey === 'position' ? 'position' : null;
-      if (!typed.name && sortIndex && w.sortDir === 'asc') {
-        // The position index spans every chart, so walking it is only this
-        // chart's cost when every stored call belongs to this chart. With
-        // another chart's rows present, fall through to the scoped collect
-        // below instead of scanning them.
+      // Ascending position: the index is already the requested order, so a
+      // page is one count plus one advancing cursor, not a collect and sort of
+      // every matching call. Marker id is deliberately not walked: the index
+      // orders raw strings (`rs10` before `rs2`) while sortRows compares
+      // numerically, so the same query would page in two different orders.
+      // Descending is not walked either: a `prev` cursor reverses the
+      // primary-key order inside equal positions, while the stable sort keeps
+      // it ascending, so the slices would differ at ties.
+      if (!typed.name && w.sortKey === 'position' && w.sortDir === 'asc') {
+        const ordered = store.index('position');
+        // Key-only counts: no values are read and nothing is sorted.
+        // `total` is the ordered index's own count - the page's source of
+        // truth. The other two prove it holds exactly this chart's rows (the
+        // index spans every chart), so an offset into it is an offset into
+        // this chart's matches. Otherwise fall through to the scoped collect
+        // below instead of scanning another chart's rows.
+        const total = await request(ordered.count());
         const stored = await request(store.count());
-        const mine = await request(
-          store.index('scope').count(IDBKeyRange.only(this.scope)),
-        );
-        if (stored === mine) {
-          const calls: GenotypeCall[] = [];
-          await new Promise<void>((resolve, reject) => {
-            const cursorRequest = store.index(sortIndex).openCursor();
-            let skipped = 0;
-            cursorRequest.onsuccess = () => {
-              const cursor = cursorRequest.result;
-              if (!cursor || calls.length >= w.limit) {
-                resolve();
-                return;
-              }
-              const row = cursor.value as GenotypeCall;
-              if (row.scope !== this.scope) {
-                cursor.continue();
-                return;
-              }
-              if (skipped < w.offset) {
-                skipped += 1;
-                cursor.continue();
-                return;
-              }
-              calls.push(row);
-              cursor.continue();
-            };
-            cursorRequest.onerror = () => reject(cursorRequest.error ?? new Error('Cursor failed'));
-          });
-          return { calls, total: mine, truncated: false };
+        const mine = await request(store.index('scope').count(IDBKeyRange.only(this.scope)));
+        if (total === stored && total === mine) {
+          return {
+            calls: await indexPage(ordered, w.offset, w.limit),
+            total,
+            truncated: false,
+          };
         }
       }
 

@@ -95,6 +95,10 @@ both implementations encode the same reading of what each mode means (which
 genotypes are at risk), so a shared misreading of the mode would not show up
 here.
 
+This page checks the numbers, not the cost. The solver's asymptotic bounds and
+its numerical fallback are in [Complexity & Numerical
+Stability](architecture.md#complexity--numerical-stability).
+
 ## Results
 
 Run from the repo root:

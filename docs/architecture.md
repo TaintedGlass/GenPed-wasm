@@ -75,8 +75,9 @@ The solver no longer walks every complete assignment. It builds a factor graph:
    nothing, so they are ordinary siblings.
 
 Genotype *states* are small integer indices in `Uint8Array`; probability tables
-are `Float64Array`. When the factor graph is a tree (any pedigree without a
-consanguinity loop, including multiple partners) a single upward and downward
+are `Float64Array`. When the factor graph is a forest (no consanguinity loop and
+no couple with two or more children, which also closes a cycle through the
+shared parents; multiple partners are fine) a single upward and downward
 message pass gives every marginal at once:
 
 ```
@@ -239,21 +240,95 @@ The output report is camelCase (`schemaVersion`, `logLikelihood`,
 `modelPosterior`), matching the TypeScript types the UI reads. `solver-core/tests/wire_format.rs`
 pins both spellings.
 
-## Complexity
+## Complexity & Numerical Stability
 
 Peeling cost is driven by the size of the largest intermediate factor, not by
-`g^n`. A family tree peels in roughly linear time in the number of people
-(measured here at ~28 ms for 50 people and ~140 ms for 120, all six models), so
-the old 400,000-assignment cap is gone and large posteriors are no longer
-partial. A consanguinity loop raises the treewidth; exact bucket elimination
-handles it, and a pathological loop is the case to watch.
+`g^n`: the old 400,000-assignment cap is gone and large posteriors are no
+longer partial. A family tree peels in roughly linear time in the number of
+people (measured at ~28 ms for 50 people and ~140 ms for 120, all six models);
+a consanguinity loop raises the induced width and is the case to watch. This
+section makes the bounds precise, then the numerical limits.
+
+Write `N` for the number of people and `|G|` for the genotype states one person
+can take under one mode: 3 autosomal, up to 5 for an unknown-sex person in an
+X-linked mode (3 female + 2 male), 2 mitochondrial. `|G|` is a small constant
+independent of `N`; no bound here is `|G|^N`.
+
+### Tree peeling
+
+A base factor spans a person and their parents (at most 3 variables), a
+phenotype factor spans one, an MZ equality factor spans two. Building the graph
+costs `O(N·|G|³)` time and, worst case, `O(N·|G|³)` stored entries, since each
+person's base table can hold `|G|³`.
+
+When the factor graph is a forest, one upward and one downward message pass
+yields every marginal: `O(N)` directed edges, each factor→person message
+costing `O(|G|³)` (multiply the factor by the incoming messages, then sum out
+every remaining variable). That is `O(N·|G|³)` time and `O(N·|G|)` message
+space, exact for the pass because every message is computed once.
+
+### Variable elimination
+
+A non-forest graph is solved by bucket elimination: repeatedly pick the
+variable whose elimination creates the smallest table (minimum degree),
+multiply every factor containing it, and sum it out. Eliminating `v` leaves one
+table over the union `U(v)` of its factors' scopes, costing `O(|G|^{|U(v)|})`
+time and space. With `w = max_v (|U(v)| − 1)`, the induced width of the order
+the heuristic produced:
+
+- time `O(N·|G|^{w+1})`;
+- space `O(N·|G|^{w+1})` worst case — at most `O(N)` pooled factors, each at
+  most `w+1` variables wide.
+
+That is an upper bound for the order chosen, not a property of the pedigree:
+minimum degree is a heuristic and the graph's treewidth is at most `w`. The
+order search itself rescans the whole pool for every candidate, `O(N²)` per
+elimination in the worst case, a term this table bound does not include. A
+report accumulates every person's marginal, and on a non-forest graph each
+marginal is its own full elimination, so a whole solve is `O(N²·|G|^{w+1})`
+worst case (`O(N·|G|^{w+1} + N·|G|³)` when the graph is a forest: the `N`
+marginal queries collapse into one message pass, the likelihood elimination
+does not).
+
+Why 31 people in a chain-shaped loop beat 46 in a branching tree (full report,
+Wasm in-page `135.3 ms` vs `422.9 ms`; TypeScript `231.1 ms` vs `850.0 ms`,
+[benchmarks](benchmarks.md)): person count is not the cost. The loop is a chain
+with one local cycle, so its frontier — the live factors around the next
+elimination — stays a few variables wide. The tree fans out, keeping one live
+couple per pending branch, and every elimination pays for the whole pool. The
+loop does not win on table size either: measured on the two shapes, its largest
+intermediate table is the larger one (`81` vs `27` entries in the autosomal
+3-state space). It wins because the per-elimination work tracks the live pool,
+which the branching tree keeps wide, and the marginal pass runs one elimination
+per accumulated person.
+
+### Numerical stability
+
+Peeling accumulates weights in linear `f64` for speed. `UNDERFLOW_FLOOR =
+1e-300` in `engine/peeling.ts` and the `peeling` module of `solver-core/src`
+decides when that is no longer trustworthy: unless the result is finite and
+strictly above the floor, and no intermediate table lost entries, the same
+factor graph is re-eliminated in log space with log-sum-exp. The comparison is strict, so `z =
+1e-300` exactly falls back while a small but comfortably representable `z` does
+not. The floor is conservative on purpose, and a separate per-table flag
+catches a product that underflowed while the final `z` still looks ordinary.
+An extreme pedigree - 1100 declared markers at error rate 0.5, or a large
+family in which everyone must carry a very rare allele - keeps a finite
+likelihood instead of reading as ruled out. The fallback is exact for the
+accumulated posteriors and the couple joint; it skips the tree message-passing
+sweep (one log elimination per accumulated person is used instead), so it is
+slower, but it only runs on pedigrees that would otherwise have underflowed.
+Asymptotically it is the same elimination bound with one extra pass, and
+log-sum-exp sweeps the eliminated variable twice per output entry.
 
 The 8,000,000-entry factor threshold is a memory cap, not a reporting flag: the
 size of the next table is computed first, and a table above the cap is refused
-instead of being allocated (`MAX_FACTOR_ENTRIES` in `engine/peeling.ts` and
-`solver-core/src/peeling.rs`). Factor sizes are computed with saturating
-arithmetic, so on wasm32 an overflowing product fails loudly instead of wrapping
-to a short table that would be read out of bounds.
+instead of being allocated (`MAX_FACTOR_ENTRIES` in `engine/peeling.ts` and the
+`peeling` module of `solver-core/src`). It bounds `|G|^{w+1}` in practice, so a
+pedigree whose order needs a wider table is refused rather than run. Factor
+sizes are computed with saturating arithmetic, so on wasm32 an overflowing
+product fails loudly instead of wrapping to a short table that would be read
+out of bounds.
 
 A refusal has two shapes, by backend — a deliberate, documented divergence. In
 the TypeScript engine a refusal of a *selection-only* peel (the target/couple
@@ -263,22 +338,22 @@ nulls only those sections, marked `truncated` with a `truncationReason`
 selection-only entry point, so its fused solve reports the whole mode
 `TooComplex`. The Inspector surfaces `truncated` in both cases.
 
-## Numerical limits
-
-Peeling accumulates weights in linear `f64` for speed. When a product falls
-below the smallest representable range (`z <= 1e-300`), the same factor graph is
-re-eliminated in log space with log-sum-exp, so an extreme pedigree - 1100
-declared markers at error rate 0.5, or a large family in which everyone must
-carry a very rare allele - keeps a finite likelihood instead of reading as
-ruled out. The fallback is exact for the accumulated posteriors and the couple
-joint; it skips the tree message-passing sweep (one log elimination per
-accumulated person is used instead), so it is slower, but it only runs on
-pedigrees that would otherwise have underflowed.
-
 `validAssignments` is exact only below 2^53: both engines count through an
 IEEE double (the Rust port stores the rounded value in a `u64`). Both
 explanations print `> 9e15` at and above 2^53 instead of a number the two would
 report differently, and the reproducibility bundle omits the field there.
+
+### Conflict attribution budget
+
+For a mode that fails strict screening, the search re-solves with one person's
+phenotype ignored, then with pairs when `N <= MAX_PAIR_SEARCH_SIZE` (14), each
+relaxation a likelihood-only peel. `MAX_RELAXATIONS = 240` solves per failed
+model caps it (`engine/genetics.ts`), so attribution adds at most
+`O(240·N·|G|^{w+1})` time per failed model on top of the base solve; when the
+cap or the size limit stops it early, the explanation says the attribution is
+approximate.
+
+### Where the solve runs
 
 Pedigrees of 30 or more people are solved in `engine/solver.worker.ts` and the report
 is applied through `requestAnimationFrame`, so the chart stays responsive. The

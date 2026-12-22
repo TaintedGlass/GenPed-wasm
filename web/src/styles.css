@@ -135,9 +135,9 @@
   --rail-head-h: 82px;
   /* Breakpoints, documented because a custom property cannot be used in an
      @media condition: 380 (theme menu anchor), 460 (phone), 680, 720
-     (teaching-case menu docks), 780, 840 (single column), 900, 1120, 1320
-     (shell tightens), plus max-height 800 and print. Adding one means adding
-     it to this list. */
+     (teaching-case menu docks), 780, 840 (single column), 900, 1120, 1200
+     (case blurbs unclamp), 1320 (shell tightens), plus max-height 800 and
+     print. Adding one means adding it to this list. */
   /* The self-hosted faces are Latin subsets: they have no ᵃ ᴬ φ ≥ ≤. The
      fallbacks after them are symbol-capable system families (Segoe UI Symbol,
      Apple Symbols, DejaVu and Noto ship symbol/Greek glyphs), so a missing
@@ -479,6 +479,10 @@ input {
      horizontally scrolling preset row would widen the whole page instead of
      scrolling inside the library. */
   min-width: 0;
+  /* The rail fold animates the track to 0 instead of snapping the canvas
+     sideways. The handle below rides the same change on `left`. */
+  position: relative;
+  transition: grid-template-columns 160ms var(--ease);
 }
 
 .main-column {
@@ -542,6 +546,21 @@ input {
 
 /* ---------- Case library ---------- */
 
+/* The rail's grid slot: it carries the `library` area and clips the rail
+   while the track folds to 0. On desktop the shell hides it when folded, so
+   the rows left in the DOM are never a Tab stop. */
+.library-slot {
+  grid-area: library;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.library-slot > .library {
+  flex: 1 1 auto;
+}
+
 .library {
   grid-area: library;
   background: var(--panel-deep);
@@ -579,6 +598,92 @@ input {
   color: var(--muted);
 }
 
+/* The rail's edge handle. It rides `--rail-w`, so it stays on the rail's
+   boundary while the track folds, and it is always reachable: an empty
+   library starts folded, so this is the only way back in. */
+.rail-handle {
+  position: absolute;
+  top: 50%;
+  left: var(--rail-w);
+  transform: translateY(-50%);
+  z-index: var(--z-canvas);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  width: 16px;
+  padding: 8px 0;
+  border: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  cursor: pointer;
+  transition: left 160ms var(--ease), background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+
+.rail-handle:hover {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.rail-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* WCAG 2.5.8: the pointer target is 24px wide even though the tab is 16. */
+.rail-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+
+/* A count badge, not a wider tab: the handle keeps its 16px so it never
+   covers the canvas at the 16px workspace padding. */
+.rail-handle-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--r-xs);
+  background: var(--accent);
+  color: var(--paper);
+  font-size: var(--fs-2xs);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Folding the rail: the track goes to 0, the handle follows it and the
+   canvas takes the freed width. Scoped to the desktop shell, where the rail
+   is a column; below 841 it is a stacked bar that keeps its place, so the
+   fold (and this hiding) never applies there. */
+@media (min-width: 841px) {
+  .shell.is-rail-collapsed {
+    --rail-w: 0px;
+  }
+
+  /* A 0px track still leaves the rail's rows in the DOM. Visibility takes
+     them out of the Tab order and the accessibility tree, so focus goes
+     straight from the top bar into the chart. */
+  .shell.is-rail-collapsed .library-slot {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 840px) {
+  .rail-handle {
+    display: none;
+  }
+}
 
 .preset-tag {
   font-family: var(--mono);
@@ -1104,6 +1209,20 @@ input {
   display: none;
 }
 
+/* The two-line clamp is a small-screen budget, not a desktop one: from 1200
+   the chart head and the preset menu have the width to read the whole
+   teaching-case sentence, so it wraps instead of ending in an ellipsis
+   mid-sentence. Display returns to block because a -webkit-box with no clamp
+   still lays out as the old one-line-ish box. */
+@media (min-width: 1200px) {
+  .case-blurb,
+  .preset-blurb {
+    display: block;
+    -webkit-line-clamp: none;
+    overflow: visible;
+  }
+}
+
 .chart-owner {
   font-family: var(--mono);
   font-size: var(--fs-xs);
@@ -1355,9 +1474,9 @@ input {
 }
 
 
-/* Zoom and the four chart-size buttons are one control row: same height, one
-   divider between the two jobs, and the corners of the group come from the same
-   radius as everything else. */
+/* The zoom controls and the four chart-size buttons share one 28px control
+   height, and the corners of the grow group come from the same radius as
+   everything else. */
 .chart-zoom {
   display: flex;
   align-items: center;
@@ -1375,8 +1494,6 @@ input {
 
 .grow-controls {
   display: flex;
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
 }
 
 .grow-btn {
@@ -3166,6 +3283,14 @@ input[type='radio'] {
   gap: var(--sp-2);
 }
 
+/* The twin row's right half holds a select whose closed value is a full
+   sentence ("Choose a sibling…", "MZ · one shared genotype"), unlike the
+   short mother/father names on an even split. The wider second column keeps
+   that text inside the 340px inspector without shortening the copy. */
+.twin-field .relation-grid {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
 .partner-field {
   gap: var(--sp-1);
 }
@@ -3255,6 +3380,22 @@ input[type='radio'] {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-1);
+}
+
+/* The add-relative actions pin to the foot of the scrolling inspector on
+   desktop: at a 900px window the person form is taller than the rail, and the
+   two buttons used to be sliced by the scroll fold. Below 841 the inspector is
+   not a scroll column (the page is), so they stay in normal flow. */
+@media (min-width: 841px) {
+  .editor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-panel-head);
+    margin-inline: calc(var(--sp-4) * -1);
+    padding: var(--sp-2) var(--sp-4);
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+  }
 }
 
 /* ---------- Footer + toast ---------- */
@@ -3858,6 +3999,10 @@ input[type='radio'] {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .rail-handle {
+    display: none;
+  }
+
   .workspace {
     padding: 0;
   }
@@ -4205,7 +4350,13 @@ input[type='radio'] {
   align-items: center;
   gap: var(--sp-2);
   flex: 0 0 auto;
-  max-width: 210px;
+  /* One open chart used to be capped at 210px, which clipped its own title
+     ("Dominant with incomple...") while the strip had hundreds of px to
+     spare. The clamp grows with the window and the strip still scrolls
+     horizontally when the tabs together exceed it, so many tabs keep
+     working; 180px is the floor that keeps a phone tab readable. The full
+     label is also on the .tab-select title for hover. */
+  max-width: clamp(180px, 24vw, 340px);
   padding: 0 8px 0 12px;
   border-right: 1px solid var(--line);
   color: var(--muted);

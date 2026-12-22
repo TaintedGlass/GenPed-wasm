@@ -244,6 +244,42 @@ describe('store: replacement and reset', () => {
     expect(page.truncated).toBe(true);
   });
 
+  it('pages a key-only query into identical ordered slices', async () => {
+    const { store } = await seededStore();
+    // Genomic position order; ties stay in stored (primary-key) order, which
+    // is what the position index and the stable sort both produce.
+    const expected = [
+      'rs2', 'rs2', 'rs2',
+      'rs1', 'rs1', 'rs1',
+      'rs4', 'rs4', 'rs4',
+      'rs3', 'rs3', 'rs3',
+    ];
+    const paged: string[] = [];
+    for (let offset = 0; offset < 12; offset += 5) {
+      const page = await store.window(EMPTY_FILTER, {
+        offset,
+        limit: 5,
+        sortKey: 'position',
+        sortDir: 'asc',
+      });
+      expect(page.total).toBe(12);
+      expect(page.truncated).toBe(false);
+      expect(page.calls).toHaveLength(Math.min(5, 12 - offset));
+      paged.push(...page.calls.map((call) => call.markerId));
+    }
+    // Every page is the slice of the one ordered sequence, not a re-sort of
+    // the page: concatenating the pages reconstructs the full order.
+    expect(paged).toEqual(expected);
+
+    const beyond = await store.window(EMPTY_FILTER, {
+      offset: 40,
+      limit: 5,
+      sortKey: 'position',
+      sortDir: 'asc',
+    });
+    expect(beyond).toMatchObject({ calls: [], total: 12, truncated: false });
+  });
+
   it('keeps the total honest when a filter narrows the window', async () => {
     const { store } = await seededStore();
     const page = await runQuery(store, filter({ chromosome: '17' }), { limit: 2, offset: 2 });
@@ -519,6 +555,27 @@ describe('dataset library', () => {
     expect(await store.listDatasets()).toHaveLength(1);
     expect(db.datasetCalls.get(first.dataset!.id)).toHaveLength(1);
     expect(db.datasetMarkers.get(first.dataset!.id)).toHaveLength(1);
+  });
+
+  it('hashes an import to one dataset with or without WebCrypto', async () => {
+    const db = new MemoryDatabase();
+    const store = new MemoryGenomicStore('family-a', db);
+    const data = applied([['rs1', 'n1']]);
+    const meta = { name: 'same.csv', sampleMap: { S1: 'n1' } };
+
+    const first = await store.replace(data, meta);
+    expect(first.dataset?.contentHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // A non-secure context has no crypto.subtle: the pure-JS digest must
+    // produce the same identity, or the same import would become two records.
+    vi.stubGlobal('crypto', {});
+    try {
+      const second = await store.replace(data, meta);
+      expect(second.dataset?.id).toBe(first.dataset?.id);
+      expect(await store.listDatasets()).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('attaches an existing dataset to another chart with its own mapping', async () => {

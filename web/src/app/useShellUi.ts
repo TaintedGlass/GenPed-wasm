@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SavedFamily } from '../utils/families';
 import type { Workspace } from '../components/WorkspaceNav';
+import { defaultStorage } from '../utils/storage';
 import { readThemePreference, type ThemePreference } from '../utils/themePreference';
 import type { Notice } from './notice';
 
@@ -152,5 +153,65 @@ export function useShellUi() {
     titleCancel,
     titleFinishing,
     titleFocusReturn,
+  };
+}
+
+/** The storage key for the saved-chart rail's fold state. */
+export const RAIL_STORAGE_KEY = 'genped.libraryRail';
+
+/**
+ * The user's explicit rail choice, or null when they never toggled it.
+ *
+ * `true` means collapsed. A stored value is only trusted when it is one of
+ * the two words this app writes: a hand-edited or older entry falls back to
+ * the automatic behaviour instead of collapsing on a guess.
+ */
+export function readRailPreference(
+  storage: Pick<Storage, 'getItem'> | null = defaultStorage(),
+): boolean | null {
+  try {
+    const stored = storage?.getItem(RAIL_STORAGE_KEY);
+    if (stored === 'collapsed') return true;
+    if (stored === 'expanded') return false;
+    return null;
+  } catch {
+    // Storage can be refused (private mode, blocked cookies): follow the count.
+    return null;
+  }
+}
+
+export function writeRailPreference(
+  collapsed: boolean,
+  storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem(RAIL_STORAGE_KEY, collapsed ? 'collapsed' : 'expanded');
+  } catch {
+    // A refused write only loses the choice on reload; the current view is fine.
+  }
+}
+
+/**
+ * The saved-chart rail's fold state.
+ *
+ * Without an explicit choice the rail follows the library: it starts
+ * collapsed while nothing is saved, and saving the first chart opens it. Once
+ * the user toggles it, the stored choice wins over the count, so a deliberately
+ * collapsed rail does not pop open on every save.
+ *
+ * An unreadable library counts as "unknown", not as empty: collapsing would
+ * hide the only place that explains what happened.
+ */
+export function useLibraryRail(savedCharts: number, unreadable = false) {
+  const [preference, setPreference] = useState<boolean | null>(() => readRailPreference());
+  const railCollapsed = preference ?? (savedCharts === 0 && !unreadable);
+
+  useEffect(() => {
+    if (preference !== null) writeRailPreference(preference);
+  }, [preference]);
+
+  return {
+    railCollapsed,
+    toggleRail: () => setPreference(!railCollapsed),
   };
 }

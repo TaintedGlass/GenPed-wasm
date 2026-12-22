@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { at, entry } from '../utils/at';
 import { applySampleMap, parseGenomicFile } from './import';
 import { IndexedDbGenomicStore, LEGACY_SCOPE, runQuery } from './store';
-import { EMPTY_FILTER } from './filters';
+import { EMPTY_FILTER, sortRows } from './filters';
 
 const CSV = `rsid,chromosome,position,gene,ref,alt,assembly,A,B
 rs1,17,43044295,BRCA1,A,G,GRCh38,AG,AA
@@ -106,6 +106,38 @@ describe('the IndexedDB store', () => {
     });
     expect(ascending.calls).toHaveLength(2);
     expect(ascending.truncated).toBe(false);
+  });
+
+  it('pages a key-only query straight from the ordered index', async () => {
+    const all = await store.collect(EMPTY_FILTER);
+    const ordered = sortRows(
+      all.calls.map((call) => ({ call, marker: null })),
+      'position',
+      'asc',
+    ).map((row) => row.call);
+    const collect = vi.spyOn(store, 'collect');
+    try {
+      for (const offset of [0, 1, 2, 5, 6, 20]) {
+        for (const limit of [1, 2, 50]) {
+          const page = await store.window(EMPTY_FILTER, {
+            offset,
+            limit,
+            sortKey: 'position',
+            sortDir: 'asc',
+          });
+          expect(page.total).toBe(all.total);
+          expect(page.truncated).toBe(false);
+          // The same slice the full collect and sort would produce.
+          expect(page.calls.map((call) => call.id)).toEqual(
+            ordered.slice(offset, offset + limit).map((call) => call.id),
+          );
+        }
+      }
+      // The fast path never materialises the match set: no collect, no sort.
+      expect(collect).not.toHaveBeenCalled();
+    } finally {
+      collect.mockRestore();
+    }
   });
 
   it('reports a window cut short by the collect cap', async () => {

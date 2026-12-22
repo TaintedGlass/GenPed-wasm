@@ -45,8 +45,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       // The solver and the code around it: the engine, the genomic data layer,
-      // the Wasm boundary and the storage helpers. The React shell is exercised
-      // by the Chrome checks, not by Vitest.
+      // the Wasm boundary and the storage helpers. The React shell is covered
+      // by jsdom + Testing Library component tests as well as the Chrome
+      // checks, which drive real-browser interactions.
       include: [
         'src/engine/**/*.ts',
         'src/genomics/**/*.ts',
@@ -58,9 +59,9 @@ export default defineConfig({
         '**/*.test.tsx',
         'src/test/**',
         'src/wasm/generated/**',
-        // A React hook needs a DOM renderer this suite does not have (the
-        // Chrome checks drive it instead). Excluded so the threshold measures
-        // code Vitest can actually run, not a file that can only ever be 0%.
+        // useGenomics is driven end to end by the Chrome checks rather than
+        // measured here, so it is excluded to keep the threshold about code
+        // Vitest can actually run, not a file that can only ever be 0%.
         'src/genomics/useGenomics.ts',
       ],
       thresholds: {

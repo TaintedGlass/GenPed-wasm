@@ -22,7 +22,6 @@ import {
   IconPencil,
   IconPlus,
   IconReset,
-  IconSearch,
   IconX,
 } from '../components/icons';
 import type { TabPatch } from './useChartEdits';
@@ -589,57 +588,45 @@ export function PedigreeWorkspace({
                 invisible placeholder, so loading a preset does not grow the
                 footer and shrink the canvas under it. */}
             <PedigreeKey placeholder={persons.length === 0} />
-            <div className="chart-zoom">
+            {/* The sheet is finite, so more room is a deliberate act: each
+                press adds a whole row or column, and undo takes it back. */}
+            <div className="grow-controls" role="group" aria-label="Chart size">
               <button
                 type="button"
-                className={`small-button ${zoomMode ? 'is-active' : ''}`}
-                onClick={() => setZoomMode((v) => !v)}
-                aria-pressed={zoomMode}
-                title={zoomMode ? 'Exit zoom mode' : 'Enter zoom mode'}
+                className="grow-btn"
+                onClick={() => growChartSheet('left')}
+                aria-label="Add a column on the left"
+                title="Add a column on the left"
               >
-                <IconSearch />{' '}
-                {zoomMode ? 'Exit zoom' : 'Zoom'}
+                <IconChevronLeft />
               </button>
-              {/* The sheet is finite, so more room is a deliberate act: each
-                  press adds a whole row or column, and undo takes it back. */}
-              <div className="grow-controls" role="group" aria-label="Chart size">
-                <button
-                  type="button"
-                  className="grow-btn"
-                  onClick={() => growChartSheet('left')}
-                  aria-label="Add a column on the left"
-                  title="Add a column on the left"
-                >
-                  <IconChevronLeft />
-                </button>
-                <button
-                  type="button"
-                  className="grow-btn"
-                  onClick={() => growChartSheet('right')}
-                  aria-label="Add a column on the right"
-                  title="Add a column on the right"
-                >
-                  <IconChevronRight />
-                </button>
-                <button
-                  type="button"
-                  className="grow-btn"
-                  onClick={() => growChartSheet('up')}
-                  aria-label="Add a row above"
-                  title="Add a row above"
-                >
-                  <IconChevronUp />
-                </button>
-                <button
-                  type="button"
-                  className="grow-btn"
-                  onClick={() => growChartSheet('down')}
-                  aria-label="Add a row below"
-                  title="Add a row below"
-                >
-                  <IconChevronDown />
-                </button>
-              </div>
+              <button
+                type="button"
+                className="grow-btn"
+                onClick={() => growChartSheet('right')}
+                aria-label="Add a column on the right"
+                title="Add a column on the right"
+              >
+                <IconChevronRight />
+              </button>
+              <button
+                type="button"
+                className="grow-btn"
+                onClick={() => growChartSheet('up')}
+                aria-label="Add a row above"
+                title="Add a row above"
+              >
+                <IconChevronUp />
+              </button>
+              <button
+                type="button"
+                className="grow-btn"
+                onClick={() => growChartSheet('down')}
+                aria-label="Add a row below"
+                title="Add a row below"
+              >
+                <IconChevronDown />
+              </button>
             </div>
           </div>
 

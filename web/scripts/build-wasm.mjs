@@ -29,7 +29,13 @@ if (!existsSync(resolve(crateRoot, 'Cargo.toml'))) {
   process.exit(1);
 }
 
-run('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown'], crateRoot);
+// The wasm build is the library alone: `--no-default-features` drops `cli`,
+// so the native binary (which needs file I/O) is never compiled for wasm32.
+run(
+  'cargo',
+  ['build', '--release', '--target', 'wasm32-unknown-unknown', '--no-default-features'],
+  crateRoot,
+);
 
 const wasmFile = resolve(
   crateRoot,

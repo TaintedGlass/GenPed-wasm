@@ -134,6 +134,23 @@ describe('store: the dataset library', () => {
     expect(markers.get('rs1')?.gene).toBe('BRCA1');
   });
 
+  it('deduplicates a re-imported file to one library record', async () => {
+    const db = new MemoryDatabase();
+    const first = await chart(db, 'chart-a');
+    const record = at(await first.listDatasets(), 0);
+
+    // A second chart imports the very same file: content identity, not a
+    // fresh random id, decides that the library already holds it.
+    const second = await chart(db, 'chart-b');
+    const records = await second.listDatasets();
+    expect(records).toHaveLength(1);
+    expect(at(records, 0).id).toBe(record.id);
+
+    // Master rows are shared by both charts, not stacked once per import.
+    expect(db.datasetCalls.get(record.id)).toHaveLength(6);
+    expect(db.datasetMarkers.get(record.id)).toHaveLength(3);
+  });
+
   it('caps a collect and still reports the full match count', async () => {
     const db = new MemoryDatabase();
     const store = await chart(db, 'chart-a');

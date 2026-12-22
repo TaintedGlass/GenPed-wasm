@@ -101,7 +101,9 @@ jobs:
         run: cargo test
 
       - name: Build the Wasm module
-        run: cargo build --release --target wasm32-unknown-unknown
+        # The wasm32 build is the library the browser loads, never the native
+        # CLI: drop the default `cli` feature.
+        run: cargo build --release --target wasm32-unknown-unknown --no-default-features
 
   validation:
     name: External validation (independent enumerator)

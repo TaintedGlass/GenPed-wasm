@@ -40,12 +40,16 @@ The native numbers include process start-up and the JSON round trip, so on
 small pedigrees they mostly measure the process, not the solver; at the
 largest tree the Rust solver is still about 2.4x faster than the TypeScript
 engine. The Wasm build the app actually runs in the browser is timed too:
-about 2x faster than the TypeScript engine in-page, with solves at 30+ people
-handed to a worker. See [docs/benchmarks.md](docs/benchmarks.md).
+about 2x faster than the TypeScript engine in-page. At 30+ people
+(`WORKER_THRESHOLD`) a solve is handed to a Web Worker instead: that costs
+wall-clock time (884.0 ms vs 422.9 ms at 46 people, 9,462.0 ms vs 4,897.9 ms
+at 94, about twice the in-page Wasm time) in exchange for keeping the UI
+responsive while a large pedigree solves. See
+[docs/benchmarks.md](docs/benchmarks.md).
 
 ## Screenshots
 
-![GenPed showing the Dominant with incomplete penetrance teaching case, the six-model verdict summary and the selected-person inspector](docs/img/workbench.png)
+![GenPed showing a consanguineous cousin-loop case with a de novo allele, the saved-charts rail, the six-model posterior rail and the selected-person inspector](docs/img/workbench.png)
 
 ## Run it
 
@@ -75,12 +79,19 @@ Or install the binary once with `cargo install --path solver-core` and call
 [docs/cli.md](docs/cli.md).
 
 No native toolchain, account, key, or network service is needed at runtime. No
-terminal? [start server/starter-guide.html](start%20server/starter-guide.html)
+terminal? [start-server/starter-guide.html](start-server/starter-guide.html)
 launches everything with a double-click.
+
+## Deploy
+
+The app deploys to GitHub Pages through `.github/workflows/pages.yml`, which
+builds `web/` and publishes it once CI succeeds on `master` (or on manual
+dispatch). The one repository setting it needs: **Settings → Pages → Source:
+GitHub Actions**.
 
 ## Evidence
 
-- **1,283 web tests** (82 files) and **115 Rust tests** (11 suites), plus
+- **1,268 web tests** (82 files) and **115 Rust tests** (11 suites), plus
   clippy/fmt/coverage gates and headless-Chrome interaction checks in CI.
 - **Two engines, cross-checked**: the TypeScript reference engine and the
   Rust/Wasm solver agree on every fixture, every build.
@@ -102,7 +113,7 @@ independent enumerator and closed forms only; MERLIN and LINKAGE were not run.
 ## More
 
 - [docs/features.md](docs/features.md) — the full feature inventory
-- [docs/architecture.md](docs/architecture.md) — solver design and assumptions
+- [docs/architecture.md](docs/architecture.md) — solver design, assumptions, and the [complexity & numerical stability](docs/architecture.md#complexity--numerical-stability) analysis
 - [docs/cli.md](docs/cli.md) — the headless solver and its exit codes
 - [docs/external-validation.md](docs/external-validation.md) — the independent check
 - [docs/validation-cases.md](docs/validation-cases.md) — hand-solved regression cases
@@ -115,7 +126,10 @@ independent enumerator and closed forms only; MERLIN and LINKAGE were not run.
 
 Biallelic Mendelian disease, one locus, penetrance, phenocopy, de novo mutation,
 Hardy–Weinberg founders with an optional founder inbreeding coefficient F, MZ
-twins sharing one genotype. No linkage, polygenic effects, imprinting, or
+twins sharing one genotype. Multi-marker evidence treats markers as unphased,
+independent loci (linkage equilibrium): a genotype's allele order is
+canonicalised, so `A|G` and `G|A` are the same stored call, and no phase is
+carried across markers. No linkage, polygenic effects, imprinting, or
 mosaicism. A couple is a man and a woman; unknown sex may partner with anyone.
 The full list is in [docs/architecture.md](docs/architecture.md).
 

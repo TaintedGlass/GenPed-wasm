@@ -12,13 +12,14 @@ import type { AnalysisReport, InheritanceMode, Person, SolverConfig, TwinZygosit
 import type { SolverBackend } from '../wasm/engine';
 import type { SavedFamily } from '../utils/families';
 import { chartTitlesByWorkbench, heldWorkbenches } from '../utils/workbench';
-import { IconAlert } from '../components/icons';
+import { IconAlert, IconChevronLeft, IconChevronRight } from '../components/icons';
 import { WorkspaceNav } from '../components/WorkspaceNav';
 import { TabStrip } from '../components/TabStrip';
 import { LibraryRail } from '../components/LibraryRail';
 import { InspectorColumn } from './InspectorColumn';
 import { PedigreeWorkspace } from './PedigreeWorkspace';
 import { useSheetAutoFit } from './useSheetAutoFit';
+import { useLibraryRail } from './useShellUi';
 import type { TabPatch } from './useChartEdits';
 
 const GenomeWorkspace = lazy(() =>
@@ -249,27 +250,71 @@ export function AppShell({
     suppressSheetFit,
     manuallyGrown,
   });
+  // The saved-chart rail folds away on an empty library and follows an
+  // explicit choice once the user toggles it (see `useLibraryRail`).
+  const { railCollapsed, toggleRail } = useLibraryRail(families.length, familyUnreadable);
 
   return (
-      <div className={`shell ${workspace === 'Pedigree' ? '' : 'is-wide'}`}>
-        <LibraryRail
-          families={families}
-          activeFamilyId={activeTab?.familyId ?? null}
-          unreadable={familyUnreadable}
-          onOpen={openSavedFamily}
-          onRename={(family) => {
-            // Record the row this Rename belongs to before focus moves into
-            // the dialog: the shell restore falls back to this row's open
-            // button when the tracked opener (the context-menu item that
-            // launched it) is already unmounted. See `renameRestoreFamilyId`.
-            renameRestoreFamilyId.current = family.id;
-            setRenameTarget(family);
-            setRenameName(family.name);
-            setRenameError('');
-          }}
-          onDelete={deleteFamily}
-          onTogglePin={togglePin}
-        />
+      <div
+        className={`shell ${workspace === 'Pedigree' ? '' : 'is-wide'}${
+          railCollapsed ? ' is-rail-collapsed' : ''
+        }`}
+      >
+        {/*
+          The rail's grid slot. It carries the `library` area and is hidden by
+          CSS while folded on desktop (a 0px track still keeps the rows in the
+          DOM; visibility takes them out of Tab order and the a11y tree). Below
+          841 the rail stays a stacked bar with no fold.
+        */}
+        <div className="library-slot" id="saved-charts-rail">
+          <LibraryRail
+            families={families}
+            activeFamilyId={activeTab?.familyId ?? null}
+            unreadable={familyUnreadable}
+            onOpen={openSavedFamily}
+            onRename={(family) => {
+              // Record the row this Rename belongs to before focus moves into
+              // the dialog: the shell restore falls back to this row's open
+              // button when the tracked opener (the context-menu item that
+              // launched it) is already unmounted. See `renameRestoreFamilyId`.
+              renameRestoreFamilyId.current = family.id;
+              setRenameTarget(family);
+              setRenameName(family.name);
+              setRenameError('');
+            }}
+            onDelete={deleteFamily}
+            onTogglePin={togglePin}
+          />
+        </div>
+        {/*
+          The rail's edge handle. It rides the boundary (`--rail-w`), so it
+          stays attached to the rail while the track folds, and it is the one
+          control that both opens an empty library and closes a full one.
+        */}
+        <button
+          type="button"
+          className={`rail-handle${railCollapsed ? ' is-collapsed' : ''}${
+            families.length > 0 ? ' has-charts' : ''
+          }`}
+          aria-expanded={!railCollapsed}
+          aria-controls="saved-charts-rail"
+          aria-label={`${railCollapsed ? 'Show' : 'Hide'} saved charts${
+            families.length > 0 ? ` (${families.length})` : ''
+          }`}
+          title={`${railCollapsed ? 'Show' : 'Hide'} saved charts`}
+          onClick={toggleRail}
+        >
+          {railCollapsed ? (
+            <IconChevronRight width={12} height={12} />
+          ) : (
+            <IconChevronLeft width={12} height={12} />
+          )}
+          {families.length > 0 && (
+            <span className="rail-handle-count" aria-hidden>
+              {families.length}
+            </span>
+          )}
+        </button>
         {/*
           The page's one main landmark. The workspaces below keep their
           tabpanel role, but as sections: an explicit role on <main> replaces

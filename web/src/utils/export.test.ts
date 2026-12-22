@@ -499,6 +499,61 @@ describe('pedigree file round-trip', () => {
     expect(parsed.persons).toHaveLength(count);
   });
 
+  it('rejects a person field of the wrong type even when the reader would fall back', () => {
+    // The reader falls back to the id for a non-string label; the schema is
+    // the file contract and refuses the value instead of dropping it.
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...at(persons, 0), label: 42 }],
+          config,
+        }),
+      ),
+    ).toThrow(/schema\/pedigree\.json.*label/);
+  });
+
+  it('rejects a field the schema does not declare', () => {
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...at(persons, 0), nickname: 'grandpa' }],
+          config,
+        }),
+      ),
+    ).toThrow(/nickname.*not allowed by the schema/);
+  });
+
+  it('rejects a value outside a declared enum', () => {
+    // The reader maps an unknown zygosity to DZ; the schema allows only MZ, DZ or null.
+    expect(() =>
+      parsePedigreeFile(
+        JSON.stringify({
+          schema_version: 1,
+          persons: [{ ...at(persons, 0), twin_zygosity: 'XX' }],
+          config,
+        }),
+      ),
+    ).toThrow(/twin_zygosity.*not one of/);
+  });
+
+  it('still reads the legacy omissions the reader documents as defaults', () => {
+    // Old files may omit the config and the fields with a documented fallback:
+    // the schema check validates what the reader makes of them, not raw absence.
+    const parsed = parsePedigreeFile(
+      JSON.stringify({ schema_version: 1, persons: [{ id: 'a', sex: 'Male' }] }),
+    );
+    expect(at(parsed.persons, 0)).toMatchObject({
+      id: 'a',
+      label: 'a',
+      affected: null,
+      obligate_carrier: false,
+      mother_id: null,
+    });
+    expect(parsed.config.penetrance).toBe(1);
+  });
+
   it('refuses wire-only solver fields instead of silently discarding them', () => {
     // marker_evidence / target_*_id belong to the solver payload, not the
     // file format: accepting them here would drop declared evidence quietly.

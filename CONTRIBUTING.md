@@ -48,7 +48,7 @@ bun run preview      # serve web/dist
 bun run start        # vite preview --open
 ```
 
-No terminal? `start server/starter-guide.html` launches everything with a double-click.
+No terminal? `start-server/starter-guide.html` launches everything with a double-click.
 
 Run the solver headless from `solver-core/`:
 

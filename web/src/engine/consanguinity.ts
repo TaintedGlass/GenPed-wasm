@@ -1,9 +1,12 @@
 /**
  * Consanguinity, computed from the pedigree alone.
  *
- * The solver handles a mating between relatives as a graph with a loop, but it
- * never says that a loop is there, and the inbreeding coefficient of a child is
- * not part of any likelihood. This module answers the question a reader of a
+ * The solver handles a mating between relatives as a graph with a loop and
+ * integrates that loop exactly by variable elimination; it just does not report
+ * the loop itself. The inbreeding coefficient shown here is a summary of the
+ * pedigree's shared ancestry, not part of the likelihood, and it is distinct
+ * from the solver's `founder_inbreeding` F: that is a founder setting wired
+ * through `founder_prior`. This module answers the question a reader of a
  * pedigree actually asks: how much shared ancestry do this person's parents
  * have, and what does that do to a recessive risk that was computed assuming
  * unrelated founders?

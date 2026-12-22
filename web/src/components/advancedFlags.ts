@@ -17,9 +17,11 @@
  * `DeclaredMarker.haplotype` declarations, so existing declarations remain
  * valid; only the wizard entry point is hidden.
  *
- * UI acceptance is manual (there is no React component-test harness): with
- * the flag off, the wizard shows no haplotype toggle, and an existing saved
- * group still lists, solves and can be removed on the Inheritance screen.
+ * UI acceptance is covered by component tests (`EvidenceWizard.test.tsx`,
+ * rendered with `@testing-library/react` under jsdom): with the flag off, the
+ * wizard offers no haplotype toggle even when several markers are selected.
+ * An existing saved group still lists, solves and can be removed on the
+ * Inheritance screen.
  */
 export const HAPLOTYPE_MODE_ADVANCED = false;
 

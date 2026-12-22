@@ -167,17 +167,26 @@ notes say what the fix is.
 ## Open
 
 - **A public repository** for the MIT-licensed source.
-- **Consanguinity and the model posterior**: the posterior is dominated by which models are
-  *feasible*, so a consanguineous pedigree and an unrelated one with the same affected children
-  give the same model posterior. The inbreeding coefficient and its `q·F` addition are reported in
-  the inspector, but they are still not part of any likelihood. Worth deciding whether the posterior
-  should model shared ancestry.
-- **Multi-marker evidence**: several independent markers can be declared in one apply — each
-  becomes its own record and their likelihoods multiply — but the haplotype-group entry point is
-  flag-off (`HAPLOTYPE_MODE_ADVANCED = false` in `components/advancedFlags.ts`), because the
-  importer canonicalises allele order and keeps no phase across markers. The engine for saved
-  groups exists and still reads an existing `DeclaredMarker.haplotype` declaration, so a
-  phase-sensitive case can be carried but not newly declared.
+- **Consanguinity and the model posterior**: drawn consanguinity loops are already part of the
+  exact likelihood, not an approximation: the loop is closed by variable elimination, and the
+  solver integrates the drawn shared ancestry directly (`docs/external-validation.md` checks the
+  consanguineous case against pedprobr for that reason). An optional founder inbreeding
+  coefficient F is wired through too: `founder_inbreeding` (`solver-core/src/model.rs`) enters
+  `founder_prior` (`solver-core/src/modes.rs`) and the peeling engine passes it into the factor
+  graph. The inspector's inbreeding coefficient and `q·F` addition are the population-level
+  summary of the same shared ancestry, shown beside the exact answer. What is still true: with
+  equal model priors the posterior is dominated by which models are *feasible*, so a
+  consanguineous pedigree and an unrelated one with the same affected children give the same
+  model posterior when the same models remain compatible. Worth deciding whether the posterior
+  should distinguish them more.
+- **Multi-marker evidence**: several markers can be declared in one apply. Each becomes its own
+  record and their likelihoods multiply, which is the unphased model: markers are independent
+  loci in linkage equilibrium, and the importer canonicalises allele order, so no phase order
+  survives across markers. The haplotype-group entry point is therefore flag-off
+  (`HAPLOTYPE_MODE_ADVANCED = false` in `components/advancedFlags.ts`): a merged group could only
+  be an allele-burden summary, not the two oriented haplotypes its wording suggests. The engine
+  for saved groups still reads an existing `DeclaredMarker.haplotype` declaration, so an
+  already-saved phase-sensitive group keeps working but cannot be newly declared.
 
 ## Verification
 
@@ -258,7 +267,9 @@ ones.
 - A failed localStorage write is no longer silent: `utils/persist.ts` records
   which store failed (`tabs`/`families`), and the app surfaces it.
 - The JSON Schema is validated in CI (`web/scripts/check-schema.mjs` checks the
-  solver payload the engines produce); it is still not enforced on import.
+  solver payload the engines produce and the pedigree exports) and on import:
+  `parsePedigreeFile` runs `schema/pedigree.json` through the shared validator
+  in `utils/schemaValidate.ts` before accepting a chart file.
 
 ## Reusable genomic datasets
 
