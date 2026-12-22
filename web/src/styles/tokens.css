@@ -27,57 +27,60 @@
      operating system until the user picks Light or Dark, which sets
      data-theme (and color-scheme) on the root; print forces light. */
   color-scheme: light dark;
-  --ground: light-dark(#e5eae4, #141715);
-  --paper: light-dark(#fbfcf8, #1b201d);
-  --panel: light-dark(#f2f5f0, #212724);
-  --panel-deep: light-dark(#edf1ec, #181c1a);
-  --ink: light-dark(#17261f, #e9eeea);
-  --shadow-ink: light-dark(#17261f, #000000);
+  --ground: light-dark(#e7eeeb, #0d1413);
+  --paper: light-dark(#f7fbf9, #141c1b);
+  --panel: light-dark(#eef4f2, #1a2523);
+  --panel-deep: light-dark(#e1eae7, #0f1615);
+  --ink: light-dark(#10201c, #eef3f1);
+  --shadow-ink: light-dark(#10201c, #000000);
   --track: 0;
   --track-label: 0.02em;
   --r-circle: 50%;
-  --backdrop: color-mix(in srgb, var(--shadow-ink) 44%, transparent);
-  --ink-soft: light-dark(#3a4c43, #c6cec8);
-  /* The secondary tone. It reads at 5.04:1 on the lightest ground it is used
-     on (the accent tint), which clears WCAG AA for body text with a margin;
-     6.2:1 on --panel in the dark theme. */
-  --muted: light-dark(#526358, #a3b0a7);
+  --backdrop: color-mix(in srgb, var(--shadow-ink) 52%, transparent);
+  --ink-soft: light-dark(#33463f, #c5d0cc);
+  /* The secondary tone. It reads at 6.0:1 on the lightest ground it is used
+     on, and 6.7:1 on --paper in the dark theme. */
+  --muted: light-dark(#4f655e, #95a49f);
   /* Three text roles and nothing else: --ink, --ink-soft, --muted. A new grey
      needs a reason, and the reason is never "it looked slightly better". */
-  --line: light-dark(#c9d2ca, #3e4842);
-  --line-strong: light-dark(#a9b8ae, #566159);
+  --line: light-dark(#c7d5d0, #263431);
+  --line-strong: light-dark(#a8bcb4, #334440);
   /* The edge of an interactive control (input, select, textarea, button,
      segment, checkbox). WCAG 1.4.11 asks a control's boundary to clear 3:1
      against the surface behind it; the decorative hairlines above deliberately
-     do not. Measured 3.82:1 on --paper and 3.58:1 on --panel in light,
-     3.57:1 and 3.29:1 in dark. */
-  --line-control: light-dark(#71857a, #6b786f);
-  --accent: light-dark(#0d5f4c, #74d7b8);
+     do not. Measured 3.72:1 on --paper and 3.48:1 on --panel in light,
+     4.18:1 and 3.80:1 in dark. */
+  --line-control: light-dark(#6c8780, #6c817b);
+  --accent: light-dark(#0b6b58, #4fd6b8);
   /* Two tints, two meanings: accent-soft is interactive state (cool teal),
-     ok-soft is a positive verdict (warmer green). They used to sit 1/255
-     apart per channel, so status, inheritance mode and selection shared one
-     pale green. Both keep their text pairs above AA (accent on accent-soft
-     5.87:1 light / 7.31:1 dark; ok on ok-soft 5.24:1 / 7.90:1). */
-  --accent-soft: light-dark(#d3e6e2, #1c3833);
-  --accent-line: light-dark(#a8c6ba, #35604f);
-  --accent-deep: light-dark(#0b5243, #95e4c9);
+     ok-soft is a positive verdict (warmer green). Both keep their text pairs
+     above AA (accent on accent-soft 5.04:1 light / 7.28:1 dark; ok on ok-soft
+     5.24:1 / 7.78:1). */
+  --accent-soft: light-dark(#d0e9e2, #143630);
+  --accent-line: light-dark(#86bdac, #2c6d5f);
+  --accent-deep: light-dark(#07503f, #8fecd8);
   --alert: light-dark(#a51b33, #ff9daa);
   --alert-soft: light-dark(#f4dfe2, #3b2026);
-  --alert-line: light-dark(#e3bcc3, #5f333c);
+  --alert-line: light-dark(#e3bcc3, #663642);
   /* Text and glyphs drawn on a solid --alert fill. The fill flips from a dark
      red in light to a light pink in dark, so the readable ink flips with it. */
   --on-alert: light-dark(#fbfcf8, #141715);
-  --warn: light-dark(#8a5a00, #e6b96a);
-  --warn-soft: light-dark(#f3e8cf, #3a2f19);
-  --warn-line: light-dark(#dcc79c, #5e4b23);
-  --warn-deep: light-dark(#5c3e00, #f2d297);
-  --ok: light-dark(#146b4f, #86dab0);
-  --ok-soft: light-dark(#dcecd7, #24351f);
+  --warn: light-dark(#8a5a00, #e8bb72);
+  --warn-soft: light-dark(#f3e8cf, #3a2e19);
+  --warn-line: light-dark(#dcc79c, #65502a);
+  --warn-deep: light-dark(#5c3e00, #f4d49b);
+  --ok: light-dark(#146b4f, #74e0ad);
+  --ok-soft: light-dark(#dcecd7, #153a2b);
+  /* The solid "Called" pill in genomic tables: a deep green fill with a
+     near-white label, 6.47:1 in light and 5.15:1 in dark. */
+  --ok-solid: light-dark(#146b4f, #1d7a56);
+  --on-ok: light-dark(#ffffff, #f2fff9);
   /* One radius scale. Inner corners are outer minus the padding between them,
      so a 4px control inside a 12px panel needs no extra rule. */
-  --r-xs: 4px; /* controls, badges, keycaps, segments */
-  --r-sm: 8px; /* cards, popovers, menus */
-  --r-lg: 12px; /* panels and sheets */
+  --r-xs: 8px; /* controls, badges, keycaps, segments */
+  --r-sm: 12px; /* cards, popovers, menus */
+  --r-lg: 16px; /* panels and sheets */
+  --r-pill: 999px; /* navigation pills and status chips */
   /* The tool row over the canvas used to be a full pill. Corners now come from
      the same scale as everything else, so one control shape exists. */
   /* One type ramp. Roles map onto it: body is --fs-md, a panel or section

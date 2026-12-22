@@ -4,6 +4,11 @@
   position: relative;
 }
 
+.theme-menu-wrap > .icon-button {
+  border-color: var(--line-strong);
+  background: var(--panel);
+}
+
 .theme-menu {
   position: absolute;
   right: 0;

@@ -13,7 +13,7 @@ import { PAGE_SIZE, type GenomicsApi } from '../genomics/useGenomics';
 import { downloadText, slug } from '../utils/export';
 import { plural } from '../utils/plural';
 import { WorkspaceInfo } from './WorkspaceInfo';
-import { IconX } from './icons';
+import { IconDownload, IconTrash, IconUpload, IconX } from './icons';
 import type { Person } from '../types/genetics';
 import { callGenotype, isObservedCall } from '../types/genomics';
 import { GenomicFilterBar, GenomicLegend, MarkerDetail, GxEmpty } from './GenomicControls';
@@ -374,6 +374,7 @@ export function GenomeWorkspace({
         </div>
         <div className="gx-workspace-actions">
           <button type="button" className="small-button" onClick={onOpenImport}>
+            <IconUpload />
             Import genotype data
           </button>
           <button
@@ -382,11 +383,12 @@ export function GenomeWorkspace({
             onClick={() => void exportView()}
             title="Writes every call matching the filters above, in the sort order shown"
           >
+            <IconDownload />
             Export view (CSV)
           </button>
           <button
             type="button"
-            className="text-button"
+            className="small-button"
             onClick={() => {
               if (
                 window.confirm(
@@ -397,6 +399,7 @@ export function GenomeWorkspace({
               }
             }}
           >
+            <IconTrash />
             Remove dataset
           </button>
         </div>

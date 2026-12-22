@@ -2,14 +2,18 @@
  * The theme preference: System, Light or Dark.
  *
  * The preference is stored, not the resolved scheme, so a user who chose
- * "System" follows the operating system when it changes at dusk. The resolved
- * scheme is expressed in the document as `data-theme` (absent for System, where
- * the CSS media query decides), which is also what the stylesheet keys on.
+ * "System" follows the operating system when it changes at dusk. The app
+ * opens in the Dark workbench style unless the user has chosen otherwise;
+ * the resolved scheme is expressed in the document as `data-theme` (absent for
+ * System, where the CSS media query decides), which is also what the
+ * stylesheet keys on.
  */
 import { defaultStorage } from './storage';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type ThemeScheme = 'light' | 'dark';
+
+export const DEFAULT_THEME: ThemePreference = 'dark';
 
 /**
  * The storage key for the theme preference.
@@ -29,10 +33,10 @@ export function readThemePreference(
 ): ThemePreference {
   try {
     const stored = storage?.getItem(THEME_STORAGE_KEY);
-    return isThemePreference(stored) ? stored : 'system';
+    return isThemePreference(stored) ? stored : DEFAULT_THEME;
   } catch {
-    // Storage can be refused (private mode, blocked cookies): System is safe.
-    return 'system';
+    // Storage can be refused (private mode, blocked cookies): Dark is safe.
+    return DEFAULT_THEME;
   }
 }
 

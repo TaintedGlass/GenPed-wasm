@@ -43,14 +43,14 @@ export interface ThemeColors {
  * key against styles.css.
  */
 export const COLORS: ThemeColors = {
-  ink: '#17261f',
-  inkSoft: '#3a4c43',
-  paper: '#fbfcf8',
-  ground: '#e5eae4',
-  line: '#3a4c43',
-  grid: '#c9d2ca',
-  accent: '#0d5f4c',
-  accentSoft: '#d3e6e2',
+  ink: '#10201c',
+  inkSoft: '#33463f',
+  paper: '#f7fbf9',
+  ground: '#e7eeeb',
+  line: '#33463f',
+  grid: '#c7d5d0',
+  accent: '#0b6b58',
+  accentSoft: '#d0e9e2',
   alert: '#a51b33',
   alertSoft: '#f4dfe2',
   onAlert: '#fbfcf8',
@@ -58,7 +58,7 @@ export const COLORS: ThemeColors = {
   warnSoft: '#f3e8cf',
   ok: '#146b4f',
   okSoft: '#dcecd7',
-  muted: '#526358',
+  muted: '#4f655e',
 };
 
 /**

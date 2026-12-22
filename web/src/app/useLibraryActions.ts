@@ -195,11 +195,11 @@ export function useLibraryActions({
   };
 
   const savingChartRef = useRef(false);
-  const saveActiveTab = () => {
-    if (!activeTab) return;
+  const saveActiveTab = (): boolean => {
+    if (!activeTab) return false;
     // A same-task double activation (programmatic or AT) would save twice from
     // the same pre-render families closure; block until this task yields.
-    if (savingChartRef.current) return;
+    if (savingChartRef.current) return false;
     savingChartRef.current = true;
     queueMicrotask(() => {
       savingChartRef.current = false;
@@ -207,9 +207,10 @@ export function useLibraryActions({
     const result = saveTabAsFamily(activeTab);
     if (result.kind === 'refused') {
       setNotice({ text: saveRefusalMessage(result.refusal), kind: 'error' });
-      return;
+      return false;
     }
     setNotice({ text: `Saved “${result.family.name}” to charts.`, kind: 'ok' });
+    return true;
   };
 
   const commitLibraryChange = (

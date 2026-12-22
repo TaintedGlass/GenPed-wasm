@@ -243,3 +243,58 @@ export function IconPencil(props: IconProps) {
     </svg>
   );
 }
+
+/** A branch of three people: the Pedigree workspace. */
+export function IconPedigree(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="4.8" r="2.2" />
+      <path d="M12 7v4.2M12 11.2 6.5 14.6v3.2M12 11.2l5.5 3.4v3.2" />
+      <circle cx="6.5" cy="19.4" r="2.2" />
+      <circle cx="17.5" cy="19.4" r="2.2" />
+    </svg>
+  );
+}
+
+/** A double helix: the Genomics workspace. */
+export function IconDna(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M8 3c0 5 8 5 8 9s-8 4-8 9" />
+      <path d="M16 3c0 5-8 5-8 9s8 4 8 9" />
+      <path d="M8.8 7.2h6.4M8.8 16.8h6.4" />
+    </svg>
+  );
+}
+
+/** Two parents above a child: the Inheritance workspace. */
+export function IconInheritance(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="7.5" cy="5.6" r="2.1" />
+      <circle cx="16.5" cy="5.6" r="2.1" />
+      <path d="M7.5 7.7v2.3h9V7.7M12 10v5.2" />
+      <circle cx="12" cy="17.8" r="2.2" />
+    </svg>
+  );
+}
+
+export function IconUpload(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 16V4" />
+      <path d="m7.5 8.5 4.5-4.5 4.5 4.5" />
+      <path d="M4 16v3.5h16V16" />
+    </svg>
+  );
+}
+
+export function IconInfo(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5" />
+      <path d="M12 7.6v.4" />
+    </svg>
+  );
+}

@@ -5,6 +5,7 @@ import { WorkspaceNav } from '../components/WorkspaceNav';
 import {
   IconChevronDown,
   IconDownload,
+  IconInfo,
   IconOpen,
   IconRedo,
   IconSearch,
@@ -313,6 +314,7 @@ interface FooterProps {
 export function AppFooter({ displayedEngine }: FooterProps) {
   return (
       <footer className="app-footer">
+        <IconInfo className="footer-icon" width={16} height={16} />
         <p>
           <strong>Educational use only.</strong> GenPed models Mendelian and Bayesian inheritance
           under the assumptions you set. It is not a clinical device and must not guide diagnosis,

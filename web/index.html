@@ -24,7 +24,7 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-KIB4x+Qh2HRtHUIszbYqxqwdppaD5bHstbu1n2/nAZI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-v0GmFMmeM0gXh5t6wLj94rZQnHEES6RJR+62hPpxRfE='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
@@ -32,31 +32,34 @@
       content="GenPed is a local pedigree workbench: draw a clinical pedigree, screen six inheritance models and compute Bayesian carrier risks in the browser."
     />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fbfcf8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1b201d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f7fbf9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d1413" media="(prefers-color-scheme: dark)" />
     <title>GenPed — Pedigree workbench</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fbfcf8'/%3E%3Crect x='4' y='5' width='9' height='9' fill='none' stroke='%2317261f' stroke-width='2'/%3E%3Ccircle cx='23' cy='9.5' r='4.5' fill='none' stroke='%2317261f' stroke-width='2'/%3E%3Ccircle cx='9' cy='23' r='4' fill='%2317261f'/%3E%3Cpath d='M13 9.5h5.5M9 14v5' stroke='%2317261f' stroke-width='2'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141c1b'/%3E%3Crect x='4' y='5' width='9' height='9' fill='none' stroke='%234fd6b8' stroke-width='2'/%3E%3Ccircle cx='23' cy='9.5' r='4.5' fill='none' stroke='%234fd6b8' stroke-width='2'/%3E%3Ccircle cx='9' cy='23' r='4' fill='%234fd6b8'/%3E%3Cpath d='M13 9.5h5.5M9 14v5' stroke='%234fd6b8' stroke-width='2'/%3E%3C/svg%3E"
     />
   </head>
   <body>
     <div id="root"></div>
     <script>
       // Resolve the stored theme before the first paint, so a dark-room user
-      // never sees a flash of paper. System leaves the attribute off: the CSS
-      // media query decides, and an OS change needs no JavaScript.
+      // never sees a flash of paper. The workbench opens dark unless the user
+      // has chosen Light or System; System leaves the attribute off so the CSS
+      // media query decides and an OS change needs no JavaScript.
       (function () {
         try {
           // Mirrors THEME_STORAGE_KEY in web/src/utils/themePreference.ts:
           // the two literals must change together, or this pre-paint read
           // misses the preference the app writes and the wrong theme flashes.
           var preference = localStorage.getItem('genped.theme');
-          if (preference === 'light' || preference === 'dark') {
-            document.documentElement.dataset.theme = preference;
+          if (preference === 'light') {
+            document.documentElement.dataset.theme = 'light';
+          } else if (preference !== 'system') {
+            document.documentElement.dataset.theme = 'dark';
           }
         } catch (error) {
-          // Storage can be refused; System is the safe default.
+          document.documentElement.dataset.theme = 'dark';
         }
       })();
     </script>

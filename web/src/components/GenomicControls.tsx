@@ -14,7 +14,7 @@ import {
 import type { GenomicFilter } from '../genomics/filters';
 import { formatGenotype, type GenotypeSlice } from '../genomics/filters';
 import { CatalogueNote } from './CatalogueNote';
-import { IconX } from './icons';
+import { IconCheck, IconReset, IconX } from './icons';
 
 interface FilterBarProps {
   filter: GenomicFilter;
@@ -138,6 +138,7 @@ export function GenomicFilterBar({
         </div>
       </div>
       <button type="button" className="small-button gx-reset" onClick={onReset}>
+        <IconReset />
         Reset filters
       </button>
     </div>
@@ -166,7 +167,7 @@ export function statusChip(status: CallStatus, genotype: string | null): ReactNo
   return (
     <span className={`gx-chip gx-status-${status}`} title={CALL_STATUS_LABEL[status]}>
       <span className="gx-code" aria-hidden>
-        {CALL_STATUS_CODE[status]}
+        {status === 'Called' ? <IconCheck width={12} height={12} /> : CALL_STATUS_CODE[status]}
       </span>
       <span className="gx-chip-text">{genotype ? formatGenotype(genotype) : CALL_STATUS_LABEL[status]}</span>
     </span>

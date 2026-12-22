@@ -310,6 +310,61 @@
   color: var(--paper);
 }
 
+/* The save status lives in a tooltip under the button instead of taking a
+   permanent slot in the header. With the button disabled after a save, the
+   pointer still reaches the wrapper so the tooltip remains reachable. */
+.save-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.save-button:disabled {
+  pointer-events: none;
+}
+
+.save-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--z-menu);
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--shadow-ink) 55%, transparent);
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 120ms var(--ease), transform 120ms var(--ease);
+}
+
+.save-wrap:hover .save-tooltip,
+.save-wrap:focus-within .save-tooltip {
+  opacity: 1;
+  transform: none;
+}
+
+.save-tooltip.is-dirty {
+  color: var(--warn);
+  border-color: var(--warn-line);
+}
+
+.save-button.is-just-saved,
+.save-button.is-just-saved:disabled {
+  opacity: 1;
+  background: var(--ok-solid);
+  border-color: var(--ok-solid);
+  color: var(--on-ok);
+  cursor: default;
+}
+
 /* Shared ancestry: one sentence under the risk table, because it changes how the
    number above it should be read. */
 .consanguinity-note {

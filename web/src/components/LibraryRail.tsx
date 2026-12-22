@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { SavedFamily } from '../utils/families';
 import { useMenuKeyboard } from '../utils/menuKeys';
 import { familySelector } from '../utils/selector';
+import { IconChevronDown } from './icons';
 
 interface Props {
   families: SavedFamily[];
@@ -195,7 +196,10 @@ export function LibraryRail({
     <aside className={`library ${families.length === 0 ? 'is-empty' : ''}`} aria-label="Saved charts">
       <div className="library-head">
         <h2>Saved charts</h2>
-        <span>{unreadable ? '?' : families.length}</span>
+        <span className="library-head-tail">
+          <span>{unreadable ? '?' : families.length}</span>
+          <IconChevronDown width={14} height={14} />
+        </span>
       </div>
 
       {families.length === 0 ? (

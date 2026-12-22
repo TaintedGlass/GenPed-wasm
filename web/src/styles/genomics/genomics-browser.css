@@ -80,12 +80,12 @@
 
 .gx-filters {
   display: grid;
-  grid-template-columns: minmax(150px, 1.6fr) repeat(auto-fit, minmax(108px, 1fr));
-  gap: var(--sp-2);
+  grid-template-columns: minmax(160px, 1.9fr) repeat(auto-fit, minmax(112px, 1fr));
+  gap: var(--sp-3);
   align-items: end;
   padding: var(--sp-3);
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-lg);
   background: var(--panel);
 }
 
@@ -99,8 +99,9 @@
 .gx-field > span {
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  letter-spacing: var(--track-label);
-  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-soft);
 }
 
 .gx-field input,
@@ -108,18 +109,29 @@
   font: inherit;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  padding: 4px 8px;
-  border: 1px solid var(--line-control);
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-xs);
-  background: var(--paper);
+  background: var(--panel-deep);
   color: var(--ink);
   min-width: 0;
+}
+
+.gx-field input::placeholder {
+  color: var(--muted);
+}
+
+.gx-field input:hover,
+.gx-field select:hover {
+  border-color: var(--line-control);
 }
 
 .gx-field input:focus-visible,
 .gx-field select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  border-color: var(--accent);
 }
 
 .gx-range-row {
@@ -139,6 +151,9 @@
 
 .gx-reset {
   align-self: end;
+  min-height: 38px;
+  padding: 8px 14px;
+  background: var(--panel);
 }
 
 /* ---------- Table ---------- */
@@ -154,7 +169,7 @@
   overflow: auto;
   max-height: 46vh;
   border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-lg);
   background-color: var(--paper);
   /* Scroll shadows: the opaque pair is attached to the content (local), so it
      rides over the fade at each end and the tint appears only while more table
@@ -192,7 +207,7 @@
 .gx-table th,
 .gx-table td {
   text-align: left;
-  padding: 4px 8px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
@@ -201,13 +216,13 @@
   position: sticky;
   top: 0;
   z-index: var(--z-table-head);
-  background: var(--panel-deep);
+  background: var(--panel);
   border-bottom: 1px solid var(--line-strong);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   font-weight: 600;
-  letter-spacing: var(--track-label);
-  color: var(--muted);
+  letter-spacing: var(--track);
+  color: var(--ink-soft);
   white-space: nowrap;
 }
 
@@ -235,7 +250,8 @@
   font: inherit;
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  letter-spacing: var(--track-label);
+  letter-spacing: var(--track);
+  font-weight: 600;
   color: inherit;
   padding: 0;
   cursor: pointer;
@@ -243,7 +259,7 @@
   gap: var(--sp-1);
   align-items: center;
   min-height: 24px;
-  padding-block: 4px;
+  padding-block: 2px;
 }
 
 .gx-sort:focus-visible {
@@ -321,34 +337,40 @@
 .gx-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
-  border-radius: var(--r-xs);
-  padding: 2px 4px 2px 2px;
+  gap: 6px;
+  border-radius: var(--r-pill);
+  padding: 3px 10px 3px 4px;
   border: 1px solid var(--line);
   background: var(--panel);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
-  font-family: var(--mono);
+  font-family: var(--sans);
+  font-weight: 500;
 }
 
 .gx-code {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 13px;
-  height: 13px;
-  border-radius: var(--r-xs);
-  font-size: var(--fs-xs);
-  font-weight: 600;
+  min-width: 17px;
+  height: 17px;
+  border-radius: var(--r-circle);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
   font-family: var(--mono);
   border: 1px solid currentColor;
-  line-height: var(--lh-xs);
+  line-height: 1;
 }
 
 .gx-status-Called {
-  color: var(--ok);
-  background: var(--ok-soft);
-  border-color: var(--ok-soft);
+  color: var(--on-ok);
+  background: var(--ok-solid);
+  border-color: var(--ok-solid);
+}
+
+.gx-status-Called .gx-code {
+  border-color: transparent;
+  background: color-mix(in srgb, currentColor 22%, transparent);
 }
 
 .gx-status-LowQuality {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { at } from '../utils/at';
 import { MODES, type Person } from '../types/genetics';
 import { PRESETS } from '../engine/presets';
@@ -11,6 +11,7 @@ import { PedigreeCanvas, PedigreeKey } from '../components/PedigreeCanvas';
 import { WorkspaceInfo } from '../components/WorkspaceInfo';
 import {
   IconAlert,
+  IconCheck,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
@@ -90,6 +91,35 @@ export function PedigreeWorkspace() {
     solveDeadline,
   } = solver;
   const { familyUnreadable, genomics, openPreset, setQuickAddOpen, workspace } = shell;
+  const [justSaved, setJustSaved] = useState(false);
+  const saveTooltipId = useId();
+  const savedTimer = useRef<number | null>(null);
+  const clearSavedTimer = () => {
+    if (savedTimer.current !== null) {
+      window.clearTimeout(savedTimer.current);
+      savedTimer.current = null;
+    }
+  };
+  useEffect(() => {
+    setJustSaved(false);
+    return clearSavedTimer;
+  }, [activeTabId]);
+  const handleSaveClick = () => {
+    if (!saveActiveTab()) return;
+    setJustSaved(true);
+    clearSavedTimer();
+    savedTimer.current = window.setTimeout(() => {
+      setJustSaved(false);
+      savedTimer.current = null;
+    }, 1000);
+  };
+  const saveStatus = storageFailed
+    ? 'Not stored: this browser refused the save'
+    : dirty || !activeTab?.familyId
+      ? 'Draft kept in this browser'
+      : familyUnreadable
+        ? 'Saved charts unreadable'
+        : 'Saved to charts';
 
   const extraCouples = useMemo(
     () =>
@@ -248,26 +278,6 @@ export function PedigreeWorkspace() {
                   <IconPencil className="chart-name-pencil" width={16} height={16} />
                 </button>
               )}
-              <span
-                className={`autosave-note ${dirty || storageFailed ? 'is-dirty' : ''}`}
-                title={
-                  storageFailed
-                    ? 'Not stored: this browser refused the save'
-                    : dirty || !activeTab?.familyId
-                      ? 'Draft kept in this browser'
-                      : familyUnreadable
-                        ? 'Saved charts unreadable'
-                        : 'Saved to charts'
-                }
-              >
-                {storageFailed
-                  ? 'Not stored'
-                  : dirty || !activeTab?.familyId
-                    ? 'Draft kept'
-                    : familyUnreadable
-                      ? 'Charts unreadable'
-                      : 'Saved'}
-              </span>
               <WorkspaceInfo
                 kind="pedigree"
                 notes={
@@ -275,21 +285,33 @@ export function PedigreeWorkspace() {
                   'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'
                 }
               />
-              <button
-                type="button"
-                className={`small-button save-button ${dirty ? 'is-dirty' : ''}`}
-                onClick={saveActiveTab}
-                disabled={!activeTab || (!dirty && Boolean(activeTab.familyId))}
-                title={
-                  activeTab?.familyId
-                    ? dirty
-                      ? 'Save these changes to charts'
-                      : 'Already saved to charts'
-                    : 'Save this chart to charts'
-                }
-              >
-                Save to charts
-              </button>
+              <span className="save-wrap">
+                <button
+                  type="button"
+                  className={`small-button save-button ${dirty ? 'is-dirty' : ''}${
+                    justSaved ? ' is-just-saved' : ''
+                  }`}
+                  onClick={handleSaveClick}
+                  disabled={!activeTab || (!dirty && Boolean(activeTab.familyId))}
+                  aria-describedby={saveTooltipId}
+                >
+                  {justSaved ? (
+                    <>
+                      <IconCheck />
+                      Saved!
+                    </>
+                  ) : (
+                    'Save to charts'
+                  )}
+                </button>
+                <span
+                  id={saveTooltipId}
+                  className={`save-tooltip ${dirty || storageFailed ? 'is-dirty' : ''}`}
+                  role="tooltip"
+                >
+                  {saveStatus}
+                </span>
+              </span>
               <div className="case-actions">
                 <button type="button" className="small-button" onClick={addPerson}>
                   <IconPlus /> Person
@@ -329,10 +351,86 @@ export function PedigreeWorkspace() {
             </div>
           </div>
 
-          {/* One slot for the stale, link and warning banners in flow, so no
-              banner ever covers another's text or buttons. The verdict strip
-              floats inside the canvas frame instead of costing a flow row. */}
+          {/* One slot for everything that sits between the chart head and
+              the canvas: the verdict strip, the stale and link banners, and
+              the report's warnings — all in flow, so no banner ever covers
+              another's text or buttons. */}
           <div className="banner-slot">
+          {/* The verdict line's slot is reserved even on an empty chart, so
+              loading a preset paints the same-height strip instead of moving
+              the canvas below it. The placeholder is hidden and empty: it has
+              no text for the empty-state assertions to mistake for a verdict. */}
+          <div
+            className={`verdict-strip ${persons.length < 2 ? 'is-placeholder' : ''}`}
+            {...(persons.length >= 2
+              ? {
+                  role: 'status',
+                  'aria-live': 'polite',
+                  'aria-label': 'Mode summary',
+                  'aria-busy': isComputing,
+                }
+              : { 'aria-hidden': true })}
+          >
+            {persons.length >= 2 && (
+              <>
+                <p className="verdict-counts">
+                  <span className={`summary-chip ${leadCount > 0 && compatible === leadCount ? 'is-lead' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : compatible}</span> compatible
+                  </span>
+                  <span className="verdict-sep" aria-hidden>
+                    ·
+                  </span>
+                  <span className={`summary-chip ${ruledOut > 0 ? 'chip-bad' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : ruledOut}</span> ruled out
+                  </span>
+                  <span className="verdict-sep" aria-hidden>
+                    ·
+                  </span>
+                  <span className={`summary-chip ${conditional > 0 ? 'chip-warn' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : conditional}</span> conditional
+                  </span>
+                  {tooComplex > 0 && (
+                    <>
+                      <span className="verdict-sep" aria-hidden>
+                        ·
+                      </span>
+                      <span className="summary-chip chip-warn">
+                        <span className="chip-count">{isComputing ? '…' : tooComplex}</span> too complex
+                      </span>
+                    </>
+                  )}
+                </p>
+                {reportIsStale && (
+                  <span
+                    className="summary-chip chip-warn"
+                    title="The last analysis could not be updated"
+                  >
+                    stale
+                  </span>
+                )}
+                <span className="verdict-tail">
+                  <span className="verdict-mode">
+                    {isComputing ? (
+                      <>
+                        Processing probability ·{' '}
+                        <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
+                      </>
+                    ) : (
+                      <>
+                        Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
+                      </>
+                    )}
+                  </span>
+                  {isComputing && (
+                    <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
+                      Cancel
+                    </button>
+                  )}
+                </span>
+              </>
+            )}
+          </div>
+
           {reportIsStale && (
             <div className="stale-banner" role="alert">
               <IconAlert />
@@ -405,70 +503,6 @@ export function PedigreeWorkspace() {
           </div>
 
           <div className="canvas-frame">
-            {persons.length >= 2 && (
-              <div
-                className="verdict-strip"
-                role="status"
-                aria-live="polite"
-                aria-label="Mode summary"
-                aria-busy={isComputing}
-              >
-                <p className="verdict-counts">
-                  <span className={`summary-chip ${leadCount > 0 && compatible === leadCount ? 'is-lead' : ''}`}>
-                    <span className="chip-count">{isComputing ? '…' : compatible}</span> compatible
-                  </span>
-                  <span className="verdict-sep" aria-hidden>
-                    ·
-                  </span>
-                  <span className={`summary-chip ${ruledOut > 0 ? 'chip-bad' : ''}`}>
-                    <span className="chip-count">{isComputing ? '…' : ruledOut}</span> ruled out
-                  </span>
-                  <span className="verdict-sep" aria-hidden>
-                    ·
-                  </span>
-                  <span className={`summary-chip ${conditional > 0 ? 'chip-warn' : ''}`}>
-                    <span className="chip-count">{isComputing ? '…' : conditional}</span> conditional
-                  </span>
-                  {tooComplex > 0 && (
-                    <>
-                      <span className="verdict-sep" aria-hidden>
-                        ·
-                      </span>
-                      <span className="summary-chip chip-warn">
-                        <span className="chip-count">{isComputing ? '…' : tooComplex}</span> too complex
-                      </span>
-                    </>
-                  )}
-                </p>
-                {reportIsStale && (
-                  <span
-                    className="summary-chip chip-warn"
-                    title="The last analysis could not be updated"
-                  >
-                    stale
-                  </span>
-                )}
-                <span className="verdict-tail">
-                  <span className="verdict-mode">
-                    {isComputing ? (
-                      <>
-                        Processing probability ·{' '}
-                        <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
-                      </>
-                    ) : (
-                      <>
-                        Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
-                      </>
-                    )}
-                  </span>
-                  {isComputing && (
-                    <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
-                      Cancel
-                    </button>
-                  )}
-                </span>
-              </div>
-            )}
             <PedigreeCanvas
               key={activeTabId ?? 'none'}
               persons={persons}

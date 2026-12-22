@@ -324,7 +324,7 @@ await evaluate(`
 await sleep(500);
 const dirty = await evaluate(`({
   dot: Boolean(document.querySelector('.tab.is-active .tab-dirty')),
-  note: document.querySelector('.autosave-note')?.textContent?.trim() ?? '',
+  note: document.querySelector('.save-tooltip')?.textContent?.trim() ?? '',
 })`);
 check(dirty.dot, 'an edited tab shows no unsaved-changes dot');
 check(
@@ -375,7 +375,7 @@ await sleep(600);
 const saved = await evaluate(`({
   rows: document.querySelectorAll('.family-row').length,
   names: [...document.querySelectorAll('.family-name')].map((n) => n.textContent),
-  note: document.querySelector('.autosave-note')?.textContent?.trim() ?? '',
+  note: document.querySelector('.save-tooltip')?.textContent?.trim() ?? '',
   dot: Boolean(document.querySelector('.tab.is-active .tab-dirty')),
 })`);
 check(saved.rows === 1, `saving produced ${saved.rows} library rows, expected 1`);

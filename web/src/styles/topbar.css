@@ -3,11 +3,11 @@
 .topbar {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  min-height: 52px;
+  gap: var(--sp-4);
+  min-height: 56px;
   padding: 0 var(--sp-4);
-  background: var(--paper);
-  border-bottom: 1px solid var(--line-strong);
+  background: var(--ground);
+  border-bottom: 1px solid var(--line);
   position: relative;
   z-index: var(--z-topbar);
 }
@@ -24,6 +24,11 @@
   color: var(--accent);
 }
 
+.brand-mark svg {
+  width: 28px;
+  height: 28px;
+}
+
 .brand-text {
   display: flex;
   flex-direction: column;
@@ -33,8 +38,8 @@
 .brand-text .brand-name {
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: var(--track);
+  font-weight: 700;
+  letter-spacing: -0.01em;
   line-height: var(--lh-lg);
 }
 
@@ -51,22 +56,24 @@
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
 }
 
 .icon-button {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   border: 1px solid transparent;
   background: transparent;
   border-radius: var(--r-xs);
   color: var(--ink-soft);
+  transition: background 120ms var(--ease), color 120ms var(--ease),
+    border-color 120ms var(--ease);
 }
 
 .icon-button:hover:not(:disabled) {
-  border-color: var(--line-control);
+  border-color: var(--line-strong);
   background: var(--panel);
   color: var(--ink);
 }
@@ -74,7 +81,7 @@
 .text-button {
   border: 1px solid transparent;
   background: transparent;
-  padding: 4px 8px;
+  padding: 6px 10px;
   border-radius: var(--r-xs);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
@@ -84,7 +91,7 @@
 
 .text-button:hover {
   color: var(--ink);
-  border-color: var(--line-control);
+  border-color: var(--line-strong);
   background: var(--panel);
 }
 
@@ -92,6 +99,23 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+}
+
+/* Open and Export sit at the action end of the bar as outlined rounded
+   buttons, matching the reference workbench. */
+.topbar-actions .text-button.with-icon {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-color: var(--line-strong);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: var(--r-xs);
+}
+
+.topbar-actions .text-button.with-icon:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
 /* The command palette's trigger. It is a way in, not an action, so it sits at
@@ -102,10 +126,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
   min-width: 24px;
-  min-height: 28px;
-  padding: 4px 8px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: var(--r-xs);
   background: transparent;
@@ -123,7 +147,7 @@
 
 .palette-trigger:hover {
   color: var(--ink);
-  border-color: var(--line-control);
+  border-color: var(--line-strong);
   background: var(--panel);
 }
 

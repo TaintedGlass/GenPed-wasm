@@ -39,11 +39,12 @@ describe('theme preference', () => {
     expect(resolveThemeScheme('dark', false)).toBe('dark');
   });
 
-  it('reads the stored preference, defaulting to System', () => {
-    expect(readThemePreference(fakeStorage())).toBe('system');
+  it('reads the stored preference, defaulting to Dark', () => {
+    expect(readThemePreference(fakeStorage())).toBe('dark');
     expect(readThemePreference(fakeStorage({ [THEME_STORAGE_KEY]: 'dark' }))).toBe('dark');
-    expect(readThemePreference(fakeStorage({ [THEME_STORAGE_KEY]: 'sepia' }))).toBe('system');
-    expect(readThemePreference(null)).toBe('system');
+    expect(readThemePreference(fakeStorage({ [THEME_STORAGE_KEY]: 'system' }))).toBe('system');
+    expect(readThemePreference(fakeStorage({ [THEME_STORAGE_KEY]: 'sepia' }))).toBe('dark');
+    expect(readThemePreference(null)).toBe('dark');
   });
 
   it('writes the preference and sets the resolved attribute', () => {

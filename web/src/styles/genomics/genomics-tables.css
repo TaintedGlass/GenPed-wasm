@@ -17,7 +17,7 @@
 
 .gx-marker-table thead th:first-child {
   z-index: calc(var(--z-table-head) + 1);
-  background: var(--panel-deep);
+  background: var(--panel);
 }
 
 .gx-marker-table tbody tr:hover td:first-child {

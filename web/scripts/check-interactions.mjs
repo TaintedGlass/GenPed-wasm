@@ -214,8 +214,7 @@ const viewBefore = await evaluate('document.querySelector(".pedigree-svg").getAt
 // Click the chart's background rect, which is where the zoom handler lives.
 const zoomTargetClicked = await evaluate(`
   (() => {
-    const rect = [...document.querySelectorAll('.pedigree-svg rect')]
-      .find((r) => ['#fbfcf8', 'rgb(251, 252, 248)'].includes(r.getAttribute('fill')));
+    const rect = document.querySelector('.pedigree-svg .paper-ground');
     // With no app (or no preview server) there is no background rect: return
     // false instead of letting rect.getBoundingClientRect() throw.
     if (!rect) return false;
@@ -352,7 +351,7 @@ check(
   `the library holds ${savedState?.families} charts, expected none before Save is chosen`,
 );
 const dirtyNote = await evaluate(
-  'document.querySelector(".autosave-note")?.textContent ?? ""',
+  'document.querySelector(".save-tooltip")?.textContent ?? ""',
 );
 check(
   // Autosave keeps the tab in this browser; it does not save the chart to the

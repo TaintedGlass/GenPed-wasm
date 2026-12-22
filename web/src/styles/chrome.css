@@ -3,15 +3,20 @@
 /* The safety notice is the one string on the page that must not be fine print. */
 .app-footer {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: 8px 16px;
-  border-top: 1px solid var(--line-strong);
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-2);
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
   background: var(--panel-deep);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: var(--ink-soft);
+}
+
+.footer-icon {
+  flex: 0 0 auto;
+  color: var(--muted);
 }
 
 .app-footer p {
@@ -25,6 +30,7 @@
 }
 
 .footer-meta {
+  margin-left: auto;
   font-family: var(--mono);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);

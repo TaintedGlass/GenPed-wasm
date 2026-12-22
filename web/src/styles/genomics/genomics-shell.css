@@ -24,49 +24,59 @@
 
 .workspace-nav {
   display: flex;
-  gap: 2px;
-  align-items: stretch;
-  padding: 2px;
-  border: 1px solid var(--line-control);
-  border-radius: var(--r-xs);
-  background: var(--panel);
+  gap: var(--sp-2);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   min-width: 0;
   overflow: visible;
 }
 
 .workspace-tab {
   appearance: none;
-  border: 0;
-  background: none;
+  border: 1px solid var(--line);
+  background: var(--paper);
   font: inherit;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   font-weight: 500;
   color: var(--ink-soft);
-  padding: 4px 9px;
-  border-radius: 2px;
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
   white-space: nowrap;
+  min-height: 36px;
+  transition: background 120ms var(--ease), color 120ms var(--ease),
+    border-color 120ms var(--ease);
+}
+
+.workspace-tab-icon {
+  flex: 0 0 auto;
+  color: var(--accent);
 }
 
 .workspace-tab:hover {
   color: var(--ink);
-  background: var(--paper);
+  background: var(--panel);
+  border-color: var(--line-strong);
 }
 
 .workspace-tab.is-active {
   color: var(--ink);
   background: var(--accent-soft);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  border-color: var(--accent-line);
   font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .workspace-tab:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .workspace-tab-note {
@@ -74,9 +84,9 @@
   line-height: var(--lh-2xs);
   font-weight: 400;
   color: var(--muted);
-  padding: 0 3px;
+  padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: var(--r-xs);
+  border-radius: var(--r-pill);
   background: var(--paper);
 }
 
@@ -155,10 +165,10 @@
 
 .gx-workspace-head h2 {
   margin: 0 0 4px;
-  font-size: var(--fs-lg);
-  line-height: var(--lh-lg);
-  font-weight: 500;
-  letter-spacing: var(--track);
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 /* The line under a workspace title is a caption, not body prose: same size
@@ -175,6 +185,18 @@
   align-items: center;
   gap: var(--sp-2);
   flex-wrap: wrap;
+}
+
+.gx-workspace-actions .small-button {
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  background: var(--panel);
+}
+
+.gx-workspace-actions .small-button svg {
+  color: var(--ink-soft);
 }
 
 .gx-panel {

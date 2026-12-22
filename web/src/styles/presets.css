@@ -17,22 +17,24 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: 4px 12px;
+  min-height: 36px;
+  padding: 8px 14px;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   color: var(--ink-soft);
   background: var(--panel);
-  border: 1px solid var(--line-control);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-xs);
 }
 
 .preset-picker-trigger:hover {
-  background: var(--paper);
-  border-color: var(--line-control);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--ink);
 }
 
 .preset-picker-trigger svg {
-  color: var(--muted);
+  color: var(--accent);
 }
 
 .picker-scrim {

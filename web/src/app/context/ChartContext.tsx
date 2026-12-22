@@ -63,7 +63,7 @@ export interface ChartContextValue {
   beginTitleEdit: () => void;
   cancelTitleEdit: () => void;
   commitTitleEdit: () => void;
-  saveActiveTab: () => void;
+  saveActiveTab: () => boolean;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;

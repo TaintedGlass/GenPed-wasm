@@ -697,8 +697,8 @@
 
 .partner-select {
   padding: 4px 8px;
-  border: 1px solid var(--line-control);
-  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-deep);
   border-radius: var(--r-xs);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
@@ -994,9 +994,9 @@ p.empty-note {
   width: 88px;
   min-height: 24px;
   padding: 2px 5px;
-  border: 1px solid var(--line-control);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-xs);
-  background: var(--paper);
+  background: var(--panel-deep);
   color: var(--ink);
   font-family: var(--mono);
   font-size: var(--fs-xs);
@@ -1049,8 +1049,8 @@ p.empty-note {
 .field textarea {
   width: 100%;
   padding: var(--sp-2);
-  border: 1px solid var(--line-control);
-  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-deep);
   border-radius: var(--r-xs);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
@@ -1077,8 +1077,8 @@ p.empty-note {
 .segmented {
   display: flex;
   flex-wrap: wrap;
-  border: 1px solid var(--line-control);
-  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-deep);
   border-radius: var(--r-xs);
   overflow: visible;
 }
@@ -1135,8 +1135,8 @@ input[type='radio'] {
   align-items: center;
   gap: var(--sp-2);
   min-height: 28px;
-  border: 1px solid var(--line-control);
-  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
   padding: 4px 8px;
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
@@ -1258,11 +1258,12 @@ input[type='radio'] {
   width: 100%;
   min-width: 0;
   padding: 4px 8px;
-  border: 1px solid var(--line-control);
-  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-deep);
   border-radius: var(--r-xs);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
+  color: var(--ink);
   cursor: pointer;
 }
 

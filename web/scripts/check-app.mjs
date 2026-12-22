@@ -229,8 +229,7 @@ try {
   if (!zoomPrompt) failures.push('zoom mode shows no prompt overlay');
   const zoomTargetClicked = await page.evaluate(`
     (() => {
-      const rect = [...document.querySelectorAll('.pedigree-svg rect')]
-        .find((r) => ['#fbfcf8', 'rgb(251, 252, 248)'].includes(r.getAttribute('fill')));
+      const rect = document.querySelector('.pedigree-svg .paper-ground');
       // With no app (or no preview server) there is no node to click: say that,
       // instead of letting rect.getBoundingClientRect() throw a TypeError.
       if (!rect) return false;

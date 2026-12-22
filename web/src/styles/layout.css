@@ -96,7 +96,7 @@
 .library {
   grid-area: library;
   background: var(--panel-deep);
-  border-right: 1px solid var(--line-strong);
+  border-right: 1px solid var(--line);
   padding: 16px 12px 24px;
   overflow-y: auto;
   position: relative;
@@ -109,24 +109,36 @@
 .library-head,
 .panel-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
 }
 
-.library-head h2 {
-  margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  letter-spacing: var(--track-label);
-  line-height: var(--lh-sm);
-  color: var(--ink-soft);
+.library-head {
+  padding: 0 4px 10px;
+  border-bottom: 1px solid var(--line);
 }
 
-.library-head span {
+.library-head h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: var(--track);
+  line-height: var(--lh-md);
+  color: var(--ink);
+}
+
+.library-head-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
   font-family: var(--mono);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.library-head-tail svg {
   color: var(--muted);
 }
 
