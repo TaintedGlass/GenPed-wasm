@@ -1,0 +1,424 @@
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1320px) {
+  :root {
+    --rail-w: 226px;
+  }
+
+  .shell {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 320px;
+  }
+
+  .workspace {
+    padding: 16px 16px 12px;
+  }
+
+  .chart-head-row .autosave-note {
+    display: none;
+  }
+}
+
+/* On wide desktops the inspector gets the extra room it needs for the model
+   matrix, the genotype readout and the prediction-target chips. Declared after
+   the max-width:1320 rule so it also wins in the 1280-1320 overlap. */
+@media (min-width: 1280px) {
+  .shell {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 372px;
+  }
+}
+
+@media (max-width: 1120px) {
+  :root {
+    --rail-w: 208px;
+  }
+
+  /* Keep the saved-chart rail as a column under the logo. The three columns
+     simply tighten instead of turning the rail into a full-width row. */
+  .shell {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 288px;
+  }
+
+
+  /* One row left (the context line is gone), so the bar takes its compact
+     height as a width decision, not a height one. */
+  .topbar {
+    min-height: 48px;
+  }
+
+  .brand-text .brand-name {
+    font-size: var(--fs-md);
+    line-height: var(--lh-md);
+  }
+
+  .brand-text span {
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .case-index {
+    display: none;
+  }
+
+  /* The workspace nav lives in the top bar now; drop its data note in the
+     tightened width so the tabs, preset picker and actions still fit. */
+  .topbar-center {
+    gap: var(--sp-2);
+  }
+
+  .topbar-center .workspace-tab-note {
+    display: none;
+  }
+
+  .topbar-center .workspace-tab {
+    padding: 4px 6px;
+  }
+
+  /* The compact chart header wraps below the title when the column narrows. */
+  .chart-head-row {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+  }
+
+  .chart-head-row .autosave-note {
+    display: none;
+  }
+
+  @media (min-width: 841px) {
+    .chart-head-row {
+      flex-wrap: nowrap;
+    }
+  }
+}
+
+/* 841–1120 the main column is squeezed between rail and inspector: at 841 the
+   counts plus the mode floor (120px against 170px of mode text) overhung the
+   strip by ~104px while the text ellipsized. So the strip wraps through this
+   band, as it already does below 841: counts keep their line(s), the mode
+   drops to its own right-aligned line instead of clipping. Two guards keep
+   the wrapped rows visible: flex:none stops the workspace column (a definite
+   height with overflow:auto) from shrinking the strip back to its 28px floor
+   — a specified min-height replaces the flex item's automatic minimum, so
+   without this the strip clipped its second row vertically — and
+   overflow:visible lets the mode's own line paint even if a row still packs
+   tight. The 28px reservation survives as min-height. */
+@media (min-width: 841px) and (max-width: 1120px) {
+  .verdict-strip {
+    flex: none;
+    flex-wrap: wrap;
+    min-height: 28px;
+    height: auto;
+    overflow: visible;
+  }
+
+  .verdict-mode {
+    margin-left: auto;
+    flex: 1 1 100%;
+    min-width: 0;
+    text-align: right;
+  }
+
+  /* A four-segment summary (353px) is wider than this band's main column at
+     its narrowest; let its chips wrap rather than clip. */
+  .verdict-counts {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  /* The chart action row has more buttons than this band's width; let it
+     shrink and wrap instead of adding a horizontal scrollbar. */
+  .chart-head-row .case-actions {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .chart-footer .ped-key {
+    flex-wrap: wrap;
+  }
+
+  .chart-footer .ped-key li {
+    white-space: normal;
+  }
+
+  /* In the squeezed rail + main + inspector band the shapes sentence wrapped
+     to two extra lines and pushed the chart footer below the fold. The shapes
+     are already visible in the drawing, so drop the sentence here. */
+  .chart-footer .ped-key-shapes {
+    display: none;
+  }
+
+  .chart-head-row .autosave-note {
+    display: none;
+  }
+}
+
+@media (max-width: 840px) {
+  html,
+  body,
+  #root {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .app {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+    padding: 8px 12px;
+  }
+
+  .topbar-actions {
+    margin-left: auto;
+  }
+
+  .topbar-center {
+    flex-wrap: wrap;
+    gap: var(--sp-2);
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    /* The chart is the reason the page is open; the inspector (the analysis of
+       what was drawn) follows it, and the saved-chart library comes last. */
+    grid-template-areas:
+      'main'
+      'inspector'
+      'library';
+    min-height: 0;
+  }
+
+  /* An empty library still renders as a slim bar: the head stays reachable
+     (a focusable landmark with its count) without the apology sentence taking
+     a row between the analysis and the footer. */
+  .library.is-empty {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--sp-3);
+    padding: 8px 12px;
+    border-right: 0;
+    border-top: 1px solid var(--line-strong);
+    overflow: hidden;
+  }
+
+  .library.is-empty .library-empty {
+    display: none;
+  }
+
+  .workspace {
+    overflow: visible;
+    padding: 16px 12px 12px;
+  }
+
+
+  .case-actions {
+    justify-content: flex-start;
+  }
+
+  .canvas-frame {
+    flex: none;
+    height: clamp(300px, 46vh, 56vh);
+    min-height: 340px;
+  }
+
+  .canvas-hint {
+    display: none;
+  }
+
+  /* Below 841 the strip wraps: counts keep their line, the mode drops to its
+     own right-aligned line instead of ellipsizing to nothing. The counts may
+     also wrap their own chips (a four-segment line is 353px) so a long
+     summary wraps inside its line instead of clipping at the strip edge. */
+  .verdict-strip {
+    flex-wrap: wrap;
+  }
+
+  .verdict-counts {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .verdict-mode {
+    margin-left: auto;
+    flex: 1 1 100%;
+    text-align: right;
+  }
+
+  .inspector-column {
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+  }
+
+  .inspector {
+    border-top: 0;
+    overflow: visible;
+    scroll-padding-top: 88px;
+  }
+
+  .inspector .panel {
+    max-width: 640px;
+    margin-inline: auto;
+    width: 100%;
+  }
+
+  .app-footer {
+    flex-direction: column;
+    gap: var(--sp-1);
+  }
+
+
+
+
+
+  .autosave-note {
+    margin-left: 0;
+    text-align: center;
+  }
+
+  .chart-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+  }
+
+
+}
+
+/* The phone, 460px and below (390 is the design width). The layout is already
+   one column here; what is left to do is stop the furniture above the drawing
+   from eating the first screen. Nothing is hidden that carries an action: the
+   brand loses its decorative subtitle, the teaching-case blurb keeps two lines
+   at the small size, and the action row is tightened until its four controls
+   share one line. Every target keeps its 24px floor. */
+@media (max-width: 460px) {
+  .topbar {
+    gap: var(--sp-2);
+  }
+
+  /* The blurb is a caption; on a 320px line the teaching-case menu already
+     carries it, and the owner row keeps its status and actions instead. */
+  .case-blurb {
+    display: none;
+  }
+
+  .brand {
+    gap: var(--sp-2);
+  }
+
+  /* The mark and the name are the identity; the subtitle is decoration. */
+  .brand-text span {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: var(--sp-1);
+  }
+
+  .topbar-actions .text-button {
+    padding: 4px 6px;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .topbar-actions .text-button.with-icon {
+    gap: var(--sp-1);
+  }
+
+  /* The command palette collapses to its icon on a phone. The label stays in
+     the accessibility tree (the same recipe as .visually-hidden), so the
+     button still announces itself as "Commands"; it only stops taking width. */
+  .topbar-actions .palette-trigger {
+    width: 24px;
+    min-width: 24px;
+    padding: var(--sp-1);
+  }
+
+  .topbar-actions .palette-trigger span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .workspace {
+    padding: 8px 12px 12px;
+    gap: var(--sp-2);
+  }
+
+  .chart-head {
+    gap: var(--sp-1);
+    padding-bottom: 0;
+    margin-bottom: 4px;
+  }
+
+  .chart-head-row {
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+  }
+
+  .chart-head-row .chart-name-scroll,
+  .chart-head-row .chart-name-edit {
+    flex: 1 1 120px;
+  }
+
+  .chart-head-row .save-button {
+    padding: 4px 6px;
+  }
+
+  .chart-head-row .case-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .case-actions .small-button {
+    gap: var(--sp-1);
+    padding: var(--sp-1);
+  }
+
+  .verdict-strip {
+    gap: 4px 8px;
+    padding: 8px 0;
+  }
+
+  .summary-chip,
+  .chip-count {
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .summary-chip {
+    gap: var(--sp-1);
+  }
+
+  .summary-chip.is-lead .chip-count {
+    font-size: var(--fs-sm);
+    line-height: var(--lh-sm);
+  }
+}
+
+/* Reduced motion: spatial movement stops, opacity may still cross-fade
+   briefly. Transitioning only opacity kills transforms and position changes
+   by construction; animations (pulse, spinner, menu entrances) stay off. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.12s !important;
+    transition-property: opacity !important;
+  }
+}

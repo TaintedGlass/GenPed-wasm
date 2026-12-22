@@ -204,6 +204,7 @@ export function Inspector({
         markerEvidence={markerEvidence}
         onFocusMode={onFocusMode}
         selectPerson={selectFromRail}
+        onOpenSettings={() => setRailSection('settings')}
       />
       <GenotypesRail
         active={railSection === 'genotypes'}

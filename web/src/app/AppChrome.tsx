@@ -1,79 +1,77 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PresetPicker } from '../components/PresetPicker';
 import { ThemeMenu } from '../components/ThemeMenu';
-import { IconDownload, IconOpen, IconRedo, IconSearch, IconUndo, Logo } from '../components/icons';
-import type { Preset } from '../engine/presets';
-import { APP_VERSION, type Redaction } from '../repro/export';
-import type { FamilyTab } from '../utils/tabs';
-import type { ThemePreference } from '../utils/themePreference';
+import { WorkspaceNav } from '../components/WorkspaceNav';
+import {
+  IconChevronDown,
+  IconDownload,
+  IconOpen,
+  IconRedo,
+  IconSearch,
+  IconUndo,
+  Logo,
+} from '../components/icons';
+import { APP_VERSION } from '../repro/export';
 import type { SolverBackend } from '../wasm/engine';
-import type { Workspace } from '../components/WorkspaceNav';
+import { useChart } from './context/ChartContext';
+import { useShellUiContext } from './context/ShellUiContext';
 
-interface TopBarProps {
-  workspace: Workspace;
-  activeTab: FamilyTab | null;
-  openPreset: (preset: Preset) => void;
-  setPaletteOpen: Dispatch<SetStateAction<boolean>>;
-  theme: ThemePreference;
-  changeTheme: (theme: ThemePreference) => void;
-  exportOpen: boolean;
-  setExportOpen: Dispatch<SetStateAction<boolean>>;
-  exportTriggerRef: RefObject<HTMLButtonElement | null>;
-  exportMenuRef: RefObject<HTMLDivElement | null>;
-  undo: () => void;
-  redo: () => void;
-  canUndo: boolean;
-  canRedo: boolean;
-  onOpenFile: () => void;
-  runExport: (action: () => void) => void;
-  exportSvgFile: () => void;
-  exportPngFile: () => Promise<void>;
-  exportJson: () => void;
-  exportMethods: () => void;
-  exportRepro: (redaction: Redaction) => void;
-  exportPedFile: () => void;
-  fileRef: RefObject<HTMLInputElement | null>;
-  onImport: (file: File | undefined) => Promise<void>;
-  /** True while a workspace backup or restore is running. */
-  backupBusy: boolean;
-  backupFileRef: RefObject<HTMLInputElement | null>;
-  onBackupWorkspace: () => void;
-  onRestoreBackup: () => void;
-  onRestoreFile: (file: File | undefined) => void;
-}
+/** The skip link and the top bar: brand, workspaces, teaching presets, actions and file inputs. */
+export function AppTopBar() {
+  const { activeTab, undo, redo, canUndo, canRedo } = useChart();
+  const {
+    workspace,
+    setWorkspace,
+    genomics,
+    openPreset,
+    setPaletteOpen,
+    theme,
+    changeTheme,
+    exportOpen,
+    setExportOpen,
+    exportTriggerRef,
+    exportMenuRef,
+    onOpenFile,
+    fileRef,
+    onImport,
+    runExport,
+    exportSvgFile,
+    exportPngFile,
+    exportJson,
+    exportMethods,
+    exportRepro,
+    exportPedFile,
+    shareLink,
+    backupBusy,
+    backupFileRef,
+    onBackupWorkspace,
+    onRestoreBackup,
+    onRestoreFile,
+  } = useShellUiContext();
+  const genomicsAvailable = genomics.dataset !== null;
+  const [openMenu, setOpenMenu] = useState(false);
+  const openWrapRef = useRef<HTMLDivElement | null>(null);
+  const openTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-/** The skip link and the top bar: brand, teaching presets, commands, theme, export and file input. */
-export function AppTopBar({
-  workspace,
-  activeTab,
-  openPreset,
-  setPaletteOpen,
-  theme,
-  changeTheme,
-  exportOpen,
-  setExportOpen,
-  exportTriggerRef,
-  exportMenuRef,
-  undo,
-  redo,
-  canUndo,
-  canRedo,
-  onOpenFile,
-  runExport,
-  exportSvgFile,
-  exportPngFile,
-  exportJson,
-  exportMethods,
-  exportRepro,
-  exportPedFile,
-  fileRef,
-  onImport,
-  backupBusy,
-  backupFileRef,
-  onBackupWorkspace,
-  onRestoreBackup,
-  onRestoreFile,
-}: TopBarProps) {
+  useEffect(() => {
+    if (!openMenu) return;
+    const closePointer = (event: PointerEvent) => {
+      if (openWrapRef.current?.contains(event.target as Node)) return;
+      setOpenMenu(false);
+    };
+    const closeKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setOpenMenu(false);
+      openTriggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', closePointer, true);
+    window.addEventListener('keydown', closeKey);
+    return () => {
+      document.removeEventListener('pointerdown', closePointer, true);
+      window.removeEventListener('keydown', closeKey);
+    };
+  }, [openMenu]);
+
   return (
     <>
       <a className="skip-link" href={`#ws-panel-${workspace}`}>
@@ -92,6 +90,11 @@ export function AppTopBar({
         </div>
 
         <div className="topbar-center">
+          <WorkspaceNav
+            active={workspace}
+            onChange={setWorkspace}
+            genomicsAvailable={genomicsAvailable}
+          />
           <PresetPicker
             activePresetId={activeTab?.presetId ?? null}
             onOpen={openPreset}
@@ -129,15 +132,57 @@ export function AppTopBar({
           >
             <IconRedo />
           </button>
-          <button
-            type="button"
-            className="text-button with-icon"
-            onClick={onOpenFile}
-            title="Open a pedigree JSON or PED chart file"
-          >
-            <IconOpen />
-            <span>Open</span>
-          </button>
+          <div className="open-wrap" ref={openWrapRef}>
+            <button
+              ref={openTriggerRef}
+              type="button"
+              className="text-button with-icon"
+              id="open-trigger"
+              aria-expanded={openMenu}
+              aria-haspopup="menu"
+              onClick={() => {
+                setExportOpen(false);
+                setOpenMenu((open) => !open);
+              }}
+              title="Open a pedigree chart file or restore a workspace backup"
+            >
+              <IconOpen />
+              <span>Open</span>
+              <IconChevronDown width={14} height={14} />
+            </button>
+            {openMenu && (
+              <div
+                className="topbar-menu open-menu"
+                role="menu"
+                aria-labelledby="open-trigger"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(false);
+                    onOpenFile();
+                  }}
+                >
+                  Open chart file…
+                  <span>JSON or PED chart file</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(false);
+                    onRestoreBackup();
+                  }}
+                  disabled={backupBusy}
+                >
+                  Restore workspace backup…
+                  <span>merge a workspace backup file</span>
+                </button>
+              </div>
+            )}
+          </div>
           <ThemeMenu preference={theme} onChange={changeTheme} />
           <div className="export-wrap">
             <button
@@ -149,6 +194,7 @@ export function AppTopBar({
               aria-haspopup="menu"
               onClick={(event) => {
                 event.stopPropagation();
+                setOpenMenu(false);
                 setExportOpen((open) => !open);
               }}
             >
@@ -163,6 +209,9 @@ export function AppTopBar({
                 aria-labelledby="export-trigger"
                 onClick={(event) => event.stopPropagation()}
               >
+                <div className="export-section-label" role="presentation">
+                  Image &amp; print
+                </div>
                 <button type="button" role="menuitem" onClick={() => runExport(exportSvgFile)}>
                   SVG diagram
                   <span>vector, publication-clean</span>
@@ -170,44 +219,6 @@ export function AppTopBar({
                 <button type="button" role="menuitem" onClick={() => runExport(() => void exportPngFile())}>
                   PNG image
                   <span>2× raster</span>
-                </button>
-                <button type="button" role="menuitem" onClick={() => runExport(exportJson)}>
-                  Pedigree JSON
-                  <span>schema v1, round-trips</span>
-                </button>
-                <button type="button" role="menuitem" onClick={() => runExport(exportMethods)}>
-                  Methods paragraph
-                  <span>the assumptions, in prose</span>
-                </button>
-                <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: false, withholdGenotypes: false }))}>
-                  Reproducibility bundle
-                  <span>config, models, evidence</span>
-                </button>
-                <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: true, withholdGenotypes: true }))}>
-                  Redacted bundle
-                  <span>no labels, no calls</span>
-                </button>
-                <button type="button" role="menuitem" onClick={() => runExport(exportPedFile)}>
-                  PED table
-                  <span>6-column · twins not carried</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => runExport(onBackupWorkspace)}
-                  disabled={backupBusy}
-                >
-                  Workspace backup
-                  <span>every chart, tab and genomic dataset</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => runExport(onRestoreBackup)}
-                  disabled={backupBusy}
-                >
-                  Restore backup…
-                  <span>merge a workspace backup file</span>
                 </button>
                 <button
                   type="button"
@@ -221,6 +232,45 @@ export function AppTopBar({
                 >
                   Print / Save as PDF report
                   <span>paper report, analysis included</span>
+                </button>
+                <div className="export-section-label" role="presentation">
+                  Data &amp; academic
+                </div>
+                <button type="button" role="menuitem" onClick={() => runExport(exportJson)}>
+                  Pedigree JSON
+                  <span>schema v1, round-trips</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => runExport(exportPedFile)}>
+                  PED table
+                  <span>6-column · twins not carried</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => runExport(exportMethods)}>
+                  Methods paragraph
+                  <span>the assumptions, in prose</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: false, withholdGenotypes: false }))}>
+                  Reproducibility bundle
+                  <span>config, models, evidence</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => runExport(() => exportRepro({ pseudonymiseLabels: true, withholdGenotypes: true }))}>
+                  Redacted bundle
+                  <span>no labels, no calls</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => runExport(() => void shareLink())}>
+                  Copy share link
+                  <span>compressed URL, 8 KB cap</span>
+                </button>
+                <div className="export-section-label" role="presentation">
+                  Workspace
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runExport(onBackupWorkspace)}
+                  disabled={backupBusy}
+                >
+                  Workspace backup
+                  <span>every chart, tab and genomic dataset</span>
                 </button>
               </div>
             )}

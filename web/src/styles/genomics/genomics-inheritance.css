@@ -1,0 +1,420 @@
+/* ---------- Model support chart ---------- */
+
+.gx-bayes {
+  margin: 0;
+}
+
+.gx-bayes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin-bottom: 8px;
+}
+
+.gx-bayes-head h3 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.gx-bayes-axis {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.gx-bayes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One row height and one set of columns, so the bars and the figures line up. */
+.gx-bayes-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(150px, 1.1fr) minmax(90px, 1fr) 72px minmax(0, 1.6fr);
+  align-items: center;
+  gap: 4px 12px;
+  padding: var(--sp-2);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  transition: transform 120ms var(--ease), background 120ms var(--ease);
+}
+
+.gx-bayes-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Hover is a passing read, selection is the kept one: the hover wash is the
+   neutral panel, the selected row the accent tint the marker table uses. */
+.gx-bayes-row.is-selected {
+  background: var(--accent-soft);
+}
+
+.gx-bayes-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  color: var(--ink);
+}
+
+/* The signature: the pedigree symbol for a status, square and half filled,
+   reused wherever a status is named. */
+.gx-bayes-mark {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+}
+
+.gx-bayes-row.is-leader .gx-bayes-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.gx-bayes-track {
+  display: block;
+  height: 3px;
+  background: var(--line);
+}
+
+.gx-bayes-fill {
+  display: block;
+  height: 100%;
+  background: var(--line-strong);
+}
+
+.gx-bayes-row.is-leader .gx-bayes-fill {
+  background: var(--accent);
+}
+
+.gx-bayes-track.is-tied {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--line) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.gx-bayes-tied {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--line-strong);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+/* The row is already 13px: the value keeps the row size (no smaller step) and
+   reads in ink, because it is the number the row exists for. */
+.gx-bayes-value {
+  text-align: right;
+  color: var(--ink);
+}
+
+/* The leader's figure is the one number that matters: the same accent as its
+   mark and fill, so the eye lands on it before the ruled-out rows. */
+.gx-bayes-row.is-leader .gx-bayes-value {
+  color: var(--accent);
+}
+
+.gx-bayes-reading {
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .gx-bayes-row {
+    grid-template-columns: minmax(0, 1fr) 72px;
+  }
+
+  .gx-bayes-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .gx-bayes-reading {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 460px) {
+  /* Side by side, the axis caption squeezes the title into three lines; on a
+     phone the caption takes its own line under the title. */
+  .gx-bayes-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-1);
+  }
+}
+
+/* Every check or catalogue disclosure wears the same quiet panel chrome and
+   the same 32px summary target, so the Genomics stack reads as one system. */
+.gx-qc,
+.gx-catalogue-genes {
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-qc > summary,
+.gx-catalogue-genes > summary {
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+
+/* A flex summary has no native disclosure marker, so the row read as static.
+   Same +/− affordance as the dataset library, pushed to the right edge. */
+.gx-qc > summary,
+.gx-catalogue-genes > summary {
+  list-style: none;
+}
+
+.gx-qc > summary::-webkit-details-marker,
+.gx-catalogue-genes > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gx-qc > summary::after,
+.gx-catalogue-genes > summary::after {
+  content: '+';
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+}
+
+.gx-qc[open] > summary::after,
+.gx-catalogue-genes[open] > summary::after {
+  content: '\2212';
+}
+
+.gx-qc.has-warning > summary {
+  color: var(--warn);
+}
+
+.gx-qc-flag {
+  font-weight: 600;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  letter-spacing: var(--track-label);
+  padding: 2px 4px;
+  border-left: 3px solid var(--warn);
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  background: var(--paper);
+  color: var(--warn);
+}
+
+.gx-qc-warnings {
+  margin: 0;
+  padding-left: 16px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-qc-warnings li {
+  margin-bottom: 4px;
+}
+
+/* The check panel is a flex column with an 8px gap: the UA paragraph margins
+   would add 13px on top of every step. */
+.gx-qc p {
+  margin: 0;
+}
+
+.gx-table caption {
+  caption-side: top;
+  text-align: left;
+  padding: 4px 8px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+/* The panel is the width of its workspace: the marker table above runs the
+   full column, and a QC table capped narrower left a third of the panel empty. */
+.gx-qc-table {
+  width: 100%;
+}
+
+.gx-qc-table caption {
+  font-weight: 600;
+  padding-bottom: 4px;
+  color: var(--muted);
+}
+
+/* ---------- Curated catalogue ---------- */
+
+.gx-catalogue {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.gx-catalogue-head {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+
+.gx-catalogue-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-catalogue-list dt {
+  color: var(--muted);
+}
+
+.gx-catalogue-list dd {
+  margin: 0;
+}
+
+.gx-catalogue-diseases {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.gx-catalogue-diseases li {
+  margin-bottom: 4px;
+}
+
+.gx-mode-chip {
+  font-family: var(--sans, inherit);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-deep);
+  margin-right: 4px;
+}
+
+
+.gx-catalogue-gene-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--sp-3);
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gx-catalogue-gene {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+}
+
+.gx-catalogue-gene-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.gx-catalogue-modes {
+  margin: 8px 0;
+}
+
+/* The data workspaces and dialogs are read and clicked at length: keep their
+   controls at a comfortable target even when the text is dense. 24px is the
+   WCAG floor; 32px is a deliberate mouse target, 44px a touch one. */
+.gx-workspace button,
+.gx-workspace select,
+.gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+.gx-dialog button,
+.gx-dialog select,
+.gx-dialog input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+  min-height: 32px;
+}
+
+.gx-workspace .small-button,
+.gx-filters .small-button {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.gx-checks {
+  margin: 0;
+}
+
+.gx-checks-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.gx-checks-head h3 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+
+/* The picker is a real control beside the app's buttons, not the one UA-styled
+   thing left in the dialog: small-button fill, edge, radius and type. */
+.gx-file::file-selector-button {
+  margin-right: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+/* The (i) is a glyph, not a control with a label: the 32px floor above would
+   stretch its 24px target into an oval. It keeps its own size. */
+.gx-workspace .info-button {
+  min-height: 24px;
+}
+
+@media (pointer: coarse) {
+  .gx-workspace button,
+  .gx-workspace select,
+  .gx-workspace input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  .gx-dialog button,
+  .gx-dialog select,
+  .gx-dialog input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) {
+    min-height: 44px;
+  }
+}
+
+/* A disclosure's summary is a control: give it a real target height. */
+.gx-panel > summary {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.gx-warnings > summary {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}

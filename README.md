@@ -69,9 +69,20 @@ at 46 people, 849.5 ms vs 409.1 ms at 94, about 2-3x the in-page Wasm time) in
 exchange for keeping the UI responsive while a large pedigree solves. See
 [docs/benchmarks.md](docs/benchmarks.md).
 
+## Reproducibility & academic exports
+
+- **Methods paragraph** — Export → *Methods paragraph* copies a publication-ready prose
+  summary of the model, assumptions, marker calls and verdicts for a teaching note or paper.
+- **Reproducibility bundle** — Export → *Reproducibility bundle* writes a JSON record of the
+  config, per-model likelihoods, evidence and limitations; the *Redacted bundle* keeps the
+  method reproducible while withholding labels and genotype calls.
+- **Independent cross-checks** — the solver is checked against a from-scratch Python enumerator
+  and R's `pedprobr` on every build; see [docs/external-validation.md](docs/external-validation.md).
+- **Citation metadata** — see [CITATION.cff](CITATION.cff).
+
 ## Screenshots
 
-![GenPed showing a consanguineous cousin-loop case with a de novo allele, the saved-charts rail, the six-model posterior rail and the selected-person inspector](docs/img/workbench.png)
+![GenPed showing a consanguineous cousin-loop case with a de novo allele, the compact header, the collapsed saved-charts rail, the six-model posterior rail with active assumptions and the selected-person inspector](docs/img/workbench.png)
 
 ## Run it
 
@@ -114,7 +125,7 @@ title (the file has a comment marking the spot).
 
 ## Evidence
 
-- **1,316 web tests** (87 files) and **118 Rust tests** (11 suites), plus
+- **1,328 web tests** (91 files) and **118 Rust tests** (11 suites), plus
   clippy/fmt/coverage gates and headless-Chrome interaction checks in CI.
 - **Two engines, cross-checked**: the TypeScript reference engine and the
   Rust/Wasm solver agree on every fixture, every build.
@@ -138,6 +149,7 @@ independent enumerator and closed forms only; MERLIN and LINKAGE were not run.
 - [docs/features.md](docs/features.md) — the full feature inventory
 - [docs/architecture.md](docs/architecture.md) — solver design, assumptions, and the [complexity & numerical stability](docs/architecture.md#complexity--numerical-stability) analysis
 - [docs/math.md](docs/math.md) — the formal model specification: likelihood factorization, genotype spaces, priors, transmission, evidence, Bayes factors, and references
+- [CITATION.cff](CITATION.cff) — citation metadata for course projects and papers
 - [docs/cli.md](docs/cli.md) — the headless solver and its exit codes
 - [docs/external-validation.md](docs/external-validation.md) — the independent check
 - [docs/validation-cases.md](docs/validation-cases.md) — hand-solved regression cases

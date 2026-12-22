@@ -1,0 +1,417 @@
+/* --- The tab strip ---------------------------------------------------------
+   A row of open charts under the title bar, in the desktop app's pattern: the
+   active tab carries an underline, a tab with unsaved edits carries a dot,
+   and the close button appears on hover. */
+
+.tab-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 32px;
+  padding: 0 24px;
+  background: var(--panel-deep);
+  border-bottom: 1px solid var(--line-strong);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.tab-strip::-webkit-scrollbar {
+  height: 7px;
+}
+
+.tab-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tab-strip::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: var(--r-xs);
+}
+
+.tab-strip.is-empty {
+  min-height: 30px;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 0 0 auto;
+  /* One open chart used to be capped at 210px, which clipped its own title
+     ("Dominant with incomple...") while the strip had hundreds of px to
+     spare. The clamp grows with the window and the strip still scrolls
+     horizontally when the tabs together exceed it, so many tabs keep
+     working; 180px is the floor that keeps a phone tab readable. The full
+     label is also on the .tab-select title for hover. */
+  max-width: clamp(180px, 24vw, 340px);
+  padding: 0 8px 0 12px;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background 120ms var(--ease), color 120ms var(--ease);
+}
+
+.tab:first-of-type {
+  border-left: 1px solid var(--line);
+}
+
+/* The tab itself is the button; the close control is its sibling. */
+.tab-select {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tab:hover {
+  background: var(--panel);
+  color: var(--ink-soft);
+}
+
+.tab.is-active {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The active tab is the only seam on the strip: an underline in its own row,
+   so it costs no layout and cannot shift the tab. */
+.tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The unsaved-changes dot. */
+.tab-dirty {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-circle);
+  background: var(--warn);
+}
+
+.tab-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  /* At least 24px, the WCAG 2.2 minimum target size. */
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  padding: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+  opacity: 0.8;
+  transition: opacity 120ms var(--ease), background 120ms var(--ease);
+}
+
+.tab:hover .tab-close,
+.tab.is-active .tab-close,
+.tab-close:focus-visible {
+  opacity: 1;
+}
+
+.tab-close:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+.tab-new {
+  position: sticky;
+  right: 0;
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: 28px;
+  height: 24px;
+  margin-left: 4px;
+  padding: 0 8px;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+  background: var(--panel-deep);
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+}
+
+.tab-new:hover {
+  background: var(--paper);
+  border-color: var(--line-control);
+  color: var(--ink);
+}
+
+/* --- The saved-chart rail --------------------------------------------------- */
+
+.library-empty {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--muted);
+}
+
+/* Collapsed-by-default disclosures inside the inspector (focused-mode detail,
+   Partners, Remove): the summary IS the control — a real tap/keyboard target
+   with no native marker, so it reads as one row of the panel. */
+details.mode-detail > summary.mode-detail-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
+  display: none;
+}
+.mode-detail-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: 1;
+}
+.mode-detail-summary-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.mode-detail-summary-hint {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+.mode-detail-posterior {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+.partner-summary,
+.remove-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 24px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  list-style: none;
+}
+.partner-summary::-webkit-details-marker,
+.remove-summary::-webkit-details-marker {
+  display: none;
+}
+.remove-hint {
+  margin: 8px 0 0;
+}
+
+.library-group {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.library-group-title {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.family-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.family-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border-radius: var(--r-xs);
+}
+
+.family-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.family-row:hover {
+  background: var(--panel);
+}
+
+.family-row.is-active {
+  background: var(--accent-soft);
+}
+
+.family-open {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px 4px 8px 8px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+
+.family-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink);
+}
+
+.family-row.is-active .family-name {
+  font-weight: 600;
+}
+
+.family-meta {
+  flex: 0 0 auto;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  color: var(--muted);
+}
+
+/* Portalled to <body>, so it needs its own stacking and positioning: without
+   `position: fixed` it lands in normal flow at the end of the document and
+   never shows up where the pointer is. */
+.family-context-menu {
+  position: fixed;
+  z-index: var(--z-context);
+  display: flex;
+  flex-direction: column;
+  min-width: 168px;
+  padding: var(--sp-1);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--shadow-ink) 18%, transparent), 0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent);
+}
+
+.family-context-menu button {
+  padding: 8px 12px;
+  text-align: left;
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.family-context-menu button:hover {
+  background: var(--accent-soft);
+}
+
+/* The tint alone is ~1.2:1, far under the 3:1 a focus indicator needs, so
+   keyboard focus keeps a real ring (drawn inside, or the menu clips it). */
+.family-context-menu button:focus-visible {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.family-context-menu button.is-danger {
+  color: var(--alert);
+}
+
+/* The node context menu is the same popover as the saved-chart menu (shared
+   class, shared focus ring); it only needs a wider box for its longer labels
+   and a rule between its groups of actions. */
+.node-context-menu {
+  min-width: 208px;
+}
+
+.node-context-menu .menu-separator {
+  height: 1px;
+  margin: var(--sp-1) 0;
+  background: var(--line);
+}
+
+.family-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding: var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink);
+}
+
+.inline-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink);
+}
+
+.danger-button {
+  padding: 4px 8px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--paper);
+  background: var(--alert);
+  border: 0;
+  border-radius: var(--r-xs);
+}

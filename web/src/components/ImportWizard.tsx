@@ -77,6 +77,9 @@ export function ImportWizard({ api, open, onClose }: Props) {
   /** This render's chart: a run started for another chart is stale even before its effect runs. */
   const scopeNow = useRef(api.scope);
   scopeNow.current = api.scope;
+  /** Latest API for the opening/scope effects, which run on an event, not every render. */
+  const apiRef = useRef(api);
+  apiRef.current = api;
 
   const [step, setStep] = useState<Step>(1);
   const [formatChoice, setFormatChoice] = useState<FormatChoice>('auto');
@@ -117,11 +120,12 @@ export function ImportWizard({ api, open, onClose }: Props) {
   // keyed by the old chart's person ids, so step 4 would offer persons who no
   // longer exist and the import would fail: start over on the new chart.
   useEffect(() => {
-    if (scopeRef.current === api.scope) return;
-    scopeRef.current = api.scope;
+    const currentApi = apiRef.current;
+    if (scopeRef.current === currentApi.scope) return;
+    scopeRef.current = currentApi.scope;
     if (!open) return;
     // The pending parse, if any, belongs to the chart that started it.
-    if (api.pending) api.cancelImport();
+    if (currentApi.pending) currentApi.cancelImport();
     // A read already in flight must not land in the reset wizard.
     readSeq.current += 1;
     mappedSamples.current = '';
@@ -142,7 +146,6 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setBusy(false);
     setLayout('wide');
     // Only a scope switch resets: `open` is read, not a trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api.scope, open]);
 
   // Each opening starts a fresh wizard. A pending parse is picked up where it
@@ -150,6 +153,7 @@ export function ImportWizard({ api, open, onClose }: Props) {
   useEffect(() => {
     // Anything started for another opening is stale now: a late read, check
     // or commit must not write into this one.
+    const currentApi = apiRef.current;
     readSeq.current += 1;
     if (!open) {
       // The next opening takes a fresh intent. The ref only spans one opening:
@@ -179,15 +183,17 @@ export function ImportWizard({ api, open, onClose }: Props) {
     setConfigurations(loadImportConfigurations());
     setFormatChoice((intent?.format as FormatChoice | undefined) ?? 'auto');
     setTemplate(intent?.template ?? null);
-    if (api.pending) {
+    if (currentApi.pending) {
       setStep(4);
-      setParsed(api.pending.parsed);
+      setParsed(currentApi.pending.parsed);
       // The pending parse skipped steps 1-3, so nothing has validated it yet.
       // Compute the validation now, from the parse itself, so Back from step 4
       // lands on a populated Validate step instead of an empty dead end.
-      setValidation(validateParsed(api.pending.parsed, inferredMapping(api.pending.parsed)));
-      setFileName(api.pending.fileName);
-      setLayout(api.pending.parsed.format === 'long' ? 'long' : 'wide');
+      setValidation(
+        validateParsed(currentApi.pending.parsed, inferredMapping(currentApi.pending.parsed)),
+      );
+      setFileName(currentApi.pending.fileName);
+      setLayout(currentApi.pending.parsed.format === 'long' ? 'long' : 'wide');
     } else if (intent?.step === 2) {
       setStep(2);
       setFileName('');
@@ -198,7 +204,6 @@ export function ImportWizard({ api, open, onClose }: Props) {
       setLayout('wide');
     }
     // The queue is one-shot: only the opening event should consume it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {

@@ -1,0 +1,235 @@
+/* The person-scoped marker table, folded away inside the inspector. */
+.inspector-genomic > summary {
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.inspector-genomic[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* A count is quiet mono text in a fixed column, so the numbers line up down the
+   page instead of drifting with the words beside them. */
+.is-numeric,
+.gx-count,
+.gx-bayes-value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Workspace navigation ---------- */
+
+.workspace-nav {
+  display: flex;
+  gap: 2px;
+  align-items: stretch;
+  padding: 2px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  min-width: 0;
+  overflow: visible;
+}
+
+.workspace-tab {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 500;
+  color: var(--ink-soft);
+  padding: 4px 9px;
+  border-radius: 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  white-space: nowrap;
+}
+
+.workspace-tab:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.workspace-tab.is-active {
+  color: var(--ink);
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  font-weight: 600;
+}
+
+.workspace-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.workspace-tab-note {
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  font-weight: 400;
+  color: var(--muted);
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+}
+
+/* The genomic workspaces carry their own table, so the inspector column folds
+   away instead of squeezing it. */
+.shell.is-wide {
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+}
+
+.shell.is-wide > .inspector-column {
+  display: none;
+}
+
+@media (max-width: 840px) {
+  /* The phone shell is one column; is-wide's two columns would outrank it. */
+  .shell.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The three workspace tabs and their "no data" notes are one row. On a phone
+   the notes are the first thing to give: the tabs themselves must not scroll
+   out of reach at 320. */
+@media (max-width: 460px) {
+  .workspace-nav {
+    padding: 2px;
+  }
+}
+
+@media (max-width: 380px) {
+  .workspace-tab-note {
+    display: none;
+  }
+}
+
+.gx-main {
+  overflow: auto;
+}
+
+/* `.workspace` sets display:flex, which would defeat the hidden attribute. */
+.workspace[hidden] {
+  display: none;
+}
+
+/* ---------- Genomic panel and workspaces ---------- */
+
+.gx-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding-bottom: 24px;
+}
+
+/* The workspace column already spaces its blocks with a 16px gap: a paragraph's
+   UA 13px margins would make every text-to-control step 29px. */
+.gx-workspace > p {
+  margin: 0;
+}
+
+/* The same for the other gap-spaced columns in this file. The library's
+   current-dataset line is excluded: it draws its own top rule and margin. */
+.gx-panel > p,
+.gx-dialog > p,
+.gx-library-body > p:not(.gx-library-current) {
+  margin: 0;
+}
+
+.gx-workspace-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.gx-workspace-head h2 {
+  margin: 0 0 4px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 500;
+  letter-spacing: var(--track);
+}
+
+/* The line under a workspace title is a caption, not body prose: same size
+   and rhythm as the case caption on the pedigree screen. */
+.gx-workspace-head .gx-muted {
+  margin: 4px 0 0;
+  max-width: 74ch;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.gx-workspace-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.gx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.gx-source {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gx-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.gx-summary dt {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.gx-summary dd {
+  margin: 4px 0 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.gx-breadcrumb {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: baseline;
+}
+
+.gx-breadcrumb .is-current {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.gx-crumb-sep {
+  color: var(--muted);
+}

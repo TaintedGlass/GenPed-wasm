@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use GenPed in teaching, research, or a course project, please cite it using these metadata."
+title: "GenPed — pedigree workbench"
+type: software
+license: MIT
+version: 0.1.0
+date-released: 2026-12-22
+authors:
+  - name: "GenPed contributors"
+abstract: >-
+  Local-first pedigree workbench: draw a family, mark phenotypes, and compare six
+  Mendelian inheritance models with exact Bayesian posteriors, explainable conflicts,
+  and a Rust/Wasm solver that runs entirely in the browser.
+keywords:
+  - pedigree analysis
+  - segregation analysis
+  - Elston-Stewart peeling
+  - Bayesian inference
+  - genetics education
+  - Rust
+  - WebAssembly

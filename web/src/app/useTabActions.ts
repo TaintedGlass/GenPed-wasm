@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import type { Preset } from '../engine/presets';
+import { presetChartState, type Preset } from '../engine/presets';
 import { at } from '../utils/at';
 import { closeTabWorkbenches } from '../utils/workbench';
 import { isTabDirty, makeTab, newTabId, type ChartState, type FamilyTab } from '../utils/tabs';
@@ -154,19 +154,10 @@ export function useTabActions({
       return;
     }
     guardEdits(`Open “${preset.name}”`, (justSaved) => {
-      const state: ChartState = {
-        persons: clone(preset.persons),
-        couples: [],
-        config: { ...preset.config },
-        focusedMode: preset.focusMode,
-        overrides: {},
-        selectedId: preset.probandId,
-        // Evidence declarations belong to the pedigree being replaced. The
-        // preset's person ids are a different family, so keeping them would
-        // apply the old markers to the new chart.
-        declaredMarkers: [],
-        weighByQuality: false,
-      };
+      // Evidence declarations belong to the pedigree being replaced. The
+      // preset's person ids are a different family, so keeping them would
+      // apply the old markers to the new chart.
+      const state = presetChartState(preset);
       // An unedited chart simply takes the preset's model: nothing is lost and
       // nothing is asked. Choosing a preset is not an edit, so the chart reads
       // clean afterwards and the next preset swaps in just as easily. This is

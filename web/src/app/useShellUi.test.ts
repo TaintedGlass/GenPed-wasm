@@ -79,13 +79,15 @@ describe('useLibraryRail', () => {
     expect(result.current.railCollapsed).toBe(true);
   });
 
-  it('opens on the first saved chart', () => {
+  it('stays collapsed with one saved chart and opens once there are two', () => {
     const { result, rerender } = renderHook(
       ({ count }: { count: number }) => useLibraryRail(count),
       { initialProps: { count: 0 } },
     );
     expect(result.current.railCollapsed).toBe(true);
     rerender({ count: 1 });
+    expect(result.current.railCollapsed).toBe(true);
+    rerender({ count: 2 });
     expect(result.current.railCollapsed).toBe(false);
   });
 
@@ -97,7 +99,7 @@ describe('useLibraryRail', () => {
   it('lets an explicit choice win over the count and persists it', () => {
     const { result, rerender, unmount } = renderHook(
       ({ count }: { count: number }) => useLibraryRail(count),
-      { initialProps: { count: 1 } },
+      { initialProps: { count: 2 } },
     );
     expect(result.current.railCollapsed).toBe(false);
     act(() => result.current.toggleRail());

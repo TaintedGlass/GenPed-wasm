@@ -6,14 +6,16 @@
  * real button with aria-expanded, not a title attribute: the text is long, has
  * lists in it, and has to be readable on a phone.
  */
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { WORKSPACE_HELP } from '../help/workspaceHelp';
 
 interface Props {
   kind: keyof typeof WORKSPACE_HELP;
+  /** Optional chart/case note folded into the same help popover. */
+  notes?: string;
 }
 
-export function WorkspaceInfo({ kind }: Props) {
+export function WorkspaceInfo({ kind, notes }: Props) {
   const help = WORKSPACE_HELP[kind];
   const [open, setOpen] = useState(false);
   /** Opened by a click rather than hover: then it stays until dismissed. */
@@ -83,6 +85,12 @@ export function WorkspaceInfo({ kind }: Props) {
       </button>
       {open && (
         <Panel id={id} label={help.label} maxHeight={room} offset={offset}>
+          {notes && (
+            <>
+              <p className="info-panel-title">Case notes</p>
+              <p>{notes}</p>
+            </>
+          )}
           <p>{help.purpose}</p>
           <p className="info-panel-title">What it will not tell you</p>
           <ul>
@@ -125,9 +133,9 @@ function Panel({
       // can reach the overflow with arrows and PageDown.
       tabIndex={0}
       style={{
-        left: `${offset}px`,
-        ...(maxHeight === null ? {} : { maxHeight: `${maxHeight}px` }),
-      }}
+        '--info-left': `${offset}px`,
+        ...(maxHeight === null ? {} : { '--info-max-height': `${maxHeight}px` }),
+      } as CSSProperties}
     >
       {children}
     </div>

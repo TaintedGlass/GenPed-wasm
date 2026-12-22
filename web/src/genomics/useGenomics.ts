@@ -207,7 +207,18 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
     setError(message);
   }, []);
   const [overlay, setOverlay] = useState<MarkerOverlayState | null>(null);
-  const [pending, setPending] = useState<{ parsed: ParsedImport; fileName: string } | null>(null);
+  const [pending, setPendingState] = useState<{ parsed: ParsedImport; fileName: string } | null>(null);
+  // Read synchronously by `commitImport`: a direct import (the bundled demo)
+  // begins and commits in one click, before React re-renders the callback with
+  // the pending state, so the callback cannot rely on the render closure.
+  const pendingRef = useRef<{ parsed: ParsedImport; fileName: string } | null>(null);
+  const setPending = useCallback(
+    (next: { parsed: ParsedImport; fileName: string } | null) => {
+      pendingRef.current = next;
+      setPendingState(next);
+    },
+    [],
+  );
   /** The last import that succeeded, so its diff outlives the dialog. */
   const [lastImport, setLastImport] = useState<ImportReport | null>(null);
   /** An import made before charts kept their own workbench, waiting to be claimed. */
@@ -569,13 +580,14 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
       if (commitBusyRef.current) {
         return { ok: false, message: 'An import is already being committed.', warnings: [] };
       }
-      if (!pending) return { ok: false, message: 'Nothing to import.', warnings: [] };
+      const incoming = pendingRef.current;
+      if (!incoming) return { ok: false, message: 'Nothing to import.', warnings: [] };
       commitBusyRef.current = true;
       // Keep the store open until the write and its re-read are done: a chart
       // switch mid-commit must not make a landed write look failed.
       beginWrite(store);
       try {
-      const { applied, warnings } = applySampleMap(pending.parsed, sampleMap);
+      const { applied, warnings } = applySampleMap(incoming.parsed, sampleMap);
       if (applied.individuals.length === 0) {
         return {
           ok: false,
@@ -609,7 +621,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
       // re-read failure as "could not be stored" after the write landed invites
       // a duplicate re-import of data that is already saved.
       try {
-        await store.replace(applied, { name: pending.fileName, sampleMap });
+        await store.replace(applied, { name: incoming.fileName, sampleMap });
       } catch (cause: unknown) {
         return {
           ok: false,
@@ -626,7 +638,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
       // rows. The view state below belongs to the chart on screen, which may no
       // longer be the asking chart.
       if (scopeRef.current === scope) {
-        setPending(null);
+        if (pendingRef.current === incoming) setPending(null);
         // The old overlay's genotypes belong to the dataset just replaced.
         setOverlay(null);
         setOffset(0);
@@ -675,7 +687,7 @@ export function useGenomics(scope: string, persons: { id: string; label: string 
         commitBusyRef.current = false;
       }
     },
-    [beginWrite, endWrite, pending, refreshMeta, scope, store, dataset],
+    [beginWrite, endWrite, refreshMeta, scope, store, dataset, setPending],
   );
 
   const cancelImport = useCallback(() => setPending(null), []);

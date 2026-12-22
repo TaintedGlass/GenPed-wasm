@@ -8,9 +8,14 @@ import {
   tabsWriteEndsSuppression,
 } from './tabSync';
 import { defaultStorage } from '../utils/storage';
+import { PRESETS, presetChartState } from '../engine/presets';
+import { clampConfig } from '../engine/genetics';
+import { coupleKey } from '../engine/relationships';
+import { decodeChartShare, readCasePresetId } from '../utils/shareUrl';
 import {
   bootTabs,
   loadActiveTabId,
+  makeTab,
   mergeTabsForPersistIfChanged,
   mergeTabsFromStorage,
   persistActiveTabId,
@@ -21,6 +26,7 @@ import {
   tabsStorageEventAction,
   tabsToWrite,
   TABS_STORE_KEY,
+  type ChartState,
   type FamilyTab,
   type TabsRead,
   type TabsReadCache,
@@ -66,8 +72,28 @@ export function useTabsStore({
       raw = null;
     }
     const read = readTabsFrom(storage);
+    const booted = bootTabs(read);
+    let tabs = booted.tabs;
+    let initialActiveTabId: string | null = null;
+    if (typeof window !== 'undefined') {
+      const caseId = readCasePresetId(window.location.search);
+      const preset = caseId ? PRESETS.find((entry) => entry.id === caseId) : undefined;
+      if (preset) {
+        const tab = makeTab(presetChartState(preset), {
+          title: preset.name,
+          presetId: preset.id,
+        });
+        // A stored strip keeps its tabs; a fresh/empty boot adopts the case as
+        // its one tab instead of leaving an Untitled chart beside it.
+        tabs = read.status !== 'ok' || read.tabs.length === 0 ? [tab] : [...tabs, tab];
+        initialActiveTabId = tab.id;
+      }
+    }
     return {
-      ...bootTabs(read),
+      tabs,
+      unreadable: booted.unreadable,
+      tooMany: booted.tooMany,
+      initialActiveTabId,
       // The ids storage actually held at boot, in strip order. A fresh chart
       // started over an absent (or unreadable) store was never synced, so the
       // write path knows it may publish it.
@@ -107,8 +133,8 @@ export function useTabsStore({
    * storage listener adopts a remote value; never when a write is refused.
    */
   const lastStorageRaw = useRef<string | null>(tabsBoot.raw);
-  const [activeTabId, setActiveTabId] = useState<string | null>(() =>
-    resolveActiveTabId(tabs, loadActiveTabId()),
+  const [activeTabId, setActiveTabId] = useState<string | null>(
+    () => tabsBoot.initialActiveTabId ?? resolveActiveTabId(tabs, loadActiveTabId()),
   );
 
   // --- Tab persistence ------------------------------------------------------
@@ -140,6 +166,8 @@ export function useTabsStore({
     origin: 'merge' | 'local' | null;
     localEdit: boolean;
   }>({ baseRaw: null, origin: null, localEdit: false });
+
+  const sharedDecodeStarted = useRef(false);
 
   /** A genuine local edit ends any merge write-back suppression (FIX-C 2). */
   const markLocalEdit = () => {
@@ -358,6 +386,51 @@ export function useTabsStore({
     return true;
   };
 
+  const effectLatest = useRef({
+    setTabsNow,
+    updateActiveTabId,
+    setActiveTabAfterMerge,
+    pruneClosedHistories,
+    persistTabsNow,
+  });
+  effectLatest.current = {
+    setTabsNow,
+    updateActiveTabId,
+    setActiveTabAfterMerge,
+    pruneClosedHistories,
+    persistTabsNow,
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || sharedDecodeStarted.current) return;
+    const hash = window.location.hash;
+    if (!hash.startsWith('#v1=')) return;
+    sharedDecodeStarted.current = true;
+    const { setTabsNow, updateActiveTabId } = effectLatest.current;
+    void decodeChartShare(hash).then((file) => {
+      if (!file) return;
+      const state: ChartState = {
+        persons: file.persons,
+        couples: file.couples.map(([a, b]) => coupleKey(a, b)),
+        config: clampConfig(file.config),
+        focusedMode: 'AutosomalDominant',
+        overrides: {},
+        selectedId:
+          file.persons.find((person) => person.affected === true)?.id ??
+          file.persons[0]?.id ??
+          null,
+      };
+      const tab = makeTab(state, { title: 'Shared chart' });
+      setTabsNow((current) => [...current, tab]);
+      updateActiveTabId(tab.id);
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+    });
+  }, []);
+
   /**
    * Sync the open tabs with other windows (F10).
    *
@@ -371,6 +444,7 @@ export function useTabsStore({
    */
   useEffect(() => {
     const storage = defaultStorage();
+    const { setTabsNow, setActiveTabAfterMerge, pruneClosedHistories } = effectLatest.current;
     const onStorage = (event: StorageEvent) => {
       const action = tabsStorageEventAction(event, storage);
       if (action === 'ignore') return;
@@ -472,8 +546,6 @@ export function useTabsStore({
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-    // setTabsNow / updateActiveTabId read only refs and stable setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Both flush paths — this debounce (and the `pagehide`/`visibilitychange`
@@ -481,7 +553,7 @@ export function useTabsStore({
   // re-read and the FIX-C 2 suppression guard run on every one of them;
   // neither can be bypassed by racing the storage listener.
   useEffect(() => {
-    const flush = () => persistTabsNow();
+    const flush = () => effectLatest.current.persistTabsNow();
     const timer = window.setTimeout(flush, 280);
     // A reload or a hidden tab can arrive before the debounce fires; flush then.
     window.addEventListener('pagehide', flush);
@@ -494,8 +566,6 @@ export function useTabsStore({
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-    // persistTabsNow reads only refs and stable setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabs, activeTabId, tabsUnreadable]);
 
   return {

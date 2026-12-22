@@ -27,10 +27,16 @@ import { PrintReport } from './components/PrintReport';
 import { useWorkbenchLeases } from './app/useWorkbenchLeases';
 import { useTabsStore } from './app/useTabsStore';
 import { useWorkspaceBackup } from './app/useWorkspaceBackup';
+import { ChartContext } from './app/context/ChartContext';
+import { SolverContext } from './app/context/SolverContext';
+import { ShellUiContext } from './app/context/ShellUiContext';
+import { PRESETS } from './engine/presets';
 import {
   EMPTY_CONFIG,
+  EMPTY_COUPLES,
   EMPTY_MARKERS,
   EMPTY_OVERRIDES,
+  EMPTY_PERSONS,
 } from './app/report';
 import { useGenomics } from './genomics/useGenomics';
 import type { DeclaredMarker } from './genomics/declaredEvidence';
@@ -120,8 +126,11 @@ export default function App() {
   const manuallyGrown = useRef(new Set<string>());
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
-  const persons = activeTab?.persons ?? [];
-  const couples = activeTab?.couples ?? [];
+  const activePreset = activeTab?.presetId
+    ? PRESETS.find((preset) => preset.id === activeTab.presetId) ?? null
+    : null;
+  const persons = activeTab?.persons ?? EMPTY_PERSONS;
+  const couples = activeTab?.couples ?? EMPTY_COUPLES;
   // Genomics and Inheritance belong to the chart, not to the browser: person ids
   // are local to a chart, so a marker declared for one family must not appear as
   // evidence for the next one. The workbench id rides with the tab and is saved
@@ -349,6 +358,7 @@ export default function App() {
     exportSvgFile,
     exportPngFile,
     exportPedFile,
+    shareLink,
     runExport,
   } = useChartFiles({
     activeTab,
@@ -493,192 +503,182 @@ export default function App() {
     setRecentCommandIds,
   });
 
+  const chartValue = {
+    activeTab,
+    activeTabId,
+    persons,
+    couples,
+    config,
+    overrides,
+    sheet,
+    selected,
+    selectedId,
+    focusedMode,
+    dirty,
+    activePreset,
+    targetPartnerId,
+    setTargetPartnerId,
+    linkSource,
+    linkTarget,
+    linking,
+    canvasHintHidden,
+    setCanvasHintHidden,
+    zoomMode,
+    setZoomMode,
+    storageFailed,
+    titleEditing,
+    titleDraft,
+    setTitleDraft,
+    chartNameRef,
+    titleInputRef,
+    titleFocusReturn,
+    svgRef,
+    commitChart,
+    newTab,
+    patchTab,
+    updatePerson,
+    deletePerson,
+    addPerson,
+    addPartner,
+    addChild,
+    addChildOfCouple,
+    addChildOfSingleParent,
+    linkPartner,
+    unlinkPartner,
+    linkTwin,
+    unlinkTwin,
+    beginLinkFrom,
+    toggleLinkMode,
+    cancelLink,
+    handleCanvasSelect,
+    beginTitleEdit,
+    cancelTitleEdit,
+    commitTitleEdit,
+    saveActiveTab,
+    undo,
+    redo,
+    canUndo: Boolean(history?.past.length),
+    canRedo: Boolean(history?.future.length),
+    suppressSheetFit,
+    manuallyGrown,
+  };
+  const solverValue = {
+    report,
+    reportIsStale,
+    reportMatchesSelection,
+    reportState,
+    displayedEngine,
+    isComputing,
+    retrySolve,
+    cancelSolve,
+    solveDeadline,
+    evidence,
+    dosageByMarker,
+    weighByQuality,
+    setWeighByQuality,
+    setDeclaredMarkers,
+  };
+  const shellValue = {
+    workspace,
+    setWorkspace,
+    visitedWorkspaces,
+    tabs,
+    tabsRef,
+    setTabs,
+    selectTab,
+    closeTab,
+    newTab,
+    openPreset,
+    families,
+    familyUnreadable,
+    unreadableStoreText,
+    resetUnreadableStores,
+    storageNotice,
+    setStorageNotice,
+    tabsUnreadable,
+    openSavedFamily,
+    renameRestoreFamilyId,
+    setRenameTarget,
+    setRenameName,
+    setRenameError,
+    renameName,
+    renameError,
+    renameTarget,
+    deleteFamily,
+    togglePin,
+    renameFamily,
+    saveTabAsFamily,
+    savePromptError,
+    setSavePromptError,
+    pendingAction,
+    setPendingAction,
+    notice,
+    setNotice,
+    paletteOpen,
+    setPaletteOpen,
+    paletteCommands,
+    shortcutsOpen,
+    setShortcutsOpen,
+    quickAddOpen,
+    setQuickAddOpen,
+    importOpen,
+    setImportOpen,
+    restorePrompt: workspaceBackup.restorePrompt,
+    restoreBusy: workspaceBackup.backupBusy === 'restore',
+    restoreProgress: workspaceBackup.backupProgress,
+    restoreError: workspaceBackup.restoreError,
+    cancelRestore: workspaceBackup.cancelRestore,
+    confirmRestore: () => void workspaceBackup.confirmRestore(),
+    theme,
+    changeTheme,
+    genomics,
+    exportOpen,
+    setExportOpen,
+    exportTriggerRef,
+    exportMenuRef,
+    onOpenFile: () => fileRef.current?.click(),
+    fileRef,
+    onImport,
+    runExport,
+    exportSvgFile,
+    exportPngFile,
+    exportJson,
+    exportMethods,
+    exportRepro,
+    exportPedFile,
+    shareLink,
+    backupBusy: workspaceBackup.backupBusy !== null,
+    backupFileRef: workspaceBackup.backupFileRef,
+    onBackupWorkspace: () => void workspaceBackup.backupWorkspace(),
+    onRestoreBackup: workspaceBackup.openRestorePicker,
+    onRestoreFile: (file: File | undefined) => void workspaceBackup.chooseRestoreFile(file),
+  };
+
   return (
-    <div className="app">
-      <AppTopBar
-        workspace={workspace}
-        activeTab={activeTab}
-        openPreset={openPreset}
-        setPaletteOpen={setPaletteOpen}
-        theme={theme}
-        changeTheme={changeTheme}
-        exportOpen={exportOpen}
-        setExportOpen={setExportOpen}
-        exportTriggerRef={exportTriggerRef}
-        exportMenuRef={exportMenuRef}
-        canUndo={Boolean(history?.past.length)}
-        canRedo={Boolean(history?.future.length)}
-        onOpenFile={() => fileRef.current?.click()}
-        undo={undo}
-        redo={redo}
-        runExport={runExport}
-        exportSvgFile={exportSvgFile}
-        exportPngFile={exportPngFile}
-        exportJson={exportJson}
-        exportMethods={exportMethods}
-        exportRepro={exportRepro}
-        exportPedFile={exportPedFile}
-        fileRef={fileRef}
-        onImport={onImport}
-        backupBusy={workspaceBackup.backupBusy !== null}
-        backupFileRef={workspaceBackup.backupFileRef}
-        onBackupWorkspace={() => void workspaceBackup.backupWorkspace()}
-        onRestoreBackup={workspaceBackup.openRestorePicker}
-        onRestoreFile={(file) => void workspaceBackup.chooseRestoreFile(file)}
-      />
-
-      <AppShell
-        setWorkspace={setWorkspace}
-        activeTab={activeTab}
-        activeTabId={activeTabId}
-        addChildOfSingleParent={addChildOfSingleParent}
-        addPerson={addPerson}
-        beginLinkFrom={beginLinkFrom}
-        beginTitleEdit={beginTitleEdit}
-        cancelLink={cancelLink}
-        cancelTitleEdit={cancelTitleEdit}
-        cancelSolve={cancelSolve}
-        canvasHintHidden={canvasHintHidden}
-        chartNameRef={chartNameRef}
-        commitChart={commitChart}
-        commitTitleEdit={commitTitleEdit}
-        dirty={dirty}
-        displayedEngine={displayedEngine}
-        handleCanvasSelect={handleCanvasSelect}
-        familyUnreadable={familyUnreadable}
-        focusedMode={focusedMode}
-        genomics={genomics}
-        isComputing={isComputing}
-        linkSource={linkSource}
-        linking={linking}
-        openPreset={openPreset}
-        persons={persons}
-        overrides={overrides}
-        report={report}
-        reportIsStale={reportIsStale}
-        reportState={reportState}
-        retrySolve={retrySolve}
-        saveActiveTab={saveActiveTab}
-        selected={selected}
-        selectedId={selectedId}
-        setCanvasHintHidden={setCanvasHintHidden}
-        setQuickAddOpen={setQuickAddOpen}
-        setTitleDraft={setTitleDraft}
-        setZoomMode={setZoomMode}
-        sheet={sheet}
-        solveDeadline={solveDeadline}
-        storageFailed={storageFailed}
-        svgRef={svgRef}
-        titleDraft={titleDraft}
-        titleEditing={titleEditing}
-        titleFocusReturn={titleFocusReturn}
-        titleInputRef={titleInputRef}
-        toggleLinkMode={toggleLinkMode}
-        workspace={workspace}
-        zoomMode={zoomMode}
-        unreadableStoreText={unreadableStoreText}
-        resetUnreadableStores={resetUnreadableStores}
-        storageNotice={storageNotice}
-        setStorageNotice={setStorageNotice}
-        tabsUnreadable={tabsUnreadable}
-        tabs={tabs}
-        selectTab={selectTab}
-        closeTab={closeTab}
-        newTab={newTab}
-        tabsRef={tabsRef}
-        setTabs={setTabs}
-        visitedWorkspaces={visitedWorkspaces}
-        evidence={evidence}
-        dosageByMarker={dosageByMarker}
-        weighByQuality={weighByQuality}
-        setWeighByQuality={setWeighByQuality}
-        setDeclaredMarkers={setDeclaredMarkers}
-        patchTab={patchTab}
-        families={families}
-        openSavedFamily={openSavedFamily}
-        renameRestoreFamilyId={renameRestoreFamilyId}
-        setRenameTarget={setRenameTarget}
-        setRenameName={setRenameName}
-        setRenameError={setRenameError}
-        deleteFamily={deleteFamily}
-        togglePin={togglePin}
-        couples={couples}
-        reportMatchesSelection={reportMatchesSelection}
-        config={config}
-        targetPartnerId={targetPartnerId}
-        setTargetPartnerId={setTargetPartnerId}
-        setImportOpen={setImportOpen}
-        updatePerson={updatePerson}
-        deletePerson={deletePerson}
-        addPartner={addPartner}
-        addChild={addChild}
-        linkPartner={linkPartner}
-        unlinkPartner={unlinkPartner}
-        linkTwin={linkTwin}
-        unlinkTwin={unlinkTwin}
-        suppressSheetFit={suppressSheetFit}
-        manuallyGrown={manuallyGrown}
-      />
-
-      <AppDialogs
-        activeTab={activeTab}
-        displayedEngine={displayedEngine}
-        addChildOfCouple={addChildOfCouple}
-        addChildOfSingleParent={addChildOfSingleParent}
-        cancelLink={cancelLink}
-        genomics={genomics}
-        importOpen={importOpen}
-        linkPartner={linkPartner}
-        linkTarget={linkTarget}
-        notice={notice}
-        paletteCommands={paletteCommands}
-        paletteOpen={paletteOpen}
-        setPendingAction={setPendingAction}
-        pendingAction={pendingAction}
-        persons={persons}
-        quickAddOpen={quickAddOpen}
-        renameError={renameError}
-        renameName={renameName}
-        renameFamily={renameFamily}
-        renameTarget={renameTarget}
-        savePromptError={savePromptError}
-        saveTabAsFamily={saveTabAsFamily}
-        selectedId={selectedId}
-        setImportOpen={setImportOpen}
-        setNotice={setNotice}
-        setPaletteOpen={setPaletteOpen}
-        setQuickAddOpen={setQuickAddOpen}
-        setRenameError={setRenameError}
-        setRenameName={setRenameName}
-        setRenameTarget={setRenameTarget}
-        setSavePromptError={setSavePromptError}
-        setShortcutsOpen={setShortcutsOpen}
-        shortcutsOpen={shortcutsOpen}
-        tabs={tabs}
-        commitChart={commitChart}
-        newTab={newTab}
-        restorePrompt={workspaceBackup.restorePrompt}
-        restoreBusy={workspaceBackup.backupBusy === 'restore'}
-        restoreProgress={workspaceBackup.backupProgress}
-        restoreError={workspaceBackup.restoreError}
-        cancelRestore={workspaceBackup.cancelRestore}
-        confirmRestore={() => void workspaceBackup.confirmRestore()}
-      />
-
-      <PrintReport
-        title={activeTab?.title ?? 'Untitled chart'}
-        report={report}
-        persons={persons}
-        selected={selected}
-        config={config}
-        dataset={genomics.dataset}
-        evidence={{
-          evidence: evidence.requests,
-          dosages: evidence.tables,
-          records: evidence.recordsByRequest,
-        }}
-        svgRef={svgRef}
-      />
-    </div>
+    <ChartContext.Provider value={chartValue}>
+      <SolverContext.Provider value={solverValue}>
+        <ShellUiContext.Provider value={shellValue}>
+          <div className="app">
+            <AppTopBar />
+            <AppShell />
+            <AppDialogs />
+            <PrintReport
+              title={activeTab?.title ?? 'Untitled chart'}
+              report={report}
+              persons={persons}
+              selected={selected}
+              config={config}
+              dataset={genomics.dataset}
+              evidence={{
+                evidence: evidence.requests,
+                dosages: evidence.tables,
+                records: evidence.recordsByRequest,
+              }}
+              svgRef={svgRef}
+            />
+          </div>
+        </ShellUiContext.Provider>
+      </SolverContext.Provider>
+    </ChartContext.Provider>
   );
 }

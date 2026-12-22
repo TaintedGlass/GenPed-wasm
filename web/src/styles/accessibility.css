@@ -1,0 +1,237 @@
+/* ---------- Forced colours / high contrast ----------
+   The palette is replaced by the system's, so the job left is shape and
+   boundary: a state must never be carried by hue alone. Chips that were only
+   colour get an outline, bars get a frame, and the pedigree's affected /
+   unaffected / unknown marks stay distinguishable as filled / open / dashed. */
+@media (forced-colors: active) {
+  :focus-visible:not([tabindex='-1']) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+
+  .status,
+  .tag,
+  .evidence-chip,
+  .summary-chip,
+  .chart-owner,
+  .gx-chip,
+  .status-neutral {
+    border: 1px solid CanvasText;
+  }
+
+  .bar,
+  .individual-bar,
+  .mode-posterior-bar {
+    border: 1px solid CanvasText;
+  }
+
+  .bar-fill,
+  .individual-bar .bar-fill,
+  .mode-posterior-bar > span {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .pedigree-svg text {
+    fill: CanvasText;
+  }
+
+  .paper-ground {
+    fill: Canvas !important;
+  }
+
+  /* The resting stroke is the foreground colour; a focused node swaps to
+     Highlight so keyboard focus reads without hue. Evidence/target strokes
+     that meant something by colour collapse to the same foreground here.
+     The shape's stroke is an SVG presentation attribute, so these rules must
+     outrank the inline attribute the way the normal focus rule does —
+     a plain author stroke loses to it and Chrome's forced-colours remap
+     leaves the accent green untouched (measured). */
+  .ped-node .node-shape {
+    stroke: CanvasText !important;
+  }
+
+  /* Doubled class to tie the screen focus rule's specificity; later in the
+     file, so Highlight wins the tie. */
+  .ped-node:focus-visible .node-shape.node-shape {
+    stroke: Highlight !important;
+  }
+
+  .ped-node .node-shape[data-phenotype='affected'] {
+    fill: CanvasText !important;
+    stroke: CanvasText !important;
+  }
+
+  .ped-node .node-shape[data-phenotype='unaffected'] {
+    fill: Canvas !important;
+    stroke: CanvasText !important;
+  }
+
+  .ped-node .node-shape[data-phenotype='unknown'] {
+    fill: Canvas !important;
+    stroke: CanvasText !important;
+    stroke-dasharray: 5 3;
+  }
+
+  /* .grow-btn suppresses its outline at :1369-1375 in favour of a tint;
+     forced colours have no tint, so the Highlight outline returns. */
+  .grow-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .individual-row.is-selected,
+  .mode-row.is-focused {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* One slot above the frame for the verdict strip and every banner, all of
+   them in flow. The slot is as tall as its in-flow content (the verdict line,
+   28px, or the wrapped strip below 841px) and never shorter, so the canvas
+   sits at the same place whether or not the strip is showing. Every banner
+   used to overlay this slot absolutely — cheap for layout, but it clipped
+   wrapped warnings to the strip's height at narrow widths and covered the
+   interactive stale/link banners, whose buttons became illegible and
+   unclickable underneath the warning. In flow, each banner takes exactly
+   the height its text needs and nothing is ever covered. The preset-load
+   CLS this overlay was protecting against is handled by the tabId gate on
+   the warnings render (the previous chart's report is EMPTY_REPORT during
+   the load, so the warning never appears and disappears mid-load); the
+   stale and link banners appear only on a failed solve or a link click,
+   never on the preset-load path. */
+/* The mode line and its optional Cancel share one flex line at every width:
+   at narrow widths that line drops below the counts as one unit, so the
+   processing state does not add a third row and shift the canvas. */
+.verdict-tail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.verdict-tail .verdict-mode {
+  margin-left: 0;
+}
+
+.verdict-cancel {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.banner-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  flex: none;
+  min-height: 35px;
+}
+
+/* The verdict strip's reserved height matches the empty placeholder so a
+   preset load swaps one for the other without moving the canvas. At 1120px
+   and below the strip wraps to its two rows (counts + mode) and reserves 67px
+   instead; Cancel stays on the mode row and fits inside that budget. */
+.banner-slot > .verdict-strip {
+  min-height: 35px;
+}
+
+.verdict-strip.is-placeholder {
+  visibility: hidden;
+}
+
+@media (max-width: 1120px) {
+  .banner-slot,
+  .banner-slot > .verdict-strip {
+    min-height: 67px;
+  }
+
+  .verdict-tail {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+.banner-slot > .stale-banner,
+.banner-slot > .link-banner {
+  min-height: 28px;
+  margin: 0;
+}
+
+@media (max-height: 800px) {
+  /* The top bar's height is a width decision (see the 1120 query): keying it
+     on viewport height made the same 1024-wide window 48 or 58 tall depending
+     on how short it was. */
+
+  .workspace {
+    padding: 8px 16px 8px;
+    gap: var(--sp-2);
+  }
+
+  .canvas-frame {
+    min-height: 180px;
+  }
+
+  .canvas-hint {
+    display: none;
+  }
+
+  .case-note {
+    padding-top: 8px;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .app-footer {
+    padding: 4px 16px;
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .app-footer .footer-meta {
+    display: none;
+  }
+
+  .toast {
+    bottom: 44px;
+  }
+}
+
+/* A short window on a phone: the wrapped bar keeps a real vertical padding
+   (the desktop single row can afford zero) and the workspace keeps the same
+   12px gutter as every other phone width. */
+@media (max-height: 800px) and (max-width: 840px) {
+  .workspace {
+    padding: 8px 12px 12px;
+  }
+}
+
+.modal-actions .small-button,
+.modal-actions .primary-button,
+.gx-dialog-actions .small-button,
+.gx-wizard-actions .small-button,
+.gx-wizard-actions .primary-button,
+.gx-wizard-actions .text-button {
+  min-height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.gx-filters .text-button,
+.gx-workspace-actions .text-button {
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+}

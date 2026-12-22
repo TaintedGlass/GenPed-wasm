@@ -38,6 +38,8 @@ export interface CanvasPanZoomOptions {
   /** Optional external zoom mode control. */
   externalZoomMode?: boolean;
   onZoomModeChange?: (enabled: boolean) => void;
+  /** A first drag or zoom dismisses the one-time canvas hint. */
+  onInteract?: () => void;
 }
 
 export interface CanvasPanZoom {
@@ -88,6 +90,7 @@ export function useCanvasPanZoom({
   onNodeMenu,
   externalZoomMode,
   onZoomModeChange,
+  onInteract,
 }: CanvasPanZoomOptions): CanvasPanZoom {
   const originalPositions = layoutPositions;
   /** A node dragged in this gesture, painted transiently until pointerup. */
@@ -382,50 +385,9 @@ export function useCanvasPanZoom({
     if (wasAtDefault || zoomRef.current === 1) applyView(clampZoom(capped), centerForDefault);
   };
 
-  useLayoutEffect(() => {
-    if (!frame) return;
-    const identity = [
-      persons.map((person) => person.id).join(','),
-      box.x,
-      box.y,
-      box.width,
-      box.height,
-    ].join('|');
-    if (defaultIdentityRef.current !== identity) {
-      defaultIdentityRef.current = identity;
-      applyDefault(openingFactorFor(frame));
-      // A view kept from the previous chart identity (a preset swap, an undo
-      // to a different cast) may be centred off the new sheet and would draw
-      // blank until Reset. Clamp the kept centre against the new box.
-      const kept = centerRef.current;
-      if (kept) {
-        const factor = clampZoom(zoomRef.current);
-        applyView(factor, clampCenter(kept, box.width / factor, box.height / factor));
-      }
-      return;
-    }
-    // Same identity: only a genuine window resize refits, and only from the
-    // default view. The frame reading is re-measured at resize time rather
-    // than trusted from state, so a resize and the ResizeObserver tick it
-    // triggers cannot disagree about the new frame.
-    const onResize = () => {
-      const svg = svgRef.current;
-      if (!svg) return;
-      const rect = svg.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const atDefault =
-        atSheetCenter(centerRef.current) &&
-        defaultFactorRef.current !== null &&
-        Math.abs(zoomRef.current - defaultFactorRef.current) <=
-          0.001 * Math.max(1, defaultFactorRef.current);
-      if (atDefault) applyDefault(openingFactorFor({ width: rect.width, height: rect.height }));
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-    // `openingFactorFor`, `applyDefault` and `applyView` read refs/state
-    // setters only; their closures stay current through the refs they read.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame, persons, box, svgRef]);
+  // (The opening-view layout effect lives below the clamp helper so its
+  // dependencies can be held in one latest-value ref without suppressing
+  // exhaustive-deps.)
 
   // The rendered factor IS the zoom state, so `zoom` needs no boost. A null
   // centre is the sheet centre — the opening view's centre — so Reset
@@ -473,6 +435,65 @@ export function useCanvasPanZoom({
         : Math.min(Math.max(point.y, box.y + height / 2), box.y + box.height - height / 2);
     return { x, y };
   };
+
+  const layoutActions = useRef({
+    openingFactorFor,
+    applyDefault,
+    applyView,
+    atSheetCenter,
+    clampCenter,
+  });
+  layoutActions.current = {
+    openingFactorFor,
+    applyDefault,
+    applyView,
+    atSheetCenter,
+    clampCenter,
+  };
+
+  useLayoutEffect(() => {
+    if (!frame) return;
+    const { openingFactorFor, applyDefault, applyView, atSheetCenter, clampCenter } =
+      layoutActions.current;
+    const identity = [
+      persons.map((person) => person.id).join(','),
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+    ].join('|');
+    if (defaultIdentityRef.current !== identity) {
+      defaultIdentityRef.current = identity;
+      applyDefault(openingFactorFor(frame));
+      // A view kept from the previous chart identity (a preset swap, an undo
+      // to a different cast) may be centred off the new sheet and would draw
+      // blank until Reset. Clamp the kept centre against the new box.
+      const kept = centerRef.current;
+      if (kept) {
+        const factor = clampZoom(zoomRef.current);
+        applyView(factor, clampCenter(kept, box.width / factor, box.height / factor));
+      }
+      return;
+    }
+    // Same identity: only a genuine window resize refits, and only from the
+    // default view. The frame reading is re-measured at resize time rather
+    // than trusted from state, so a resize and the ResizeObserver tick it
+    // triggers cannot disagree about the new frame.
+    const onResize = () => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const atDefault =
+        atSheetCenter(centerRef.current) &&
+        defaultFactorRef.current !== null &&
+        Math.abs(zoomRef.current - defaultFactorRef.current) <=
+          0.001 * Math.max(1, defaultFactorRef.current);
+      if (atDefault) applyDefault(openingFactorFor({ width: rect.width, height: rect.height }));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [frame, persons, box, svgRef]);
 
   /** Where a press on the empty paper started, so a plain click can deselect. */
   const paperPress = useRef<{ x: number; y: number } | null>(null);
@@ -573,6 +594,7 @@ export function useCanvasPanZoom({
     // A zoom mid-gesture would move the viewBox under a drag or pan whose
     // start coordinates are still in the old transform, snapping the node.
     if (drag.current || pan.current) return;
+    onInteract?.();
     const factor = Math.exp(-event.deltaY * 0.0016);
     zoomAtClientFactor(event.clientX, event.clientY, factor);
   };
@@ -826,6 +848,7 @@ export function useCanvasPanZoom({
     // people* mode would reject the second click of every link. A long-press
     // that activated a pan is not a click, the same as on the paper.
     if (drag.current && drag.current.moved) {
+      onInteract?.();
       onMove(drag.current.id, drag.current.nextX, drag.current.nextY);
     }
     if (drag.current && !drag.current.moved && !wasPan) {
@@ -939,6 +962,7 @@ export function useCanvasPanZoom({
       x: position.x + direction[0] * step,
       y: position.y + direction[1] * step,
     });
+    onInteract?.();
     onMove(id, next.x, next.y);
   };
 

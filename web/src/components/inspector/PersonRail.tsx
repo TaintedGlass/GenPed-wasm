@@ -6,6 +6,7 @@ import { IconPlus, IconTrash, IconX } from '../icons';
 import { restoreFocus } from './common';
 import { TwinField } from './TwinField';
 import { useTwinEditor } from './useTwinEditor';
+import { pedigreeTopologyKey, useStableValue } from '../../hooks/useStableValue';
 
 interface Props {
   /** Whether the person rail is the visible section. */
@@ -109,19 +110,16 @@ export function PersonRail({
   // large chart, for a number that only changes when the chart does. Labels
   // are not part of that key: consanguinity reads only ids and parent links,
   // so a label keystroke must not rebuild the table.
-  const pedigreeKey = persons
-    .map((person) => `${person.id}\u0001${person.mother_id ?? ''}\u0001${person.father_id ?? ''}`)
-    .join('\u0002');
+  const pedigreeKey = pedigreeTopologyKey(persons);
+  const stablePersons = useStableValue(persons, pedigreeKey);
   const consanguinity = useMemo(() => {
     if (!active || !selected) return null;
     return (
-      consanguinityReport(persons, { alleleFreqQ: config.allele_freq_q }).find(
+      consanguinityReport(stablePersons, { alleleFreqQ: config.allele_freq_q }).find(
         (row) => row.individualId === selected.id,
       ) ?? null
     );
-    // `pedigreeKey` is the genetic projection of `persons`; `selected?.id` is
-    // the row this memo picks out.
-  }, [active, pedigreeKey, config.allele_freq_q, selected?.id]);
+  }, [active, stablePersons, config.allele_freq_q, selected?.id]);
 
   const byId = new Map(persons.map((p) => [p.id, p]));
   const selectedPartners = selected

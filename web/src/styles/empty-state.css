@@ -1,0 +1,93 @@
+/* --- The empty chart -------------------------------------------------------
+   The app opens on an empty chart, so the first screen has to say what to do
+   rather than showing a blank grid with a stray generation numeral. */
+
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: start center;
+  padding: var(--sp-6);
+  background: var(--paper);
+}
+
+.canvas-empty-inner {
+  max-width: 380px;
+  width: 100%;
+  text-align: center;
+}
+
+.canvas-empty-inner h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: var(--track);
+  line-height: var(--lh-lg);
+  color: var(--ink);
+}
+
+.canvas-empty-inner p {
+  margin: 0 0 16px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--muted);
+}
+
+.canvas-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* Headings wrap evenly, so a long title does not leave one word on its own
+   line. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+/* The scale tops out at 600: the browser default for strong is 700. */
+strong {
+  font-weight: 600;
+}
+
+/* Avoid a one-word last line in prose; browsers without it ignore the rule.
+   The margin is the paragraph rhythm, from the scale: the UA's 1em margins are
+   off it, and its top margin doubles every gap a flex column already sets. */
+p {
+  margin: 0 0 var(--sp-3);
+  text-wrap: pretty;
+}
+
+/* Long words in a label break rather than overflow their column. */
+.family-name,
+.preset-name,
+.mode-name {
+  overflow-wrap: break-word;
+}
+
+/* --- The neutral state ------------------------------------------------------
+   An empty chart carries no evidence about inheritance, so the models read
+   "not screened" rather than six green compatible badges. */
+
+.status-neutral {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: var(--track);
+  color: var(--muted);
+  background: var(--panel-deep);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  white-space: nowrap;
+}
+
+.verdict-strip.is-empty {
+  padding: 8px 0;
+}

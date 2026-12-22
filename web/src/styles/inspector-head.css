@@ -1,0 +1,100 @@
+/* --- Inspector rail switcher --------------------------------------------- */
+.rail-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-rail-head);
+  display: grid;
+  gap: var(--sp-2);
+  min-height: var(--rail-head-h);
+  align-content: start;
+  padding: 12px 16px 8px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+
+.rail-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  overflow: visible;
+}
+
+.rail-tabs button {
+  flex: 1 1 auto;
+  min-height: 28px;
+  padding: 8px 4px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+.rail-tabs button:focus-visible {
+  outline-offset: -2px;
+}
+
+.rail-tabs button:last-child {
+  border-right: 0;
+}
+
+/* Selection reads the same in every segmented control: soft fill plus the
+   inset rule, because the tint alone is ~1.2:1 against paper. */
+.rail-tabs button.is-active {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.rail-person {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  min-width: 0;
+}
+
+.rail-person strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail-person span {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+/* A refused edit prints here, under the controls it came from. */
+.form-error {
+  margin: 0 0 8px;
+  color: var(--alert);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+/* On a phone the teaching-case menu is wider than the space beside its
+   trigger, so it docks to the bottom of the screen instead. */
+@media (max-width: 720px) {
+  .preset-menu {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
+    /* The teaching-case list scrolls; the chart underneath stays visible on a
+       phone instead of being covered by 62% of the screen. */
+    max-height: min(70vh, 420px);
+    transform: none;
+  }
+}

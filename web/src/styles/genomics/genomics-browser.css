@@ -1,0 +1,530 @@
+/* ---------- Genome overview ---------- */
+
+.gx-genome h3 {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+
+.gx-chrom-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 4px 16px;
+}
+
+.gx-chrom-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  appearance: none;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  padding: var(--sp-1);
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+/* A contig name can be far longer than the name column ("KI270706v1_random").
+   Keep the column fixed so the bars line up row to row, and truncate instead of
+   letting the text paint over the bar. The full name is the button's title. */
+.gx-chrom-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gx-chrom-row:hover {
+  border-color: var(--line-control);
+}
+
+.gx-chrom-row.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.gx-chrom-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.gx-chrom-bar {
+  height: 7px;
+  border-radius: var(--r-xs);
+  background: var(--accent-line);
+  display: block;
+}
+
+.gx-chrom-row.is-active .gx-chrom-bar {
+  background: var(--accent);
+}
+
+.gx-chrom-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+/* ---------- Filters ---------- */
+
+.gx-filters {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.6fr) repeat(auto-fit, minmax(108px, 1fr));
+  gap: var(--sp-2);
+  align-items: end;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.gx-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.gx-field > span {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.gx-field input,
+.gx-field select {
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+}
+
+.gx-field input:focus-visible,
+.gx-field select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.gx-range-row {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.gx-range-row input {
+  width: 100%;
+}
+
+.gx-range-row input::-webkit-outer-spin-button,
+.gx-range-row input::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.gx-reset {
+  align-self: end;
+}
+
+/* ---------- Table ---------- */
+
+.gx-table-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.gx-table-scroll {
+  overflow: auto;
+  max-height: 46vh;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background-color: var(--paper);
+  /* Scroll shadows: the opaque pair is attached to the content (local), so it
+     rides over the fade at each end and the tint appears only while more table
+     waits that way. A phone table is wider than its box, and a scrollbar alone
+     is not an affordance at rest. */
+  background-image:
+    linear-gradient(to right, var(--paper) 60%, transparent),
+    linear-gradient(to left, var(--paper) 60%, transparent),
+    linear-gradient(to right, color-mix(in srgb, var(--shadow-ink) 18%, transparent), transparent),
+    linear-gradient(to left, color-mix(in srgb, var(--shadow-ink) 18%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-repeat: no-repeat;
+  background-size: 40px 100%, 40px 100%, 24px 100%, 24px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* At desktop widths the marker table follows one page scroll: the workspace
+   scroller is the only vertical scrollbar, and the sticky table head pins to
+   it instead of a 46vh nested box. Narrower viewports keep the bounded grid
+   (the wide table still scrolls sideways inside it). */
+@media (min-width: 1321px) {
+  .gx-marker-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+.gx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.gx-table th,
+.gx-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.gx-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-table-head);
+  background: var(--panel-deep);
+  border-bottom: 1px solid var(--line-strong);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.gx-marker-table tbody tr {
+  cursor: pointer;
+}
+
+.gx-table tbody tr:hover {
+  background: var(--panel);
+}
+
+.gx-table tbody tr.is-selected {
+  background: var(--accent-soft);
+}
+
+.gx-table .is-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gx-sort {
+  appearance: none;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: inherit;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  gap: var(--sp-1);
+  align-items: center;
+  min-height: 24px;
+  padding-block: 4px;
+}
+
+.gx-sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gx-sort-mark {
+  color: var(--muted);
+  display: inline-flex;
+}
+
+.gx-mono {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-nowrap {
+  white-space: nowrap;
+}
+
+.gx-marker-id {
+  font-weight: 600;
+}
+
+.gx-marker-alias {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.gx-chrom {
+  color: var(--muted);
+}
+
+.gx-row-note {
+  display: block;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.gx-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.gx-count {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.gx-count-extra {
+  color: var(--muted);
+}
+
+.gx-pager {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* ---------- Status chips and legend ---------- */
+
+.gx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  border-radius: var(--r-xs);
+  padding: 2px 4px 2px 2px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-family: var(--mono);
+}
+
+.gx-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 13px;
+  height: 13px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-family: var(--mono);
+  border: 1px solid currentColor;
+  line-height: var(--lh-xs);
+}
+
+.gx-status-Called {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--ok-soft);
+}
+
+.gx-status-LowQuality {
+  color: var(--warn-deep);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+}
+
+.gx-status-NoCall {
+  color: var(--muted);
+  background: var(--panel-deep);
+  border-color: var(--line-strong);
+}
+
+.gx-status-NotTested {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line-strong);
+  border-style: dashed;
+}
+
+.gx-status-Missing {
+  color: var(--alert);
+  background: var(--alert-soft);
+  border-color: var(--alert-line);
+}
+
+.gx-status-Absent {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+
+.gx-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  padding: 8px 0;
+}
+
+.gx-legend-title {
+  letter-spacing: var(--track-label);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.gx-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  border-radius: var(--r-xs);
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  color: var(--ink-soft);
+}
+
+.gx-legend-note {
+  font-style: normal;
+}
+
+/* ---------- Marker detail ---------- */
+
+.gx-marker-detail {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3);
+  background: var(--panel);
+}
+
+.gx-marker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.gx-marker-head h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-family: var(--mono);
+}
+
+.gx-marker-people {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-marker-people li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.gx-person {
+  font-weight: 600;
+}
+
+.gx-marker-actions {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* ---------- Overlay bar under the chart ---------- */
+
+.gx-overlay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-overlay-title strong {
+  font-family: var(--mono);
+}
+
+.gx-overlay-bar .gx-legend {
+  padding: 0;
+}
+
+/* Pedigree overlay pills. The letter or the genotype is always drawn, so the
+   overlay reads without colour. */
+.overlay-pill {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.overlay-pill.overlay-Called {
+  fill: var(--ok-soft);
+  stroke: var(--ok);
+}
+
+.overlay-pill.overlay-LowQuality {
+  fill: var(--warn-soft);
+  stroke: var(--warn-line);
+}
+
+.overlay-pill.overlay-NoCall {
+  fill: var(--panel-deep);
+  stroke: var(--line-strong);
+}
+
+.overlay-pill.overlay-NotTested {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-dasharray: 2 2;
+}
+
+.overlay-pill.overlay-Missing {
+  fill: var(--alert-soft);
+  stroke: var(--alert-line);
+}
+
+.overlay-pill.overlay-Absent {
+  fill: none;
+  stroke: var(--line);
+  stroke-dasharray: 1 3;
+}

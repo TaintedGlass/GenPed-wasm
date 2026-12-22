@@ -1,0 +1,46 @@
+/* ---------- Forced colours ----------
+   The system palette replaces ours, so a gx-* status must still read by
+   shape and boundary rather than by hue: chips get an outline, the Bayes
+   bar gets a frame, and the overlay pills keep their dashed variants. */
+@media (forced-colors: active) {
+  .gx-chip,
+  .gx-legend-item,
+  .gx-code {
+    border: 1px solid CanvasText;
+  }
+
+  .gx-bayes-track {
+    outline: 1px solid CanvasText;
+  }
+
+  .gx-bayes-fill,
+  .gx-bayes-row.is-leader .gx-bayes-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .gx-bayes-mark {
+    border-color: CanvasText;
+  }
+
+  .gx-bayes-row.is-leader .gx-bayes-mark {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .overlay-pill {
+    stroke: CanvasText;
+  }
+
+  .overlay-pill.overlay-NotTested,
+  .overlay-pill.overlay-Absent {
+    stroke-dasharray: 2 2;
+  }
+
+  .gx-table tr.is-selected,
+  .gx-bayes-row.is-selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

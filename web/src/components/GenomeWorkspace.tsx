@@ -5,7 +5,7 @@
  * click, a coordinate window and a gene group all narrow the same query, and the
  * breadcrumb always shows where you are so stepping back is one action.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EMPTY_FILTER, filterPath, genotypeDistribution, type GenomicFilter } from '../genomics/filters';
 import { runQuery } from '../genomics/store';
 import { EXPORT_LIMIT, viewToCsv } from '../genomics/csv';
@@ -26,6 +26,8 @@ import { DatasetLibrary } from './DatasetLibrary';
 import { checkQuality, EMPTY_QC, type QcReport } from '../genomics/qc';
 import { checkMendel, EMPTY_MENDELIAN, type MendelianReport } from '../genomics/mendelian';
 import { queueImportIntent } from './importIntent';
+import { loadBundledDemo } from '../genomics/bundledDemo';
+import { pedigreeTopologyKey, useStableValue } from '../hooks/useStableValue';
 
 /**
  * How many rows the quality checks read. Wide enough for a whole exome on one
@@ -43,6 +45,8 @@ interface Props {
   chartTitles?: Record<string, string>;
   /** Workbench ids still held by an open tab or saved family. */
   liveScopes?: string[];
+  /** Declare a demo marker so the Inheritance workspace lights up too. */
+  onDemoMarker?: (markerId: string) => void;
 }
 
 export function GenomeWorkspace({
@@ -51,6 +55,7 @@ export function GenomeWorkspace({
   onOpenImport,
   chartTitles,
   liveScopes,
+  onDemoMarker,
 }: Props) {
   const [openMarker, setOpenMarker] = useState<string | null>(null);
   const [qc, setQc] = useState<QcReport>(EMPTY_QC);
@@ -74,16 +79,15 @@ export function GenomeWorkspace({
    * the person fields the checks read (id, sex, parent links) and the dataset
    * the rows came from.
    */
-  const personsKey = persons
-    .map(
-      (person) =>
-        `${person.id}:${person.label}:${person.sex}:${person.mother_id ?? ''}:${person.father_id ?? ''}`,
-    )
-    .join('|');
+  const personsKey = pedigreeTopologyKey(persons, true);
+  const stablePersons = useStableValue(persons, personsKey);
   const datasetKey = api.dataset
     ? `${api.dataset.id}:${api.dataset.importedAt}:${api.dataset.markerCount}:${api.dataset.callCount}:${api.dataset.assembly ?? ''}`
     : '';
-  const labelOf = (id: string) => persons.find((person) => person.id === id)?.label ?? id;
+  const labelOf = useCallback(
+    (id: string) => stablePersons.find((person) => person.id === id)?.label ?? id,
+    [stablePersons],
+  );
 
   // A marker id belongs to one dataset: after a chart or dataset switch the
   // old id names nothing, and its detail would sit under a new table. Keyed
@@ -122,13 +126,13 @@ export function GenomeWorkspace({
         const partial = result.truncated || result.total > result.rows.length;
         setQcError(null);
         setQc(
-          checkQuality(result.rows, persons, {
+          checkQuality(result.rows, stablePersons, {
             truncated: partial,
             assembly: api.dataset?.assembly ?? null,
             labelOf,
           }),
         );
-        setMendel(checkMendel(result.rows, persons, { partial }));
+        setMendel(checkMendel(result.rows, stablePersons, { partial }));
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
@@ -139,10 +143,7 @@ export function GenomeWorkspace({
     return () => {
       cancelled = true;
     };
-    // Keyed on personsKey/datasetKey: the objects themselves are rebuilt often
-    // without changing anything the checks read.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api.store, datasetKey, personsKey]);
+  }, [api.store, datasetKey, stablePersons, labelOf, api.dataset?.assembly]);
 
   // A marker switch must never show the previous marker's rows: the hook ties
   // the reply to the marker it answered for.
@@ -152,8 +153,9 @@ export function GenomeWorkspace({
   const markerError = markerRead.error;
 
   /**
-   * The bundled sample goes through the same parser and sample mapping as a
-   * user's file. It is a way in, not a separate, privileged data path.
+   * The bundled demo, loaded without opening the wizard: the parser and sample
+   * mapping are the same ones a user's file uses, and the first marker is
+   * declared so both data workspaces have something to show in one click.
    */
   const exploreSample = async () => {
     // The read and the import are chart-scoped: a switch while they run must
@@ -162,20 +164,13 @@ export function GenomeWorkspace({
     setDemoBusy(true);
     setDemoError(null);
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}demo/genomics-sample.csv`);
-      if (!response.ok) {
-        throw new Error(`The bundled sample could not be read (${response.status}).`);
-      }
-      const text = await response.text();
-      const file = new File([text], 'genomics-sample.csv', { type: 'text/csv' });
-      const report = await api.beginImport(file);
+      const result = await loadBundledDemo(api);
       if (scopeRef.current !== askedFor) return;
-      if (!report.ok) {
-        setDemoError(report.message);
+      if (!result.ok) {
+        setDemoError(result.message);
         return;
       }
-      queueImportIntent({ step: 4, mapSamplesToFirstPeople: true });
-      onOpenImport();
+      if (result.markerId) onDemoMarker?.(result.markerId);
     } catch (cause) {
       if (scopeRef.current !== askedFor) return;
       setDemoError(cause instanceof Error ? cause.message : 'The bundled sample could not be read.');
@@ -271,8 +266,16 @@ export function GenomeWorkspace({
           hint={emptyHint}
           action={
             <div className="gx-empty-actions">
-              <button type="button" className="primary-button" onClick={onOpenImport}>
-                Import genotype data
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void exploreSample()}
+                disabled={demoBusy}
+              >
+                {demoBusy ? 'Loading demo…' : 'Load bundled demo (no wizard)'}
+              </button>
+              <button type="button" className="small-button" onClick={onOpenImport}>
+                Import your own VCF / CSV…
               </button>
               <button
                 type="button"
@@ -283,14 +286,6 @@ export function GenomeWorkspace({
                 }}
               >
                 Use a template
-              </button>
-              <button
-                type="button"
-                className="small-button"
-                onClick={() => void exploreSample()}
-                disabled={demoBusy}
-              >
-                {demoBusy ? 'Reading sample…' : 'Explore sample data'}
               </button>
               {demoError && <p className="gx-error gx-empty-error">{demoError}</p>}
             </div>

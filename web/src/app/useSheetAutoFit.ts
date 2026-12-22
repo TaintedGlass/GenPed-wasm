@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { fitSheet, growSheet, rectContains, unionRect, type Point, type Rect, type SheetDirection } from '../engine/layout';
 import type { Person } from '../types/genetics';
 import type { TabPatch } from './useChartEdits';
@@ -28,6 +28,9 @@ export function useSheetAutoFit({
   suppressSheetFit,
   manuallyGrown,
 }: Options) {
+  const latest = useRef({ activeTabId, positions, sheet, patchTab, suppressSheetFit, manuallyGrown });
+  latest.current = { activeTabId, positions, sheet, patchTab, suppressSheetFit, manuallyGrown };
+
   // Adding people can land outside the paper, because a new generation is a new
   // row. When that happens the sheet widens to hold them — never while a node is
   // being dragged, which is what used to make the chart stretch without limit.
@@ -35,6 +38,8 @@ export function useSheetAutoFit({
   // dependency is `persons`, not the set of ids: a new parent link moves people
   // without changing the cast, and a drag only changes `overrides`.
   useEffect(() => {
+    const { activeTabId, positions, sheet, patchTab, suppressSheetFit, manuallyGrown } =
+      latest.current;
     // An undo/redo restored the sheet with the people: the user asked for
     // that sheet, so growing it back would make Ctrl+Z look like a no-op.
     if (suppressSheetFit.current) {
@@ -63,7 +68,6 @@ export function useSheetAutoFit({
     // vote (S3-1): the sheet never ends a suppression — this auto-fit must not
     // disarm one either, and a deliberate grow arrives through `commitChart`.
     patchTab(activeTabId, { sheet: next });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [persons]);
 
   /**

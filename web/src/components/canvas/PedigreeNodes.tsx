@@ -230,7 +230,7 @@ const PedigreeNode = memo(function PedigreeNode({
           r={NODE_HALF + 13}
           fill="none"
           stroke={colors.accent}
-          strokeWidth={2}
+          strokeWidth={2.5}
           data-export="exclude"
           pointerEvents="none"
         />
@@ -285,12 +285,6 @@ const PedigreeNode = memo(function PedigreeNode({
           strokeWidth={1.7}
           pointerEvents="none"
         />
-      )}
-      {selected && (
-        <g pointerEvents="none">
-          <line x1={-52} y1={-44} x2={-27} y2={-19} stroke={colors.accent} strokeWidth={1.8} />
-          <path d="M-27 -19 L-38 -22 L-30 -30 Z" fill={colors.accent} />
-        </g>
       )}
       {/*
         The name is the obvious click target, but the text itself is not

@@ -139,11 +139,14 @@ export function useFamilyLibrary({
   // a pin could vanish from storage while the rail still showed it. The write
   // is a merge with storage, never this window's array alone: a stale window
   // must not erase another window's family or resurrect a deleted one.
+  const persistenceLatest = useRef({ activeTabFamilyId, onPersist, onStorageRefused });
+  persistenceLatest.current = { activeTabFamilyId, onPersist, onStorageRefused };
   useEffect(() => {
     // Storage holds a library this build cannot read: writing the in-memory
     // one back would destroy it. Only the explicit reset clears this flag.
     if (familyUnreadable) return;
     const storage = defaultStorage();
+    const { activeTabFamilyId, onPersist, onStorageRefused } = persistenceLatest.current;
     // Re-read here, not just at boot: another window may have written an
     // unreadable store since. Discovering it now stops this write too.
     const read = readFamilyStoreFrom(storage);
@@ -181,7 +184,6 @@ export function useFamilyLibrary({
     // read-merge-write on every tab switch and selection change; the stored
     // active id is a convenience pointer, and the next real library change
     // writes it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [familyStore, familyUnreadable]);
 
   return {

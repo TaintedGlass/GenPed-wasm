@@ -1,44 +1,132 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Person, SolverConfig } from '../../types/genetics';
-import { formatPercent } from '../../utils/percent';
+import { formatProbability, formatProbabilityInput } from '../../utils/probability';
 
-function Slider({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-  hint,
-}: {
+const LOG_STEPS = 1000;
+
+interface ProbabilitySliderProps {
   label: string;
   value: number;
-  min: number;
-  max: number;
-  step: number;
+  /** Linear uses the 0..1 value directly (penetrance); log traverses orders of magnitude. */
+  scale: 'linear' | 'log';
+  /** Linear percent step (slider units 0..100). */
+  step?: number;
+  /** Lower/upper bound of the log scale. Zero is always the leftmost stop. */
+  logMin?: number;
+  logMax?: number;
+  /** The numeric box can be a 0..1 probability or a 0..100 percent. */
+  unit?: 'probability' | 'percent';
   onChange: (value: number) => void;
   hint: string;
-}) {
-  const inputId = useId();
+}
+
+function ProbabilitySlider({
+  label,
+  value,
+  scale,
+  step = 1,
+  logMin = 1e-5,
+  logMax = 0.5,
+  unit = 'probability',
+  onChange,
+  hint,
+}: ProbabilitySliderProps) {
+  const rangeId = useId();
+  const numberId = useId();
+  const hintId = `${rangeId}-hint`;
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const logPosition = (current: number): number => {
+    if (current <= 0) return 0;
+    const clamped = Math.min(logMax, Math.max(logMin, current));
+    const t = (Math.log(clamped) - Math.log(logMin)) / (Math.log(logMax) - Math.log(logMin));
+    return 1 + Math.round(t * (LOG_STEPS - 1));
+  };
+
+  const valueFromPosition = (position: number): number => {
+    if (position <= 0) return 0;
+    const t = (Math.min(LOG_STEPS, position) - 1) / (LOG_STEPS - 1);
+    return Math.exp(Math.log(logMin) + t * (Math.log(logMax) - Math.log(logMin)));
+  };
+
+  const rangeMin = scale === 'log' ? 0 : 0;
+  const rangeMax = scale === 'log' ? LOG_STEPS : 100;
+  const rangeStep = scale === 'log' ? 1 : step;
+  const rangeValue =
+    scale === 'log'
+      ? logPosition(value)
+      : Math.min(100, Math.max(0, Math.round(value * 100)));
+
+  const inputValue =
+    draft ??
+    (unit === 'percent'
+      ? String(Number((value * 100).toPrecision(6)))
+      : formatProbabilityInput(value));
+
+  const commitDraft = () => {
+    if (draft === null) return;
+    const text = draft.trim();
+    if (text === '') {
+      setDraft(null);
+      return;
+    }
+    const parsed = Number(text);
+    if (Number.isFinite(parsed)) {
+      const next =
+        unit === 'percent'
+          ? Math.min(1, Math.max(0, parsed / 100))
+          : Math.min(1, Math.max(0, parsed));
+      onChange(next);
+    }
+    setDraft(null);
+  };
+
   return (
     <div className="slider-row">
       <span className="slider-head">
-        {/* The label must point at the input by id: nesting it would bind to
+        {/* The label must point at the range by id: nesting it would bind to
             the <output>, which is itself labelable and comes first. */}
-        <label htmlFor={inputId}>{label}</label>
-        <output htmlFor={inputId}>{formatPercent(value, { digits: step < 1 ? 2 : 0 })}</output>
+        <label htmlFor={rangeId}>{label}</label>
+        <span className="slider-value">
+          <output htmlFor={rangeId}>{formatProbability(value)}</output>
+          <input
+            id={numberId}
+            className="probability-input"
+            type="number"
+            min={0}
+            max={unit === 'percent' ? 100 : 1}
+            step="any"
+            value={inputValue}
+            aria-label={`${label} ${unit === 'percent' ? 'percent' : 'probability'}`}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitDraft}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                commitDraft();
+              } else if (event.key === 'Escape') {
+                setDraft(null);
+              }
+            }}
+          />
+        </span>
       </span>
       <input
-        id={inputId}
+        id={rangeId}
         type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={Math.min(max, Math.max(min, value * 100))}
-        aria-describedby={`${inputId}-hint`}
-        onChange={(event) => onChange(Number(event.target.value) / 100)}
+        min={rangeMin}
+        max={rangeMax}
+        step={rangeStep}
+        value={rangeValue}
+        aria-describedby={hintId}
+        aria-valuetext={formatProbability(value)}
+        onChange={(event) => {
+          const raw = Number(event.target.value);
+          setDraft(null);
+          onChange(scale === 'log' ? valueFromPosition(raw) : raw / 100);
+        }}
       />
-      <span className="slider-hint" id={`${inputId}-hint`}>
+      <span className="slider-hint" id={hintId}>
         {hint}
       </span>
     </div>
@@ -105,41 +193,41 @@ export function SettingsRail({ active, persons, config, onConfigChange, onResetC
           Reset
         </button>
       </div>
-      <Slider
+      <ProbabilitySlider
         label="Penetrance"
         value={config.penetrance}
-        min={0}
-        max={100}
+        scale="linear"
         step={1}
+        unit="percent"
         onChange={(penetrance) => onConfigChange({ penetrance })}
-        hint="Probability an at-risk genotype shows the phenotype."
+        hint="Probability an at-risk genotype shows the phenotype (0–100%)."
       />
-      <Slider
+      <ProbabilitySlider
         label="De novo mutation"
         value={config.de_novo_rate}
-        min={0}
-        max={100}
-        step={0.05}
+        scale="log"
+        logMin={1e-6}
+        logMax={0.1}
         onChange={(de_novo_rate) => onConfigChange({ de_novo_rate })}
-        hint="Per-transmission chance the child gains a new disease allele."
+        hint="Per-transmission chance the child gains a new disease allele. Drags scale from 1e-6 to 0.1; type any exact probability."
       />
-      <Slider
+      <ProbabilitySlider
         label="Phenocopy"
         value={config.phenocopy_rate}
-        min={0}
-        max={100}
-        step={0.1}
+        scale="log"
+        logMin={1e-5}
+        logMax={0.5}
         onChange={(phenocopy_rate) => onConfigChange({ phenocopy_rate })}
-        hint="Chance an unaffected genotype still shows the phenotype."
+        hint="Chance an unaffected genotype still shows the phenotype. Drags scale from 1e-5 to 0.5; type any exact probability."
       />
-      <Slider
+      <ProbabilitySlider
         label="Founder allele frequency q"
         value={config.allele_freq_q}
-        min={0}
-        max={100}
-        step={0.1}
+        scale="log"
+        logMin={1e-5}
+        logMax={0.5}
         onChange={(allele_freq_q) => onConfigChange({ allele_freq_q })}
-        hint="Population frequency of the disease allele in founders."
+        hint="Population frequency of the disease allele in founders. Drags scale from 1e-5 to 0.5; type any exact probability."
       />
       {/* Off by default. F is the founders' own inbreeding, not the
           shared-ancestry F the chart displays: that one is already

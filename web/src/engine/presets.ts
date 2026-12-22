@@ -1,6 +1,7 @@
 import type { InheritanceMode, Person, Sex, SolverConfig } from '../types/genetics';
 import { DEFAULT_CONFIG } from '../types/genetics';
 import { at } from '../utils/at';
+import type { ChartState } from '../utils/tabs';
 
 export interface Preset {
   id: string;
@@ -225,3 +226,17 @@ export const PRESETS: Preset[] = [
 ];
 
 export const DEFAULT_PRESET = at(PRESETS, 0);
+
+/** The editable chart state a teaching preset opens into. */
+export function presetChartState(preset: Preset): ChartState {
+  return {
+    persons: preset.persons.map((person) => ({ ...person })),
+    couples: [],
+    config: { ...preset.config },
+    focusedMode: preset.focusMode,
+    overrides: {},
+    selectedId: preset.probandId,
+    declaredMarkers: [],
+    weighByQuality: false,
+  };
+}

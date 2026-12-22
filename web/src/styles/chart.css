@@ -1,0 +1,483 @@
+/* ---------- Chart head ---------------------------------------------------- */
+.chart-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: 0 0 2px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0;
+  /* The help popover below positions against the header, not its button. */
+  position: relative;
+}
+
+/* One compact 32px header row: owner tag, editable chart name, status,
+   help/case notes, Save and the four chart actions. */
+.chart-head-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 32px;
+}
+
+.chart-head-row .chart-owner {
+  min-width: 0;
+  padding: 3px 6px;
+  flex: 0 0 auto;
+}
+
+.chart-head-row .chart-name-scroll,
+.chart-head-row .chart-name-edit {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: none;
+}
+
+.chart-head-row .chart-name-scroll {
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  padding: 1px 0 2px;
+}
+
+.chart-head-row .chart-name-input {
+  flex: 0 1 340px;
+  min-width: 100px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+}
+
+.chart-head-row .autosave-note {
+  margin-left: 0;
+  flex: 0 0 auto;
+}
+
+.chart-head-row .save-button {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+}
+
+.chart-head-row .case-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: var(--sp-1);
+  margin-left: 0;
+}
+
+.chart-head-row .case-actions .small-button {
+  padding: 4px 7px;
+}
+
+.chart-head-row .small-button {
+  min-height: 26px;
+}
+
+/* The header's (i) is a help popover, not a tooltip on a 24px anchor. Anchored
+   to the button it ran ~300px under the Inspector (which clipped the text) and
+   it covered the Save button in the name row. Instead it opens below the whole
+   header, right-aligned to the workspace edge and never wider than the column,
+   so it stays inside the main column at every width. */
+.chart-head .info-tip {
+  position: static;
+}
+
+.chart-head .info-tip:has(.info-panel)::after {
+  /* The old bridge kept hover alive across the 8px gap under the button; at the
+     header's foot it would only be a click-eating strip over the row below. */
+  display: none;
+}
+
+.chart-head .info-panel {
+  top: calc(100% + 8px);
+  right: 0;
+  /* The workspace edge is the boundary that matters in the chart header. */
+  left: auto;
+  /* 400px keeps the pedigree help short enough to read without scrolling on a
+     1024-wide screen; 100% stops it leaving a narrow main column. */
+  width: min(400px, 100%);
+  /* Cap by the viewport from the header's foot instead of the button room. */
+  max-height: 60vh;
+}
+
+.chart-owner-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: 24px;
+}
+
+/* The case blurb used to be its own row under the name. It is a caption, so
+   it rides on the owner line and ellipsizes instead of costing the chart 40px.
+   It shrinks before it grows: at its natural width the owner row clusters
+   left at the 8px gap and the autosave note's auto margin alone carries the
+   status group right — a growing blurb would blast the status group off the
+   blurb's end and read as the row spreading items across the full width. */
+.case-blurb {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  /* Fixed at two lines whether the blurb is short or long: the chart head
+     keeps the same height when a preset replaces the empty chart, and the
+     full sentence is also in the Case note disclosure and the title. */
+  min-height: 2.9em;
+  color: var(--muted);
+}
+
+.case-blurb:empty {
+  display: none;
+}
+
+/* The two-line clamp is a small-screen budget, not a desktop one: from 1200
+   the chart head and the preset menu have the width to read the whole
+   teaching-case sentence, so it wraps instead of ending in an ellipsis
+   mid-sentence. Display returns to block because a -webkit-box with no clamp
+   still lays out as the old one-line-ish box. */
+@media (min-width: 1200px) {
+  .case-blurb,
+  .preset-blurb {
+    display: block;
+    -webkit-line-clamp: none;
+    overflow: visible;
+  }
+}
+
+.chart-owner {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  padding: 4px 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  /* A stable box width keeps the owner row from shifting sideways when a
+     preset swaps CUSTOM for a short tag such as TRIO. */
+  min-width: 63px;
+  text-align: center;
+}
+
+.chart-owner-row .autosave-note {
+  margin-left: auto;
+}
+
+.chart-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* The name is a plain underlined line, not a white input. Long names scroll
+   sideways under the wheel instead of pushing the Save button around. It is a
+   real button: the rename action is clickable and keyboard-reachable without a
+   hand-written role. */
+.chart-name-scroll {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(100%, 620px);
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+  margin: 0;
+  padding: 2px 0 4px;
+  font-family: inherit;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: var(--lh-xl);
+  text-align: left;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-control);
+  border-radius: 0;
+  cursor: text;
+}
+
+.chart-name-pencil {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.chart-name-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chart-name-scroll:hover,
+.chart-name-scroll:focus-visible {
+  border-bottom-color: var(--accent);
+}
+
+.chart-name-text {
+  white-space: nowrap;
+}
+
+.chart-name-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.chart-name-input {
+  flex: 0 1 540px;
+  min-width: 120px;
+  padding: 2px 0 4px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: var(--lh-xl);
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  outline: none;
+}
+
+.chart-name-input:focus-visible {
+  border-bottom-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chart-name-row .case-actions {
+  margin-left: auto;
+}
+
+.chart-owner-row .save-button {
+  flex: 0 0 auto;
+}
+
+
+
+
+
+
+
+
+
+.autosave-note {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 180ms var(--ease);
+}
+
+.autosave-note.is-dirty {
+  color: var(--warn);
+}
+
+/* The save button is always present, so it needs a resting state: quiet
+   until there is something to save, filled when there is. */
+.save-button {
+  background: var(--paper);
+  border-color: var(--line-control);
+  color: var(--ink-soft);
+}
+
+.save-button:hover:not(:disabled) {
+  background: var(--panel);
+  border-color: var(--ink-soft);
+  color: var(--ink);
+}
+
+.save-button.is-dirty {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.save-button.is-dirty:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+/* Shared ancestry: one sentence under the risk table, because it changes how the
+   number above it should be read. */
+.consanguinity-note {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--line-strong);
+  background: var(--panel);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.consanguinity-note strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+
+/* ---------- Pedigree key ---------- */
+
+/* The drawing's own legend, on one line, beside the drawing. Marks are 14px so
+   they match the icon size used everywhere else. */
+.ped-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.ped-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+.ped-key li svg {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ped-key li.ped-key-shapes {
+  color: var(--muted);
+}
+
+/* The shapes sentence is the one item too long for a 320 phone: it wraps there
+   instead of overflowing the footer's 16px gutter. On wider screens the key
+   has room and keeps every item on one line. */
+@media (max-width: 680px) {
+  .ped-key li.ped-key-shapes {
+    white-space: normal;
+  }
+}
+
+/* ---------- Chart footer ---------- */
+.chart-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: nowrap;
+  padding: 2px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 0;
+}
+
+/* The key and the size controls share one line: the key may wrap its own items
+   but it never claims a whole row and pushes the controls down. */
+.chart-footer .ped-key {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* On an empty chart the key is rendered invisible to reserve exactly the
+   height its legend takes once people exist; loading a preset then never
+   shifts the canvas or the footer. */
+.ped-key.is-placeholder {
+  visibility: hidden;
+}
+
+
+/* The zoom controls and the four chart-size buttons share one 28px control
+   height, and the corners of the grow group come from the same radius as
+   everything else. */
+.chart-zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* One 28px control height for the whole footer row: the Zoom button, the
+   grow buttons and the canvas zoom chip all read as one size of control. */
+.chart-zoom .small-button {
+  min-height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+
+.grow-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.grow-label {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.grow-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--line-control);
+  border-radius: 0;
+  transition: transform 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease),
+    background 120ms var(--ease);
+}
+
+/* A pressed control sinks and darkens, so the press is visibly accepted even
+   before the chart redraws around the new row or column. */
+.grow-btn:active {
+  transform: translateY(1px) scale(0.9);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.grow-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.grow-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.grow-controls .grow-btn + .grow-btn {
+  border-left: none;
+}
+
+.grow-controls .grow-btn:first-of-type {
+  border-radius: var(--r-xs) 0 0 var(--r-xs);
+}
+
+.grow-controls .grow-btn:last-of-type {
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+}

@@ -1,123 +1,78 @@
-import { lazy, Suspense, type Dispatch, type FormEvent, type SetStateAction } from 'react';
-import { CommandPalette, type PaletteCommand } from '../components/CommandPalette';
+import { lazy, Suspense, type FormEvent } from 'react';
+import { CommandPalette } from '../components/CommandPalette';
 import { QuickAdd } from '../components/QuickAdd';
 import { ShortcutsDialog } from '../components/ShortcutsDialog';
-import type { GenomicsApi } from '../genomics/useGenomics';
 import { partnerSexConflict } from '../engine/relationships';
 import { afterSaveAttempt } from '../utils/savePrompt';
-import { emptyChartState, type FamilyTab } from '../utils/tabs';
-import type { SavedFamily } from '../utils/families';
-import type { Person } from '../types/genetics';
+import { emptyChartState } from '../utils/tabs';
 import { quickAddPersonRefusal } from './importChart';
 import { isCoarsePointer } from './dom';
-import type { Notice } from './notice';
-import type { PendingAction } from './useShellUi';
-import type { SaveTabResult, } from './useLibraryActions';
-import type { TabPatch } from './useChartEdits';
 import type { QuickAddResult } from '../utils/quickAdd';
-import type { SolverBackend } from '../wasm/engine';
 import { AppFooter } from './AppChrome';
 import { WorkspaceRestoreDialog } from './WorkspaceRestoreDialog';
-import type { WorkspaceRestorePrompt } from './useWorkspaceBackup';
-import type { BackupProgress } from '../genomics/backup';
+import { useChart } from './context/ChartContext';
+import { useSolverContext } from './context/SolverContext';
+import { useShellUiContext } from './context/ShellUiContext';
 
 const GenomicImport = lazy(() =>
   import('../components/GenomicImport').then((module) => ({ default: module.GenomicImport })),
 );
 
-interface Props {
-  activeTab: FamilyTab | null;
-  displayedEngine: SolverBackend;
-  addChildOfCouple: (a: string, b: string) => void;
-  addChildOfSingleParent: (parentId: string) => void;
-  cancelLink: () => void;
-  genomics: GenomicsApi;
-  importOpen: boolean;
-  linkPartner: (a: string, b: string) => void;
-  linkTarget: { a: string; b: string } | null;
-  notice: Notice | null;
-  paletteCommands: PaletteCommand[];
-  paletteOpen: boolean;
-  pendingAction: PendingAction | null;
-  persons: Person[];
-  quickAddOpen: boolean;
-  renameError: string;
-  renameName: string;
-  renameFamily: (family: SavedFamily, name: string) => boolean;
-  renameTarget: SavedFamily | null;
-  savePromptError: string | null;
-  saveTabAsFamily: (tab: FamilyTab) => SaveTabResult;
-  selectedId: string | null;
-  setImportOpen: (value: boolean) => void;
-  setNotice: Dispatch<SetStateAction<Notice | null>>;
-  setPaletteOpen: Dispatch<SetStateAction<boolean>>;
-  setPendingAction: Dispatch<SetStateAction<PendingAction | null>>;
-  setQuickAddOpen: (value: boolean) => void;
-  setRenameError: Dispatch<SetStateAction<string>>;
-  setRenameName: Dispatch<SetStateAction<string>>;
-  setRenameTarget: Dispatch<SetStateAction<SavedFamily | null>>;
-  setSavePromptError: Dispatch<SetStateAction<string | null>>;
-  setShortcutsOpen: (value: boolean) => void;
-  shortcutsOpen: boolean;
-  tabs: FamilyTab[];
-  commitChart: (patch: TabPatch, options?: { key?: string }) => void;
-  newTab: (state: ReturnType<typeof emptyChartState>, title: string) => unknown;
-  restorePrompt: WorkspaceRestorePrompt | null;
-  restoreBusy: boolean;
-  restoreProgress: BackupProgress | null;
-  restoreError: string | null;
-  cancelRestore: () => void;
-  confirmRestore: () => void;
-}
-
 /**
  * Every shell overlay: the import wizard, command palette, quick add,
  * link dialog, unsaved-changes prompt, rename dialog and the toast.
  */
-export function AppDialogs({
-  activeTab,
-  displayedEngine,
-  addChildOfCouple,
-  addChildOfSingleParent,
-  cancelLink,
-  genomics,
-  importOpen,
-  linkPartner,
-  linkTarget,
-  notice,
-  paletteCommands,
-  paletteOpen,
-  pendingAction,
-  persons,
-  quickAddOpen,
-  renameError,
-  renameName,
-  renameFamily,
-  renameTarget,
-  savePromptError,
-  saveTabAsFamily,
-  selectedId,
-  setImportOpen,
-  setNotice,
-  setPaletteOpen,
-  setPendingAction,
-  setQuickAddOpen,
-  setRenameError,
-  setRenameName,
-  setRenameTarget,
-  setSavePromptError,
-  setShortcutsOpen,
-  shortcutsOpen,
-  tabs,
-  commitChart,
-  newTab,
-  restorePrompt,
-  restoreBusy,
-  restoreProgress,
-  restoreError,
-  cancelRestore,
-  confirmRestore,
-}: Props) {
+export function AppDialogs() {
+  const chart = useChart();
+  const solver = useSolverContext();
+  const shell = useShellUiContext();
+  const {
+    activeTab,
+    persons,
+    selectedId,
+    commitChart,
+    newTab,
+    linkTarget,
+    addChildOfCouple,
+    addChildOfSingleParent,
+    cancelLink,
+    linkPartner,
+  } = chart;
+  const { displayedEngine } = solver;
+  const {
+    genomics,
+    importOpen,
+    setImportOpen,
+    paletteOpen,
+    setPaletteOpen,
+    paletteCommands,
+    shortcutsOpen,
+    setShortcutsOpen,
+    quickAddOpen,
+    setQuickAddOpen,
+    notice,
+    setNotice,
+    pendingAction,
+    setPendingAction,
+    renameError,
+    renameName,
+    renameFamily,
+    renameTarget,
+    setRenameError,
+    setRenameName,
+    setRenameTarget,
+    savePromptError,
+    setSavePromptError,
+    saveTabAsFamily,
+    tabs,
+    restorePrompt,
+    restoreBusy,
+    restoreProgress,
+    restoreError,
+    cancelRestore,
+    confirmRestore,
+  } = shell;
+
   const linkPeople = linkTarget
     ? {
         a: persons.find((p) => p.id === linkTarget.a) ?? null,

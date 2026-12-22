@@ -15,6 +15,7 @@ import {
   toPedigreeFile,
 } from '../utils/export';
 import { parsePed } from '../utils/ped';
+import { shareUrlForChart } from '../utils/shareUrl';
 import { importTooLarge } from '../utils/importSize';
 import type { ChartState, FamilyTab } from '../utils/tabs';
 import type { SavedFamily } from '../utils/families';
@@ -283,6 +284,32 @@ export function useChartFiles({
     setExportOpen(false);
   };
 
+  /** Encode the chart into a shareable hash URL and copy it to the clipboard. */
+  const shareLink = async () => {
+    setExportOpen(false);
+    try {
+      const base = `${window.location.origin}${window.location.pathname}`;
+      const url = await shareUrlForChart(base, persons, config, couples);
+      if (!url) {
+        setNotice({
+          text: 'This chart is too large for a share link (8 KB cap). Use Export → Pedigree JSON instead.',
+          kind: 'error',
+        });
+        return;
+      }
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('The clipboard is unavailable in this browser; export the JSON file instead.');
+      }
+      await navigator.clipboard.writeText(url);
+      setNotice({ text: 'Share link copied to the clipboard.', kind: 'ok' });
+    } catch (error) {
+      setNotice({
+        text: error instanceof Error ? error.message : 'The share link could not be copied.',
+        kind: 'error',
+      });
+    }
+  };
+
   /** Run an export command and return focus to the trigger the menu unmounted. */
   const runExport = (action: () => void) => {
     try {
@@ -305,6 +332,7 @@ export function useChartFiles({
     exportSvgFile,
     exportPngFile,
     exportPedFile,
+    shareLink,
     runExport,
   };
 }

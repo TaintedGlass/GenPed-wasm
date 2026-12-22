@@ -6,9 +6,10 @@ import type {
   Person,
   SolverConfig,
 } from '../../types/genetics';
-import { topGenotype } from '../../types/genetics';
+import { DEFAULT_CONFIG, topGenotype, phenotypeLabel } from '../../types/genetics';
 import { phenotypeAdvisor, ADVISOR_MAX_SCORED, type PhenotypeSuggestion } from '../../engine/advisor';
 import { formatPercent } from '../../utils/percent';
+import { formatProbability } from '../../utils/probability';
 import {
   genotypeSummary,
   MODE_META,
@@ -32,6 +33,8 @@ interface Props {
   onFocusMode: (mode: InheritanceMode) => void;
   /** Select a person without throwing the reader out of this rail. */
   selectPerson: (id: string) => void;
+  /** Jump to the Settings rail from the active-assumptions strip. */
+  onOpenSettings?: () => void;
 }
 
 /**
@@ -54,6 +57,7 @@ export function ModelsRail({
   markerEvidence,
   onFocusMode,
   selectPerson,
+  onOpenSettings,
 }: Props) {
   /**
    * Whether the focused mode's deep readout is open. The mode rows stay
@@ -219,6 +223,34 @@ export function ModelsRail({
       0,
     ) ?? 0;
 
+  const assumptionPills: string[] = [];
+  if (config.penetrance !== DEFAULT_CONFIG.penetrance) {
+    assumptionPills.push(`Penetrance ${formatProbability(config.penetrance)}`);
+  }
+  if (config.phenocopy_rate !== DEFAULT_CONFIG.phenocopy_rate) {
+    assumptionPills.push(`Phenocopy ${formatProbability(config.phenocopy_rate)}`);
+  }
+  if (config.de_novo_rate !== DEFAULT_CONFIG.de_novo_rate) {
+    assumptionPills.push(`De novo ${formatProbability(config.de_novo_rate)}`);
+  }
+  if (config.allele_freq_q !== DEFAULT_CONFIG.allele_freq_q) {
+    assumptionPills.push(`q ${formatProbability(config.allele_freq_q)}`);
+  }
+  if (config.founder_inbreeding !== DEFAULT_CONFIG.founder_inbreeding) {
+    assumptionPills.push(
+      config.founder_inbreeding === null
+        ? 'Founder F off'
+        : `Founder F ${Number(config.founder_inbreeding.toFixed(4))}`,
+    );
+  }
+
+  const stepPredictionTarget = (delta: number) => {
+    if (!selected || persons.length === 0) return;
+    const index = persons.findIndex((person) => person.id === selected.id);
+    const next = persons[(Math.max(0, index) + delta + persons.length) % persons.length];
+    if (next) selectPerson(next.id);
+  };
+
   return (
     <>
       {persons.length === 0 && (
@@ -242,20 +274,42 @@ export function ModelsRail({
             {selected ? `${selected.label} · 6 models` : '6 models · whole pedigree'}
           </span>
         </div>
-        <p className="panel-lede" aria-live="polite">
-          {focusedMode && selected
-            ? `Pedigree evidence for ${meta?.name}: target ${selected.label}; parents contribute inheritance information; affected and unaffected children provide phenotype evidence.`
-            : `Choose a person and inheritance model to inspect family evidence.`}
-        </p>
-        <h3 className="analysis-layer-title">Family inheritance analysis</h3>
-        <p className="footnote">
-          The percentage beside each model is its posterior share of the pedigree
-          evidence (equal priors), not a disease probability. Compatible means recorded
-          phenotypes and markers do not contradict the model.
-          {hasEvidence && toppedPosterior > 0 && posteriorTied
-            ? ' No model leads: the posteriors tie within rounding.'
-            : ''}
-        </p>
+        {assumptionPills.length > 0 && (
+          <div className="assumption-strip" role="status" aria-label="Active assumptions">
+            <span className="assumption-label">Assumptions</span>
+            {assumptionPills.map((pill) => (
+              <span key={pill} className="assumption-pill">
+                {pill}
+              </span>
+            ))}
+            {onOpenSettings && (
+              <button type="button" className="text-button" onClick={onOpenSettings}>
+                Edit
+              </button>
+            )}
+          </div>
+        )}
+        <div className="models-summary" aria-live="polite">
+          <span>Posterior share with equal priors · not a disease probability.</span>
+          <details className="models-info">
+            <summary aria-label="About model posteriors">?</summary>
+            <div className="models-info-panel">
+              <p>
+                {focusedMode && selected
+                  ? `Pedigree evidence for ${meta?.name}: target ${selected.label}; parents contribute inheritance information; affected and unaffected children provide phenotype evidence.`
+                  : 'Choose a person and inheritance model to inspect family evidence.'}
+              </p>
+              <p>
+                The percentage beside each model is its posterior share of the pedigree
+                evidence (equal priors), not a disease probability. Compatible means recorded
+                phenotypes and markers do not contradict the model.
+                {hasEvidence && toppedPosterior > 0 && posteriorTied
+                  ? ' No model leads: the posteriors tie within rounding.'
+                  : ''}
+              </p>
+            </div>
+          </details>
+        </div>
         <ul className="mode-list">
           {orderedModes.map((mode) => {
             // A stale or renamed solver mode must degrade to its raw id, not
@@ -346,10 +400,34 @@ export function ModelsRail({
         {selected ? (
           <div className="individual-selector" role="group" aria-label="Select prediction target">
             <span>Prediction target</span>
-            <div className="individual-options">
-              {persons.map((person) => (
-                <button key={person.id} type="button" className={`small-button ${person.id === selected.id ? 'is-active' : ''}`} aria-pressed={person.id === selected.id} onClick={() => selectPerson(person.id)}>{person.label}</button>
-              ))}
+            <div className="individual-selector-row">
+              <button
+                type="button"
+                className="small-button"
+                aria-label="Previous prediction target"
+                onClick={() => stepPredictionTarget(-1)}
+              >
+                Prev
+              </button>
+              <select
+                aria-label="Select prediction target"
+                value={selected.id}
+                onChange={(event) => selectPerson(event.target.value)}
+              >
+                {persons.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.label} — {person.sex} · {phenotypeLabel(person)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="small-button"
+                aria-label="Next prediction target"
+                onClick={() => stepPredictionTarget(1)}
+              >
+                Next
+              </button>
             </div>
           </div>
         ) : <p className="empty-note">Select a person in the pedigree to view genotype predictions.</p>}

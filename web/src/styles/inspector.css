@@ -1,0 +1,1296 @@
+/* ---------- Inspector ---------- */
+
+/* The analysis column: the scrolling inspector above, the chart's note pinned
+   at its foot. */
+.inspector-column {
+  grid-area: inspector;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--paper);
+  border-left: 1px solid var(--line);
+}
+
+.inspector {
+  flex: 1 1 auto;
+  background: var(--paper);
+  overflow-y: auto;
+  /* The last panel ends flush against the footer without this. */
+  padding-bottom: var(--sp-6);
+  min-height: 0;
+  scrollbar-color: var(--line-strong) transparent;
+  scroll-padding-top: var(--rail-head-h);
+  /* Absolutely positioned helpers inside (the visually-hidden file input)
+     otherwise resolve against the initial containing block, add their
+     overflow to the document, and let the whole shell scroll. */
+  position: relative;
+}
+
+.inspector-case-note {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+  background: var(--paper);
+}
+
+.panel {
+  padding: var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.panel-head {
+  margin-bottom: var(--sp-3);
+  /* Heads ride along inside the scrolling inspector, so a heading never
+     scrolls away from the rows it labels. They stick BELOW the sticky
+     rail-head, not at top:0 where it would slide under it and be occluded
+     whole while scrolling. */
+  position: sticky;
+  top: var(--rail-head-h);
+  z-index: var(--z-panel-head);
+  padding: 2px 0 8px;
+  background: var(--paper);
+}
+
+/* A section head is a heading, not a tracked micro-label. It takes the
+   section step of the ramp (--fs-lg), one below a case or dialog title. */
+.panel-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  line-height: var(--lh-lg);
+  color: var(--ink);
+}
+
+.panel-note {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  letter-spacing: var(--track-label);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mode-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+/* One column set for all six rows: code, name, verdict column. The bar spans
+   the whole row on its own line, so the six bars share one scale and a long
+   status chip can never shorten one of them. */
+.mode-row {
+  display: grid;
+  /* The compact matrix layout used at every width: code, name, a 24px status
+     icon and the posterior share. All six rows then fit the 372px rail at
+     1440x900 without pushing the row into a second line; the status label
+     stays in the accessibility tree and the tooltip when the chip collapses. */
+  grid-template-columns: 24px minmax(120px, 1fr) 24px 40px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: var(--sp-2);
+  row-gap: 0;
+  width: 100%;
+  padding: 3px var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+}
+
+
+/* The verdict (icon) and the posterior share the tail columns, side by side,
+   so the row keeps one line even when a model name wraps. */
+.mode-tail {
+  grid-column: 3 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: 24px 40px;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+.mode-tail .status {
+  position: relative;
+  justify-content: center;
+  width: 24px;
+  padding: 2px 4px;
+}
+
+/* The no-evidence chip has no icon of its own, so a clipped label would leave
+   an empty 24px pill. The dash is its visible mark; the label below stays for
+   screen readers and the tooltip. */
+.mode-tail .status-neutral::before {
+  content: '\2013';
+  font-family: var(--mono);
+  line-height: var(--lh-xs);
+}
+
+/* The status label is visually-hidden in the matrix row (the icon shape and
+   colour plus the tooltip carry it visually; screen readers still read it). */
+.mode-tail .status-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.mode-tail .status {
+  justify-self: end;
+}
+
+.mode-posterior {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.mode-posterior-label {
+  display: none;
+}
+
+.mode-posterior-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: var(--r-xs);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.mode-posterior-bar > span {
+  display: block;
+  border-radius: inherit;
+  height: 100%;
+  /* A fill has to read against the --line track: --line-strong was 1.33:1
+     there, --ink-soft clears 5.9:1 in both themes. */
+  background: var(--ink-soft);
+  /* The width snap is deliberate: it is a value change, not a layout tween. */
+  transition: none;
+}
+
+.mode-posterior-bar > span.is-leading {
+  background: var(--accent);
+}
+
+.mode-row:hover {
+  background: var(--panel);
+}
+
+.mode-row.is-focused {
+  background: var(--paper);
+  border-color: var(--line-control);
+}
+
+.mode-code {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.mode-row.is-focused .mode-code {
+  color: var(--accent);
+}
+
+.mode-body {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.mode-name {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  letter-spacing: var(--track);
+  color: var(--ink);
+  min-width: 0;
+  /* A long model name wraps rather than ellipsizing: it is the row's content,
+     and a professor should not have to hover to read it. */
+  overflow-wrap: break-word;
+}
+
+.mode-example {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  min-width: 0;
+  /* One line per row: the disease examples are a hover/focus reveal, not a
+     third of the panel's height. The full string is in the row's title. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The row being read gets two lines of its disease examples instead of one:
+   the focused card is the one a reader is inspecting, and a clipped disease
+   list there ("Huntington disease · Marfan...") hides the very examples the
+   reveal exists for. Hover-only rows stay single-line. */
+.mode-row.is-focused .mode-example {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+}
+
+.mode-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1);
+  row-gap: 2px;
+  min-width: 0;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+.mode-person-name {
+  color: var(--accent);
+  font-weight: 600;
+  flex: none;
+}
+
+/* The per-person genotype line belongs to the row being read, not to all six
+   at once: showing it everywhere doubled the matrix height and buried the
+   panels below it. */
+.mode-row:not(.is-focused) .mode-person {
+  display: none;
+}
+
+/* Same for the disease examples: one line on the focused row (or on hover or
+   keyboard focus), nothing on the five others. Full text stays in the row's
+   title. */
+.mode-row:not(.is-focused):not(:hover):not(:focus-visible) .mode-example {
+  display: none;
+}
+
+/* Never ellipsize a genotype probability: the numbers are the readout, so the
+   line wraps inside the row instead of clipping ("99.6..." was the defect). */
+.mode-person-genotype {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.mode-person.is-conflict .mode-person-genotype {
+  color: var(--alert);
+}
+
+.mode-person .tag {
+  flex: none;
+}
+
+.person-readout {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.person-readout-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+.person-genotypes {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink);
+  text-align: right;
+}
+
+.person-genotypes.is-empty {
+  color: var(--alert);
+}
+
+.person-risk-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-1);
+  margin-top: 8px;
+}
+
+.person-risk-grid > span {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  letter-spacing: var(--track-label);
+}
+
+.person-risk-grid strong {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: var(--track);
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  padding: 2px 4px;
+  border: 1px solid;
+  border-radius: var(--r-xs);
+  white-space: nowrap;
+}
+
+.status-Compatible {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: var(--accent-line);
+}
+
+.status-RuledOut {
+  color: var(--alert);
+  background: var(--alert-soft);
+  border-color: var(--alert-line);
+}
+
+.status-PossibleWithIncompletePenetranceOrDeNovo {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+}
+
+/* No verdict was reached, so this is deliberately neutral: neither good news
+   nor a rule-out. The dotted border says the answer is incomplete. */
+.status-TooComplex {
+  color: var(--ink-soft);
+  background: var(--panel);
+  border-color: var(--line);
+  border-style: dotted;
+}
+
+.mode-detail {
+  margin-top: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: var(--sp-4);
+}
+
+.status-border-Compatible {
+  border-top-color: var(--ok);
+}
+
+.status-border-RuledOut {
+  border-top-color: var(--alert);
+}
+
+.status-border-PossibleWithIncompletePenetranceOrDeNovo {
+  border-top-color: var(--warn);
+}
+
+.status-border-TooComplex {
+  border-top-color: var(--muted);
+}
+
+.mode-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: 4px;
+}
+
+.mode-detail-head h3 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: var(--track);
+  line-height: var(--lh-sm);
+}
+
+.mode-explanation {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.posterior-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.posterior-readout strong {
+  font-family: var(--mono);
+  /* A data value, not a heading: it keeps its 17px even though the section
+     heading above it is now smaller. */
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: var(--track);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-lede {
+  margin: 8px 0 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.individual-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.individual-list-head,
+.individual-row {
+  display: grid;
+  /* Two columns that can actually shrink: the person name and the genotype
+     text. The probability bar used to be a third fixed column, but in the
+     340px rail (308px of content after padding) the 96px floor + 64px floor
+     + gaps left the fr track at 15px: the genotype text spilled over the
+     bar, and the bar read as a rule struck through it. The bar now spans
+     line two under the text, so no track has a floor to defend. */
+  grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
+  column-gap: var(--sp-3);
+  align-items: start;
+}
+
+.individual-list-head {
+  padding-bottom: 8px;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+.individual-list-head .individual-head-probability {
+  grid-column: 1 / -1;
+}
+
+.individual-row {
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--line);
+  transition: background-color 120ms var(--ease);
+}
+
+.individual-row:last-child {
+  border-bottom: none;
+}
+
+.individual-row .tag {
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.individual-row .individual-genotype {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+.genotype-fact {
+  white-space: nowrap;
+}
+
+.genotype-fact + .genotype-fact::before {
+  content: '·';
+  margin: 0 8px;
+  color: var(--muted);
+}
+
+.genotype-fact .genotype-allele {
+  margin-right: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.individual-row .individual-prob {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.individual-bar {
+  display: flex;
+  height: 4px;
+  border-radius: var(--r-xs);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.individual-bar .bar-fill {
+  display: block;
+  height: 100%;
+}
+
+.individual-bar .bar-fill.is-plain {
+  background: var(--ink-soft);
+}
+
+.individual-bar .bar-fill.is-carrier {
+  background: var(--accent);
+}
+
+.individual-bar .bar-fill.is-risk {
+  background: var(--alert);
+}
+
+.individual-bar .bar-fill.is-none {
+  background: var(--line);
+}
+
+.individual-row:hover {
+  background: var(--panel);
+}
+
+.individual-row.is-selected {
+  background: var(--accent-soft);
+}
+
+.individual-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.individual-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-xs);
+}
+
+.individual-label {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--ink);
+  flex: 0 0 auto;
+}
+
+.evidence-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-top: 4px;
+}
+
+.individual-row .evidence-strip {
+  grid-column: 1 / -1;
+}
+
+.evidence-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 14px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: var(--lh-xs);
+}
+
+.evidence-chip.is-plain {
+  border-color: var(--line-control);
+  color: var(--ink-soft);
+}
+
+.evidence-chip.is-carrier {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.evidence-chip.is-risk {
+  border-color: var(--alert);
+  background: var(--alert-soft);
+  color: var(--alert);
+}
+
+.evidence-chip.is-none {
+  border-style: solid;
+  color: var(--muted);
+}
+
+.genotype-fact.is-none {
+  color: var(--muted);
+}
+
+@media (max-width: 460px) {
+  .individual-list-head,
+  .individual-row {
+    grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
+    column-gap: var(--sp-2);
+  }
+  .individual-bar {
+    height: 3px;
+  }
+}
+
+.partner-select {
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.conflict-line {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+.conflict-label {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--alert);
+  margin-bottom: 4px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.conflict-chip {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  border: 1px solid var(--alert-line);
+  background: var(--alert-soft);
+  color: var(--alert);
+  padding: 2px 8px;
+  border-radius: var(--r-xs);
+}
+
+.conflict-chip:hover {
+  background: var(--alert);
+  color: var(--paper);
+  border-color: var(--alert);
+}
+
+.inline-warn {
+  margin: 8px 0 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--warn);
+}
+
+/* One empty-state pattern: a quiet bordered card with muted copy, sitting at
+   the top of the region it explains (canvas, Inspector panel, saved-chart
+   rail). The canvas card centres horizontally within the drawing area; the
+   rail cards follow their headings at the same 16px gap instead of floating
+   mid-column. */
+.empty-state,
+p.empty-note {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--muted);
+}
+
+/* The palette's "Nothing matches" row is a message, not a card: the shared
+   panel-empty box made it read as a disabled input inside the command list.
+   It is an li, so the card above is scoped to the p form the rails use. */
+.empty-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+}
+
+.genotype-block {
+  margin-top: 12px;
+}
+
+.person-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.person-chip {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  padding: 2px 8px;
+}
+
+.posterior-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.posterior-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.genotype-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.posterior-value {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.tag {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  padding: 2px 4px;
+  border: 1px solid;
+  border-radius: var(--r-xs);
+}
+
+.tag-risk {
+  color: var(--alert);
+  border-color: var(--alert-line);
+  background: var(--alert-soft);
+}
+
+.tag-carrier {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.bar {
+  height: 8px;
+  margin-top: 8px;
+  border-radius: var(--r-xs);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  /* The width snap is deliberate: it is a value change, not a layout tween. */
+  transition: none;
+}
+
+.bar-fill.is-risk {
+  background: var(--alert);
+}
+
+.bar-fill.is-carrier {
+  background: var(--accent);
+}
+
+.risk-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.risk-readout strong {
+  font-family: var(--mono);
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: var(--track);
+  font-variant-numeric: tabular-nums;
+}
+
+.offspring-block {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.offspring-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.offspring-head h3 {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: var(--lh-sm);
+}
+
+.risk-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.risk-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 4px 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+}
+
+.risk-table thead th {
+  border-bottom: 1px solid var(--line);
+}
+
+.risk-table td {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  padding: 4px 0;
+  color: var(--ink);
+}
+
+.footnote {
+  margin: 8px 0 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.slider-row {
+  display: grid;
+  gap: var(--sp-1);
+  margin-top: 12px;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink);
+}
+
+.slider-head output {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.slider-value .probability-input {
+  width: 88px;
+  min-height: 24px;
+  padding: 2px 5px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  text-align: right;
+}
+
+.slider-row input[type="range"] {
+  width: 100%;
+  /* A 24px track, so the slider is a real target rather than a hairline. */
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  background: transparent;
+}
+
+.slider-row input[type="number"]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.slider-hint {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.editor {
+  margin-top: 12px;
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.field {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+.field > span {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  padding: var(--sp-2);
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 92px;
+  font-family: var(--mono);
+  line-height: var(--lh-sm);
+}
+
+.field select {
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.field input:hover,
+.field select:hover,
+.field textarea:hover {
+  border-color: var(--ink-soft);
+}
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  overflow: visible;
+}
+
+.segmented button {
+  flex: 1 1 auto;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  padding: 8px 4px;
+  min-height: 24px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+.segmented button:last-child {
+  border-right: 0;
+}
+
+.segmented button:hover {
+  background: var(--accent-soft);
+}
+
+/* Selection, not a primary action: a solid accent fill reads as "click me to
+   submit". Soft fill plus an inset rule says "this one is chosen". */
+.segmented button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.toggle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-1);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 28px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  padding: 4px 8px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  user-select: none;
+}
+
+.check:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.check input {
+  accent-color: var(--accent);
+  margin: 0;
+  /* The label around it is the real hit target, but the box itself should
+     still be grabbable rather than a 13px speck. */
+  width: 16px;
+  height: 16px;
+}
+
+.relationship-block {
+  display: grid;
+  gap: var(--sp-2);
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.relationship-title {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.relation-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+
+/* The twin row's right half holds a select whose closed value is a full
+   sentence ("Choose a sibling…", "MZ · one shared genotype"), unlike the
+   short mother/father names on an even split. The wider second column keeps
+   that text inside the 340px inspector without shortening the copy. */
+.twin-field .relation-grid {
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+
+.partner-field {
+  gap: var(--sp-1);
+}
+
+.relation-empty {
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.partner-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.partner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 4px 4px 4px 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink);
+}
+
+.partner-sex {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.partner-remove {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+}
+
+.partner-remove:hover {
+  background: var(--alert-soft);
+  color: var(--alert);
+}
+
+.link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-1);
+}
+
+.link-row select {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  cursor: pointer;
+}
+
+.relation-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+/* The add-relative actions pin to the foot of the scrolling inspector on
+   desktop: at a 900px window the person form is taller than the rail, and the
+   two buttons used to be sliced by the scroll fold. Below 841 the inspector is
+   not a scroll column (the page is), so they stay in normal flow. */
+@media (min-width: 841px) {
+  .editor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-panel-head);
+    margin-inline: calc(var(--sp-4) * -1);
+    padding: var(--sp-2) var(--sp-4);
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+  }
+}

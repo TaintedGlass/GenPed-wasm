@@ -16,7 +16,9 @@ import {
   type SolverBackend,
 } from '../wasm/engine';
 import { clearSolveFailure, isReportStale, markSolveFailed, NO_SOLVE_FAILURE } from '../utils/solveDisplay';
+import { modeFactsFromStatus } from '../utils/modeStatus';
 import { EMPTY_REPORT } from './report';
+import type { ModeReport } from '../types/genetics';
 
 interface Options {
   activeTabId: string | null;
@@ -26,6 +28,72 @@ interface Options {
   evidence: DeclaredEvidence;
   selectedId: string | null;
   targetPartnerId: string | null;
+}
+
+/** Pedigrees at or above this size paint a lean summary before the full report. */
+export const LEAN_FIRST_THRESHOLD = 20;
+
+/**
+ * Merge a lean summary into a report (a full one for the same chart, or an
+ * empty skeleton on the first solve). Only the verdict facts, likelihoods,
+ * model posterior and focused carrier risk move; all other sections stay from
+ * the last full report and are filled in when the full solve lands.
+ */
+export function mergeLeanReport(base: AnalysisReport, update: LeanUpdate): AnalysisReport {
+  const existing = new Map(base.modes.map((mode) => [mode.mode, mode]));
+  const modes: ModeReport[] = update.modes.map((summary) => {
+    const old = existing.get(summary.mode);
+    const facts = modeFactsFromStatus(
+      summary.status,
+      old ?? { tooComplex: false, strictFeasible: false, currentFeasible: false },
+    );
+    const next: ModeReport = old
+      ? { ...old, ...facts, logLikelihood: summary.logLikelihood }
+      : {
+          mode: summary.mode,
+          ...facts,
+          conflicts: [],
+          explanation: '',
+          validAssignments: 0,
+          truncated: false,
+          logLikelihood: summary.logLikelihood,
+          individuals: [],
+          target: null,
+          couple: null,
+        };
+    const risk = summary.carrierRisk;
+    if (risk != null && update.targetId) {
+      if (next.target?.id === update.targetId) {
+        next.target = { ...next.target, carrierRisk: risk };
+      }
+      if (next.individuals.some((person) => person.id === update.targetId)) {
+        next.individuals = next.individuals.map((person) =>
+          person.id === update.targetId ? { ...person, carrierRisk: risk } : person,
+        );
+      }
+    }
+    return next;
+  });
+
+  let maxLog = Number.NEGATIVE_INFINITY;
+  for (const mode of modes) {
+    if (mode.currentFeasible && Number.isFinite(mode.logLikelihood) && mode.logLikelihood > maxLog) {
+      maxLog = mode.logLikelihood;
+    }
+  }
+  const scaled = modes.map((mode) => ({
+    mode: mode.mode,
+    weight:
+      mode.currentFeasible && Number.isFinite(mode.logLikelihood)
+        ? Math.exp(mode.logLikelihood - maxLog)
+        : 0,
+  }));
+  const total = scaled.reduce((sum, entry) => sum + entry.weight, 0);
+  const modelPosterior = scaled.map((entry) => ({
+    mode: entry.mode,
+    weight: total > 0 ? entry.weight / total : 0,
+  }));
+  return { ...base, modes, modelPosterior };
 }
 
 /**
@@ -234,7 +302,9 @@ export function useSolver({
     const configOnly =
       previous !== null && previous.structure === structureKey && previous.config !== configKey;
     const leanEligible =
-      configOnly && persons.length >= WORKER_THRESHOLD && typeof Worker !== 'undefined';
+      persons.length >= LEAN_FIRST_THRESHOLD &&
+      typeof Worker !== 'undefined' &&
+      !textOnly;
 
     if (shownRef.current === selectionHash) {
       // A solve for another tab may still have the spinner on; this tab needs
@@ -346,26 +416,15 @@ export function useSolver({
     const applyLean = (update: LeanUpdate) => {
       if (cancelled || seq !== leanSeqRef.current) return;
       setReportState((current) => {
-        if (current.tabId !== activeTabId) return current;
-        const modes = current.report.modes.map((mode) => {
-          const summary = update.modes.find((entry) => entry.mode === mode.mode);
-          if (!summary) return mode;
-          const nextMode = {
-            ...mode,
-            status: summary.status,
-            logLikelihood: summary.logLikelihood,
-          };
-          const risk = summary.carrierRisk;
-          if (risk == null || update.targetId == null) return nextMode;
-          if (nextMode.target?.id === update.targetId) {
-            nextMode.target = { ...nextMode.target, carrierRisk: risk };
-          }
-          nextMode.individuals = nextMode.individuals.map((person) =>
-            person.id === update.targetId ? { ...person, carrierRisk: risk } : person,
-          );
-          return nextMode;
-        });
-        return { ...current, report: { ...current.report, modes } };
+        const sameTab = current.tabId === activeTabId;
+        const report = mergeLeanReport(sameTab ? current.report : EMPTY_REPORT, update);
+        return {
+          ...current,
+          tabId: activeTabId,
+          report,
+          ...(sameTab ? {} : { selectedId: null, targetPartnerId: null }),
+          engine: update.engine,
+        };
       });
     };
 
@@ -458,7 +517,10 @@ export function useSolver({
       }
       // The pull has settled when no new value has arrived for a moment; then
       // the full report catches up with everything the summary does not carry.
-      settle = window.setTimeout(solveBase, textOnly ? 300 : 250);
+      settle = window.setTimeout(
+        solveBase,
+        configOnly ? (textOnly ? 300 : 250) : 60,
+      );
     } else {
       settle = window.setTimeout(solveBase, textOnly ? 250 : 0);
     }

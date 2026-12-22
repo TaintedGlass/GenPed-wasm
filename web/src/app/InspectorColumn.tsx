@@ -1,80 +1,41 @@
-import { DEFAULT_PRESET, PRESETS, type Preset } from '../engine/presets';
+import { DEFAULT_PRESET, PRESETS } from '../engine/presets';
 import { Inspector } from '../components/Inspector';
 import { GenomicPanel } from '../components/GenomicPanel';
-import type { Workspace } from '../components/WorkspaceNav';
-import type { GenomicsApi } from '../genomics/useGenomics';
-import type { DeclaredEvidence } from '../genomics/declaredEvidence';
-import type {
-  AnalysisReport,
-  InheritanceMode,
-  Person,
-  SolverConfig,
-  TwinZygosity,
-} from '../types/genetics';
-import type { FamilyTab } from '../utils/tabs';
 import { configHistoryKey } from './history';
-import type { TabPatch } from './useChartEdits';
-
-interface Props {
-  selected: Person | null;
-  persons: Person[];
-  couples: string[];
-  report: AnalysisReport;
-  reportMatchesSelection: boolean;
-  reportIsStale: boolean;
-  focusedMode: InheritanceMode;
-  config: SolverConfig;
-  evidence: DeclaredEvidence;
-  targetPartnerId: string | null;
-  setTargetPartnerId: (value: string | null) => void;
-  activeTabId: string | null;
-  patchTab: (tabId: string, patch: TabPatch) => void;
-  commitChart: (patch: TabPatch, options?: { key?: string }) => void;
-  activeTab: FamilyTab | null;
-  workspace: Workspace;
-  genomics: GenomicsApi;
-  setImportOpen: (value: boolean) => void;
-  updatePerson: (id: string, patch: Partial<Person>, key?: string) => string | null;
-  deletePerson: (id: string) => void;
-  addPartner: () => void;
-  addChild: () => void;
-  linkPartner: (a: string, b: string) => void;
-  unlinkPartner: (a: string, b: string) => void;
-  linkTwin: (a: string, b: string, zygosity: TwinZygosity) => void;
-  unlinkTwin: (a: string, b: string) => void;
-  activePreset: Preset | null;
-}
+import { useChart } from './context/ChartContext';
+import { useSolverContext } from './context/SolverContext';
+import { useShellUiContext } from './context/ShellUiContext';
 
 /** The analysis rail: the Inspector sections, the genomic slot and the case note. */
-export function InspectorColumn({
-  selected,
-  persons,
-  couples,
-  report,
-  reportMatchesSelection,
-  reportIsStale,
-  focusedMode,
-  config,
-  evidence,
-  targetPartnerId,
-  setTargetPartnerId,
-  activeTabId,
-  patchTab,
-  commitChart,
-  activeTab,
-  workspace,
-  genomics,
-  setImportOpen,
-  updatePerson,
-  deletePerson,
-  addPartner,
-  addChild,
-  linkPartner,
-  unlinkPartner,
-  linkTwin,
-  unlinkTwin,
-  activePreset,
-}: Props) {
+export function InspectorColumn() {
+  const chart = useChart();
+  const solver = useSolverContext();
+  const shell = useShellUiContext();
+  const {
+    selected,
+    persons,
+    couples,
+    config,
+    focusedMode,
+    targetPartnerId,
+    setTargetPartnerId,
+    activeTabId,
+    patchTab,
+    commitChart,
+    activeTab,
+    activePreset,
+    updatePerson,
+    deletePerson,
+    addPartner,
+    addChild,
+    linkPartner,
+    unlinkPartner,
+    linkTwin,
+    unlinkTwin,
+  } = chart;
+  const { report, reportMatchesSelection, reportIsStale, evidence } = solver;
+  const { workspace, genomics, setImportOpen } = shell;
+
   return (
         <div className="inspector-column">
           <Inspector

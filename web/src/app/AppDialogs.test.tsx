@@ -6,77 +6,105 @@
  * closes it, and a refused save keeps the prompt open with the error instead
  * of dropping the edits.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { emptyChartState, makeTab } from '../utils/tabs';
+import { emptyChartState, makeTab, type FamilyTab } from '../utils/tabs';
 import { AppDialogs } from './AppDialogs';
 import type { PendingAction } from './useShellUi';
+import { ChartContext, type ChartContextValue } from './context/ChartContext';
+import { SolverContext, type SolverContextValue } from './context/SolverContext';
+import { ShellUiContext, type ShellUiContextValue } from './context/ShellUiContext';
+import type { GenomicsApi } from '../genomics/useGenomics';
 
-type DialogProps = Parameters<typeof AppDialogs>[0];
+interface ContextOverrides {
+  chart?: Partial<ChartContextValue>;
+  solver?: Partial<SolverContextValue>;
+  shell?: Partial<ShellUiContextValue>;
+}
 
-function baseProps(overrides: Partial<DialogProps> = {}): DialogProps {
+function contextValues(overrides: ContextOverrides = {}) {
   const tab = { ...makeTab(emptyChartState(), { title: 'One' }), id: 'tab-one' };
-  return {
+  const chart = {
     activeTab: tab,
-    displayedEngine: 'typescript',
+    persons: [],
+    selectedId: null,
+    commitChart: vi.fn(),
+    newTab: vi.fn(),
+    linkTarget: null,
     addChildOfCouple: vi.fn(),
     addChildOfSingleParent: vi.fn(),
     cancelLink: vi.fn(),
-    genomics: {} as DialogProps['genomics'],
-    importOpen: false,
     linkPartner: vi.fn(),
-    linkTarget: null,
-    notice: null,
-    paletteCommands: [],
+    ...overrides.chart,
+  } as unknown as ChartContextValue;
+  const solver = {
+    displayedEngine: 'typescript',
+    ...overrides.solver,
+  } as unknown as SolverContextValue;
+  const shell = {
+    genomics: {} as GenomicsApi,
+    importOpen: false,
+    setImportOpen: vi.fn(),
     paletteOpen: false,
-    pendingAction: null,
-    persons: [],
+    setPaletteOpen: vi.fn(),
+    paletteCommands: [],
+    shortcutsOpen: false,
+    setShortcutsOpen: vi.fn(),
     quickAddOpen: false,
+    setQuickAddOpen: vi.fn(),
+    notice: null,
+    setNotice: vi.fn(),
+    pendingAction: null,
+    setPendingAction: vi.fn(),
     renameError: '',
     renameName: '',
     renameFamily: () => true,
     renameTarget: null,
-    savePromptError: null,
-    saveTabAsFamily: () => ({ kind: 'refused', refusal: 'storage' }),
-    selectedId: null,
-    setImportOpen: vi.fn(),
-    setNotice: vi.fn(),
-    setPaletteOpen: vi.fn(),
-    setPendingAction: vi.fn(),
-    setQuickAddOpen: vi.fn(),
     setRenameError: vi.fn(),
     setRenameName: vi.fn(),
     setRenameTarget: vi.fn(),
+    savePromptError: null,
     setSavePromptError: vi.fn(),
-    setShortcutsOpen: vi.fn(),
-    shortcutsOpen: false,
+    saveTabAsFamily: () => ({ kind: 'refused', refusal: 'storage' }),
     tabs: [tab],
-    commitChart: vi.fn(),
-    newTab: vi.fn(),
     restorePrompt: null,
     restoreBusy: false,
     restoreProgress: null,
     restoreError: null,
     cancelRestore: vi.fn(),
     confirmRestore: vi.fn(),
-    ...overrides,
-  };
+    ...overrides.shell,
+  } as unknown as ShellUiContextValue;
+  return { tab, chart, solver, shell };
 }
 
-const refusedSave: DialogProps['saveTabAsFamily'] = () => ({
-  kind: 'refused',
-  refusal: 'storage',
-});
+function Providers({
+  values,
+  children,
+}: {
+  values: ReturnType<typeof contextValues>;
+  children: ReactNode;
+}) {
+  return (
+    <ChartContext.Provider value={values.chart}>
+      <SolverContext.Provider value={values.solver}>
+        <ShellUiContext.Provider value={values.shell}>{children}</ShellUiContext.Provider>
+      </SolverContext.Provider>
+    </ChartContext.Provider>
+  );
+}
+
+const refusedSave = () => ({ kind: 'refused' as const, refusal: 'storage' as const });
 
 /** A one-tab shell whose pending action closes that tab, like a real tab close. */
 function SavePromptHarness({
   saveTabAsFamily = refusedSave,
 }: {
-  saveTabAsFamily?: DialogProps['saveTabAsFamily'];
+  saveTabAsFamily?: ShellUiContextValue['saveTabAsFamily'];
 } = {}) {
-  const [tabs, setTabs] = useState(() => [
+  const [tabs, setTabs] = useState<FamilyTab[]>(() => [
     { ...makeTab(emptyChartState(), { title: 'One' }), id: 'tab-one' },
   ]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>({
@@ -85,20 +113,23 @@ function SavePromptHarness({
     run: () => setTabs((current) => current.filter((tab) => tab.id !== 'tab-one')),
   });
   const [savePromptError, setSavePromptError] = useState<string | null>(null);
+  const values = contextValues({
+    chart: { activeTab: tabs[0] ?? null },
+    shell: {
+      tabs,
+      pendingAction,
+      savePromptError,
+      setPendingAction,
+      setSavePromptError,
+      saveTabAsFamily,
+    },
+  });
   return (
     <>
       <p data-testid="tab-count">{`tabs: ${tabs.length}`}</p>
-      <AppDialogs
-        {...baseProps({
-          activeTab: tabs[0] ?? null,
-          tabs,
-          pendingAction,
-          savePromptError,
-          setPendingAction,
-          setSavePromptError,
-          saveTabAsFamily,
-        })}
-      />
+      <Providers values={values}>
+        <AppDialogs />
+      </Providers>
     </>
   );
 }

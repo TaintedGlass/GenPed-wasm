@@ -1,0 +1,60 @@
+/* --- The theme menu -------------------------------------------------------- */
+
+.theme-menu-wrap {
+  position: relative;
+}
+
+.theme-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--sp-2));
+  min-width: 168px;
+  display: grid;
+  gap: 2px;
+  padding: var(--sp-1);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--shadow-ink) 50%, transparent),
+    0 1px 0 var(--paper) inset;
+  z-index: var(--z-menu);
+  animation: menu-in 180ms var(--ease);
+}
+
+.theme-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  text-align: left;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.theme-menu button:hover {
+  background: var(--accent-soft);
+}
+
+.theme-menu button[aria-checked='true'] {
+  color: var(--accent);
+}
+
+.theme-check {
+  margin-left: auto;
+}
+
+/* Near the left edge of a 320 phone the menu's right anchor pushes it off
+   screen (it measured x=-9.2). Below 380 anchor it to the trigger's left. */
+@media (max-width: 380px) {
+  .theme-menu {
+    right: auto;
+    left: 0;
+  }
+
+  .family-modal {
+    min-width: 0;
+  }
+}

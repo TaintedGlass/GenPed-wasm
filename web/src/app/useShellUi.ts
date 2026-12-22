@@ -45,7 +45,14 @@ export function useShellUi() {
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [workspace, setWorkspace] = useState<Workspace>('Pedigree');
-  const [canvasHintHidden, setCanvasHintHidden] = useState(false);
+  /** The hint is dismissed once and remembered, so returning users never see it. */
+  const [canvasHintHidden, setCanvasHintHiddenState] = useState(() =>
+    readCanvasHintHidden(),
+  );
+  const setCanvasHintHidden = (value: boolean) => {
+    setCanvasHintHiddenState(value);
+    writeCanvasHintHidden(value);
+  };
   /** Workspaces visited once stay mounted; their chunks load on first visit. */
   const [visitedWorkspaces, setVisitedWorkspaces] = useState<Set<Workspace>>(
     () => new Set<Workspace>(['Pedigree']),
@@ -159,6 +166,30 @@ export function useShellUi() {
 /** The storage key for the saved-chart rail's fold state. */
 export const RAIL_STORAGE_KEY = 'genped.libraryRail';
 
+/** The storage key for the one-time canvas hint dismissal. */
+export const CANVAS_HINT_STORAGE_KEY = 'genped.canvasHint';
+
+export function readCanvasHintHidden(
+  storage: Pick<Storage, 'getItem'> | null = defaultStorage(),
+): boolean {
+  try {
+    return storage?.getItem(CANVAS_HINT_STORAGE_KEY) === 'hidden';
+  } catch {
+    return false;
+  }
+}
+
+export function writeCanvasHintHidden(
+  hidden: boolean,
+  storage: Pick<Storage, 'setItem'> | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem(CANVAS_HINT_STORAGE_KEY, hidden ? 'hidden' : 'shown');
+  } catch {
+    // A refused write only loses the preference on reload.
+  }
+}
+
 /**
  * The user's explicit rail choice, or null when they never toggled it.
  *
@@ -195,16 +226,16 @@ export function writeRailPreference(
  * The saved-chart rail's fold state.
  *
  * Without an explicit choice the rail follows the library: it starts
- * collapsed while nothing is saved, and saving the first chart opens it. Once
- * the user toggles it, the stored choice wins over the count, so a deliberately
- * collapsed rail does not pop open on every save.
+ * collapsed while fewer than two charts are saved, and opens once a second one
+ * arrives. Once the user toggles it, the stored choice wins over the count, so
+ * a deliberately collapsed rail does not pop open on every save.
  *
  * An unreadable library counts as "unknown", not as empty: collapsing would
  * hide the only place that explains what happened.
  */
 export function useLibraryRail(savedCharts: number, unreadable = false) {
   const [preference, setPreference] = useState<boolean | null>(() => readRailPreference());
-  const railCollapsed = preference ?? (savedCharts === 0 && !unreadable);
+  const railCollapsed = preference ?? (savedCharts < 2 && !unreadable);
 
   useEffect(() => {
     if (preference !== null) writeRailPreference(preference);

@@ -9,12 +9,22 @@
  */
 import { at } from './at';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const read = (name: string) => readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8');
-const styles = read('styles.css');
-const genomics = read('genomics.css');
+const readDir = (url: URL): string =>
+  readdirSync(fileURLToPath(url), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => readFileSync(join(fileURLToPath(url), entry.name), 'utf8'))
+    .join('\n');
+
+const styles = readDir(new URL('../styles/', import.meta.url));
+const genomics = readDir(new URL('../styles/genomics/', import.meta.url));
+const tokenSheet = readFileSync(
+  fileURLToPath(new URL('../styles/tokens.css', import.meta.url)),
+  'utf8',
+);
 
 function definedTokens(css: string): Set<string> {
   return new Set(Array.from(css.matchAll(/(--[\w-]+)\s*:/g), (match) => at(match, 1)));
@@ -25,7 +35,7 @@ function usedTokens(css: string): Set<string> {
 }
 
 function rootBlock(): string {
-  const block = /:root\s*\{([^}]*)\}/.exec(styles);
+  const block = /:root\s*\{([^}]*)\}/.exec(tokenSheet);
   if (!block) throw new Error('stylesheet has no :root block');
   return at(block, 1);
 }

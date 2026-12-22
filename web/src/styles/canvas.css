@@ -1,0 +1,510 @@
+/* ---------- Zoom controls ---------- */
+.zoom-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  border: 1px solid var(--line);
+  /* 8px outer against a 4px inner and a 4px inset: the corners stay
+     concentric instead of the nesting flattening to the same 4px. */
+  border-radius: var(--r-sm);
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--shadow-ink) 15%, transparent);
+  z-index: var(--z-canvas);
+}
+
+.zoom-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-control);
+  background: var(--paper);
+  border-radius: var(--r-xs);
+  color: var(--ink-soft);
+  transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.zoom-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.zoom-btn.reset {
+  margin-left: 4px;
+  border-left: 1px solid var(--line-control);
+  padding-left: 4px;
+}
+
+.zoom-level {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  color: var(--ink-soft);
+  min-width: 42px;
+  text-align: center;
+}
+
+.zoom-mode-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* The prompt must not intercept the click that zooms in. */
+  pointer-events: none;
+  z-index: var(--z-canvas-prompt);
+  animation: fadeIn 180ms var(--ease);
+}
+
+.zoom-mode-prompt {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-1);
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 6px 18px -10px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
+  text-align: center;
+}
+
+.zoom-mode-prompt svg {
+  color: var(--accent);
+}
+
+.zoom-mode-prompt p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.zoom-mode-prompt span {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.pedigree-svg.is-zoom-mode {
+  cursor: zoom-in;
+}
+
+/* The sheet pans, so the paper says so: open hand at rest, closed while dragging. */
+
+.pedigree-svg.is-panning {
+  cursor: grabbing;
+}
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn-deep);
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.banner p {
+  margin: 0;
+}
+
+.banner p + p {
+  margin-top: 4px;
+}
+
+/* ---------- Canvas ---------- */
+
+.canvas-frame {
+  position: relative;
+  /* Zero basis + a low floor: the drawing takes whatever height is left after
+     the header, verdict strip and legend, so the footer never falls below the
+     fold on a short desktop viewport. */
+  flex: 1 1 0;
+  min-height: 200px;
+  background-color: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: 0 1px 0 light-dark(var(--paper), transparent) inset;
+}
+
+.pedigree-svg {
+  cursor: grab;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* SVG text takes its size from a presentation attribute (11 for the fixed
+   generation and sex labels, 12 scaled by the render for member labels), so
+   it cannot inherit a paired ramp from a class rule. Pin the two steps the
+   canvas assigns to their own pair; line-height does not lay out SVG text,
+   but an inherited HTML height would still be an off-ramp value. */
+svg text[font-size='11'] {
+  line-height: var(--lh-2xs);
+}
+
+svg text[font-size='12'] {
+  line-height: var(--lh-xs);
+}
+
+.ped-node {
+  cursor: grab;
+}
+
+.ped-node:active {
+  cursor: grabbing;
+}
+
+/* Evidence roles connect selected predictions to pedigree members. */
+.ped-node.has-evidence-role .node-shape {
+  stroke: var(--accent);
+  stroke-width: 2.8;
+}
+.ped-node.is-target .node-shape {
+  stroke: var(--accent);
+  stroke-width: 3.2;
+}
+.ped-node[data-evidence-role*="conflicting"] .node-shape {
+  stroke: var(--alert);
+}
+
+/* A section title inside a panel. It sits one level below the panel's own h2
+   (--fs-md), so it takes the next step down: a heading never grows with depth.
+   The top margin is kept tight (8px): the focused model row now carries a
+   two-line example and a wrapped genotype line, and this rhythm is what keeps
+   the Prediction-target chips inside the first 1440x900 screen. */
+.analysis-layer-title {
+  margin: var(--sp-2) 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: var(--track);
+  line-height: var(--lh-sm);
+}
+.assumption-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+.assumption-label {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.assumption-pill {
+  padding: 2px 5px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-xs);
+  background: var(--warn-soft);
+  color: var(--warn-deep);
+  white-space: nowrap;
+}
+.assumption-strip .text-button {
+  margin-left: auto;
+  padding: 2px 4px;
+}
+.models-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+.models-info {
+  position: relative;
+  flex: 0 0 auto;
+}
+.models-info summary {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: var(--r-circle);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--fs-2xs);
+  font-style: italic;
+  cursor: pointer;
+  list-style: none;
+}
+.models-info summary::-webkit-details-marker {
+  display: none;
+}
+.models-info summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.models-info-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: var(--z-popover);
+  width: min(300px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-sm);
+  box-shadow: 0 8px 20px -14px color-mix(in srgb, var(--shadow-ink) 45%, transparent);
+}
+.models-info-panel p {
+  margin: 0 0 6px;
+}
+.models-info-panel p:last-child {
+  margin-bottom: 0;
+}
+.top-ranked-mode .mode-row {
+  /* A rank marker that costs no layout: the row keeps the same width as the
+     other five, so its bar starts and ends with theirs. */
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.individual-selector {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.individual-selector-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.individual-selector select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+.individual-selector .small-button {
+  padding: 3px 7px;
+}
+.individual-options {
+  display: flex;
+  /* Chips wrap inside the inspector instead of running under its right edge,
+     and the strip keeps a bounded height so 119 people cannot become ten lines:
+     two-odd rows are visible and the rest scroll vertically. */
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: var(--sp-1);
+  max-height: 76px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: 2px;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.evidence-expansion {
+  margin: 12px 0;
+  padding: var(--sp-3);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.evidence-expansion summary {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.evidence-expansion p { margin: var(--sp-2) 0 0; line-height: var(--lh-sm); }
+.genotype-name, .posterior-value { white-space: nowrap; }
+
+/* A plain node thickens under the pointer, but a target or evidence node is
+   already emphasised: hover must not thin its stroke back below theirs. */
+.ped-node:hover:not(.is-target):not(.has-evidence-role) .node-shape {
+  stroke-width: 2.3;
+}
+
+.ped-node:focus-visible {
+  outline: none;
+}
+
+/* The focus ring is drawn around the symbol itself, so it reads as the same
+   shape rather than a glow around it. */
+/* The symbol's stroke is an inline presentation attribute, so the focus rule
+   needs to outrank it. */
+.ped-node:focus-visible .node-shape,
+.ped-node:focus-visible .node-shape.node-shape {
+  stroke: var(--accent) !important;
+  stroke-width: 3 !important;
+}
+
+.ped-node text {
+  user-select: none;
+}
+
+.canvas-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: 0 0 auto;
+  margin-left: auto;
+  line-height: var(--lh-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.canvas-hint-dismiss {
+  pointer-events: auto;
+  margin-left: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* WCAG 2.5.8: the pointer target, not the glyph, is 24x24. The visible text
+   keeps its size and the layout is untouched; a centred pseudo-element only
+   extends what the pointer can hit. */
+.canvas-hint-dismiss,
+.gx-person.gx-row-select {
+  position: relative;
+}
+
+.canvas-hint-dismiss::after,
+.gx-person.gx-row-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+}
+
+.case-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px 12px;
+  border-top: 1px solid var(--line-strong);
+  padding-top: 8px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.note-label {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--accent);
+}
+
+.case-note p {
+  margin: 0;
+}
+
+.case-note-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1);
+  min-width: 0;
+  min-height: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.case-note-summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A closed disclosure must not lay out its body: the native details slot is
+   not enough once the element itself is a flex column. */
+details.inspector-case-note:not([open]) > :not(summary) {
+  display: none;
+}
+
+.case-note-summary .note-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.case-note-summary .note-meta {
+  margin-left: auto;
+  min-width: 0;
+  flex: 0 1 auto;
+  white-space: nowrap;
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Same +/- disclosure language as the other folds in the rail. */
+.case-note-summary::after {
+  content: '+';
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+}
+
+details.inspector-case-note[open] > .case-note-summary::after {
+  content: '\2212';
+}
+
+.case-note-summary .note-meta {
+  margin-left: auto;
+}
+
+.case-note-blurb {
+  color: var(--muted);
+}
+
+/* Sits at the end of the note, right-aligned, and drops to its own line rather
+   than landing mid-sentence when the paragraph wraps. */
+.note-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+  white-space: nowrap;
+  flex: 0 0 auto;
+  margin-left: auto;
+}

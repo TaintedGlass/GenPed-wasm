@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { reconcileTabsWithFamilies, type FamilyTab } from '../utils/tabs';
 import type { FamilyStore, SavedFamily } from '../utils/families';
 import type { Notice } from './notice';
@@ -29,6 +29,9 @@ export function useFamilyTabReconcile({
   retitleHistory,
   setNotice,
 }: Options) {
+  const latest = useRef({ families, tabsRef, setTabsNow, retitleHistory, setNotice });
+  latest.current = { families, tabsRef, setTabsNow, retitleHistory, setNotice };
+
   // A rename in another window arrives through the merged family store. The
   // open tab still carries the old title, and its next save would write that
   // stale title back with a fresh updatedAt. Clean tabs adopt the library name.
@@ -37,6 +40,7 @@ export function useFamilyTabReconcile({
     // tab from it would drop their saved identity for a store that is
     // probably still there.
     if (familyUnreadable) return;
+    const { families, tabsRef, setTabsNow, retitleHistory, setNotice } = latest.current;
     const before = tabsRef.current;
     const next = reconcileTabsWithFamilies(before, families);
     if (next === before) return;
@@ -66,6 +70,5 @@ export function useFamilyTabReconcile({
         kind: 'ok',
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [familyStore, familyUnreadable]);
 }

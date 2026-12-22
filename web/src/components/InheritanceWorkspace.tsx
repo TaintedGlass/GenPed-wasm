@@ -43,6 +43,7 @@ import { MarkerTable } from './MarkerTable';
 import { useMarkerRead } from './useMarkerRead';
 import { EvidenceWizard, type EvidenceWizardStep } from './EvidenceWizard';
 import { registerPersonLabels, unregisterPersonLabels } from '../genomics/evidenceWorkflow';
+import { loadBundledDemo } from '../genomics/bundledDemo';
 
 interface Props {
   api: GenomicsApi;
@@ -100,6 +101,42 @@ export function InheritanceWorkspace({
   >([]);
   const segregationRef = useRef<HTMLDivElement | null>(null);
   const drilldownRef = useRef<HTMLDivElement | null>(null);
+  const scopeRef = useRef(api.scope);
+  scopeRef.current = api.scope;
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDemoBusy(false);
+    setDemoError(null);
+  }, [api.scope]);
+
+  const loadDemo = async () => {
+    const askedFor = api.scope;
+    setDemoBusy(true);
+    setDemoError(null);
+    try {
+      const result = await loadBundledDemo(api);
+      if (scopeRef.current !== askedFor) return;
+      if (!result.ok) {
+        setDemoError(result.message);
+        return;
+      }
+      if (result.markerId) {
+        const markerId = result.markerId;
+        const remaining = evidence.filter((entry) => !declarationCovers(entry, markerId));
+        onEvidence([
+          ...remaining,
+          { markerId, diseaseAllele: 'ALT', errorRate: 0.001, minQuality: 0 },
+        ]);
+      }
+    } catch (cause) {
+      if (scopeRef.current !== askedFor) return;
+      setDemoError(cause instanceof Error ? cause.message : 'The bundled sample could not be read.');
+    } finally {
+      if (scopeRef.current === askedFor) setDemoBusy(false);
+    }
+  };
 
   // The marker table is long, so a click on a row can open its answer two
   // screens below. Bring the block into view and move focus into it, or the
@@ -192,9 +229,20 @@ export function InheritanceWorkspace({
           title="No dataset is loaded"
           hint="Import genotype data to compare observed calls with the genotypes the solver infers. The pedigree screen is unchanged by this: it works from phenotypes alone."
           action={
-            <button type="button" className="primary-button" onClick={onOpenImport}>
-              Import genotype data
-            </button>
+            <div className="gx-empty-actions">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => void loadDemo()}
+                disabled={demoBusy}
+              >
+                {demoBusy ? 'Loading demo…' : 'Load bundled demo (no wizard)'}
+              </button>
+              <button type="button" className="small-button" onClick={onOpenImport}>
+                Import your own VCF / CSV…
+              </button>
+              {demoError && <p className="gx-error gx-empty-error">{demoError}</p>}
+            </div>
           }
         />
       </section>

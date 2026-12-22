@@ -1,0 +1,387 @@
+/* ---------- Evidence wizard ----------
+   The Inheritance workbench's one declaration path: source, mapping,
+   validation, apply. Same tokens, borders and mono labels as the rest of the
+   data workspaces; nothing here is a second design. */
+
+
+.gx-dialog.ev-dialog {
+  width: min(720px, 100%);
+}
+
+.ev-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 220px;
+}
+
+.ev-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.ev-chip-remove {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  /* A 13px glyph is not a tap target: keep the visible × small but the
+     button at the 24px minimum on a phone. */
+  min-width: 24px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.ev-chip-remove:hover {
+  color: var(--ink);
+}
+
+.ev-marker {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  /* A coordinate or a disambiguated VCF id is one long token; it must wrap
+     inside the dialog instead of widening it. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev-source-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 34vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+
+.ev-source-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.ev-source-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.ev-source-option .gx-muted {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev-source-option:hover {
+  background: var(--panel);
+}
+
+.ev-config {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+}
+
+.ev-config-name-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  flex: 1 1 100%;
+}
+
+.ev-config-name-row .gx-field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* One disclosure language: every fold summary carries the same +/- mark. */
+.gx-details > summary,
+.gx-warnings > summary,
+.gx-panel > summary,
+.evidence-expansion > summary,
+.advisor > summary,
+.partner-summary,
+.remove-summary,
+.inspector-genomic > summary,
+.mode-detail > summary.mode-detail-summary,
+.gx-checks > summary,
+.gx-catalogue-genes > summary {
+  list-style: none;
+}
+
+.gx-details > summary::-webkit-details-marker,
+.gx-warnings > summary::-webkit-details-marker,
+.gx-panel > summary::-webkit-details-marker,
+.evidence-expansion > summary::-webkit-details-marker,
+.advisor > summary::-webkit-details-marker,
+.partner-summary::-webkit-details-marker,
+.remove-summary::-webkit-details-marker,
+.inspector-genomic > summary::-webkit-details-marker,
+.mode-detail > summary.mode-detail-summary::-webkit-details-marker,
+.gx-checks > summary::-webkit-details-marker,
+.gx-catalogue-genes > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gx-details > summary::after,
+.gx-warnings > summary::after,
+.gx-panel > summary::after,
+.evidence-expansion > summary::after,
+.advisor > summary::after,
+.partner-summary::after,
+.remove-summary::after,
+.inspector-genomic > summary::after,
+.mode-detail > summary.mode-detail-summary::after,
+.gx-checks > summary::after,
+.gx-catalogue-genes > summary::after {
+  content: '+';
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+}
+
+details[open].gx-details > summary::after,
+details[open].gx-warnings > summary::after,
+details[open].gx-panel > summary::after,
+details[open].evidence-expansion > summary::after,
+details[open].advisor > summary::after,
+details[open].partner-details > summary.partner-summary::after,
+details[open] > summary.remove-summary::after,
+details[open].inspector-genomic > summary::after,
+details[open].mode-detail > summary.mode-detail-summary::after,
+details[open].gx-checks > summary::after,
+details[open].gx-catalogue-genes > summary::after {
+  content: '\2212';
+}
+
+.ev-mapping-list,
+.ev-validation-list,
+.ev-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 36vh;
+  overflow: auto;
+}
+
+.ev-mapping,
+.ev-validation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.ev-mapping-head,
+.ev-validation-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.ev-mapping-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+
+.ev-mapping-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.ev-mapping-controls input,
+.ev-mapping-controls select {
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  padding: 4px 8px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ev-mapping p {
+  margin: 0;
+}
+
+.ev-no-usable {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--warn-deep);
+  border-left: 2px solid var(--warn-line);
+  padding-left: 8px;
+}
+
+.ev-summary li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.ev-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.ev-declared {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.ev-declared-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.ev-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.ev-review-head h5 {
+  margin: 0;
+}
+
+.ev-review-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* The markers-on-this-page list: a coordinate id is one long token, so the
+   row wraps and the label button may break it instead of widening the page. */
+.ev-page-markers li {
+  flex-wrap: wrap;
+}
+
+.ev-page-markers .text-button {
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ev-page-markers .gx-muted {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ev-marker-anchor:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Haplotype group: one merged, phase-based summary beside the per-marker list.
+   Same tokens as the rest of the evidence surface: accent for the merged card,
+   panel tones for the toggle, mono for the likelihood vectors. */
+.ev-haplotype-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-deep);
+}
+
+.ev-haplotype-toggle p {
+  margin: 0;
+}
+
+.ev-haplotype {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: 8px 12px;
+  /* Full border plus tint, matching the other evidence cards. */
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+}
+
+.ev-haplotype-people,
+.gx-haplotype-vectors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ev-haplotype-people li,
+.gx-haplotype-vectors li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.ev-haplotype-vector,
+.gx-haplotype-vector {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}

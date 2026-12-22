@@ -1,0 +1,192 @@
+/* ---------- Responsive ---------- */
+
+/* Only the band where the shell still has two columns: below 841 styles.css
+   switches it to one column with a single-column area template, so a
+   two-column override there would strand the main column in the rail track. */
+@media (min-width: 841px) and (max-width: 1120px) {
+  .shell.is-wide {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  }
+
+  .gx-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 780px) {
+  .workspace-nav {
+    padding: 2px;
+  }
+
+  .gx-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gx-table-scroll {
+    max-height: 60vh;
+  }
+}
+
+/* A declared marker, and the calls that backed it. */
+.gx-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: 12px;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  /* It always sits 12px inside the 8px segregation card: 4px is the nested
+     corner (max(4px, 8px - 12px)), not a second card radius. */
+  border-radius: var(--r-xs);
+  background: var(--panel);
+}
+
+.gx-evidence h5 {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.gx-evidence p,
+.gx-evidence ul {
+  margin: 0;
+}
+
+.gx-details {
+  margin-top: 8px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-details summary {
+  cursor: pointer;
+}
+
+.gx-details ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+}
+
+/* What an import changed, kept after the dialog has closed. */
+.gx-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.gx-notice strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.gx-notice ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+/* A declared marker list, and the row that opens the calls behind a model. */
+.gx-declared {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.gx-declared li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-evidence-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+
+/* The row's own click target, so choosing a model is one motion. */
+.gx-bayes-hit {
+  position: absolute;
+  inset: 0;
+  appearance: none;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+
+.gx-bayes-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The hit layer is inset:0 over the row, so the press sinks the row itself —
+   the same 1px/scale answer the pedigree buttons give. */
+.gx-bayes-row:has(.gx-bayes-hit:active) {
+  transform: translateY(1px) scale(0.96);
+}
+
+.gx-bayes-row:hover {
+  background: var(--panel);
+}
+
+.gx-drilldown {
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  /* One gap spaces the head, the prose and the table; the paragraphs below
+     drop their UA margins instead of stacking on top of it. */
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.gx-drilldown-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.gx-drilldown h4 {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  color: var(--ink-soft);
+}
+
+.gx-drilldown p {
+  margin: 0;
+}
+
+/* 12px of padding inside an 8px card leaves a 4px inner corner
+   (max(4px, 8px - 12px)), as the radius scale documents. */
+.gx-drilldown .gx-table-scroll {
+  border-radius: var(--r-xs);
+}

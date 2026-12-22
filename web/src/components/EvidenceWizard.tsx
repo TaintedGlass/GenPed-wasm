@@ -108,7 +108,7 @@ export function EvidenceWizard({
   /** Set by `goToStep` so only navigations move focus, not resets. */
   const focusStepRef = useRef(false);
 
-  const draftFor = (markerId: string): Draft => {
+  const draftFor = useCallback((markerId: string): Draft => {
     const declared = evidence.find((entry) => entry.markerId === markerId);
     const group = evidence.find((entry) =>
       entry.haplotype?.members.some((member) => member.markerId === markerId),
@@ -128,7 +128,7 @@ export function EvidenceWizard({
           }
         : DEFAULT_DRAFT;
     return { ...base, ...drafts[markerId] };
-  };
+  }, [drafts, evidence]);
 
   // While the wizard is open the page behind it does not scroll. The wizard
   // is a workspace dialog, not a shell dialog, so it takes the shared
@@ -352,8 +352,7 @@ export function EvidenceWizard({
     };
     // `drafts` covers draftFor; the marker map is only for display; `persons`
     // supplies the sex the haplotype reader needs for X-linked ploidy.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, step, selected, drafts, haplotypeMode, api.store, persons]);
+  }, [open, step, selected, drafts, haplotypeMode, api.store, persons, draftFor]);
 
   // A step change can disable or unmount the control that was focused (Next
   // is disabled while validating and gone on Apply), which drops focus to the

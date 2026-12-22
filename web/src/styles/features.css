@@ -1,0 +1,138 @@
+/* --- Quick add ------------------------------------------------------------ */
+.quick-add-modal {
+  width: min(560px, 100%);
+}
+
+.quick-add-modal code {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line);
+}
+
+.quick-add-warnings,
+.quick-add-preview {
+  margin: 12px 0 0;
+  padding-left: 16px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  display: grid;
+  gap: var(--sp-1);
+  max-height: 140px;
+  overflow: auto;
+}
+
+.quick-add-warnings {
+  color: var(--warn);
+}
+
+.quick-add-preview {
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+/* --- Gene-informed model suggestions ------------------------------------- */
+.gx-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+.gx-suggest-label {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track);
+  color: var(--muted);
+}
+
+.gx-suggest-chip {
+  cursor: pointer;
+}
+
+.gx-suggest-chip.is-active {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+/* --- Next-observation advisor -------------------------------------------- */
+.advisor {
+  margin-top: 12px;
+}
+
+.advisor summary {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  letter-spacing: var(--track-label);
+  color: var(--muted);
+}
+
+.advisor-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.advisor-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.advisor-person {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* --- Collapsible inspector panels ---------------------------------------- */
+details.panel > summary.panel-head {
+  cursor: pointer;
+  list-style: none;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+details.panel > summary.panel-head::-webkit-details-marker {
+  display: none;
+}
+
+details.panel > summary.panel-head::after {
+  content: '+';
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  color: var(--muted);
+}
+
+details.panel[open] > summary.panel-head::after {
+  content: '\2212';
+}
+
+.panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}

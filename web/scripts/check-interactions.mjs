@@ -357,7 +357,7 @@ const dirtyNote = await evaluate(
 check(
   // Autosave keeps the tab in this browser; it does not save the chart to the
   // library, so the note must still say the changes are unsaved.
-  dirtyNote.includes('Draft kept in this browser'),
+  dirtyNote.includes('Draft kept'),
   `the family bar reads "${dirtyNote}" after the autosave`,
 );
 

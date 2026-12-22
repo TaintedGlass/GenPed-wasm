@@ -1,0 +1,189 @@
+/* ---------- Modal backdrop ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+  display: grid;
+  /* One constrained track: an auto track would grow to the dialog's 320px
+     min-width and push it past a 320px viewport's padding. */
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  /* A phone's 320px leaves 304px once the page is padded; the dialog adapts
+     instead of forcing the backdrop to scroll sideways. */
+  padding: clamp(8px, 4vw, 24px);
+  overflow: auto;
+  z-index: var(--z-modal);
+  animation: fadeIn 180ms var(--ease);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.family-modal {
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  padding: 24px 24px 16px;
+  min-width: 320px;
+  max-width: 420px;
+  box-shadow: 0 10px 40px -16px color-mix(in srgb, var(--shadow-ink) 50%, transparent), 0 2px 8px -2px color-mix(in srgb, var(--shadow-ink) 20%, transparent);
+  animation: slideUp 180ms var(--ease);
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.family-modal h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: var(--lh-xl);
+}
+
+.family-modal > p {
+  margin: 0 0 16px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.family-modal .field {
+  margin-bottom: 16px;
+}
+
+.family-modal .field input {
+  width: 100%;
+}
+
+.family-modal .form-error {
+  margin: -8px 0 12px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--alert);
+}
+
+.family-modal .modal-actions {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+/* --- Link relationship chooser -------------------------------------------- */
+.link-modal {
+  max-width: 520px;
+}
+
+.link-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  margin-bottom: 16px;
+}
+
+.link-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+  background: var(--paper);
+  text-align: left;
+}
+
+.link-choice strong {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink);
+}
+
+.link-choice span {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.link-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.link-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.link-single {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
+.link-single-actions {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.link-single-actions .small-button {
+  background: var(--paper);
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 500;
+  border-radius: var(--r-xs);
+}
+
+.primary-button:hover:not(:disabled) {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+}
+
+/* A disabled primary keeps a readable control instead of a 0.38 ghost:
+   paper-on-accent composites to 1.33:1 there, which reads as broken rather
+   than unavailable. The neutral fill keeps the boundary (--line-control at
+   3.58:1 on panel) and the label at 5.8:1. */
+.primary-button:disabled {
+  opacity: 1;
+  background: var(--panel);
+  border-color: var(--line-control);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.save-prompt .modal-actions {
+  gap: var(--sp-2);
+}

@@ -1,6 +1,6 @@
 import type { Point } from '../engine/layout';
 import type { DeclaredMarker } from '../genomics/declaredEvidence';
-import type { AnalysisReport, SolverConfig } from '../types/genetics';
+import type { AnalysisReport, Person, SolverConfig } from '../types/genetics';
 import { emptyChartState } from '../utils/tabs';
 
 /**
@@ -14,6 +14,8 @@ import { emptyChartState } from '../utils/tabs';
 export const EMPTY_CONFIG: SolverConfig = emptyChartState().config;
 export const EMPTY_MARKERS: DeclaredMarker[] = [];
 export const EMPTY_OVERRIDES: Record<string, Point> = {};
+export const EMPTY_PERSONS: Person[] = [];
+export const EMPTY_COUPLES: string[] = [];
 
 /**
  * The sentence for a declared-marker read that failed.

@@ -13,14 +13,23 @@
  */
 import { at } from './at';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COLORS, type ThemeColors } from '../theme';
 
-const read = (name: string) =>
-  readFileSync(fileURLToPath(new URL(`../${name}`, import.meta.url)), 'utf8');
-const stylesheet = read('styles.css');
-const genomics = read('genomics.css');
+const readDir = (url: URL): string =>
+  readdirSync(fileURLToPath(url), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => readFileSync(join(fileURLToPath(url), entry.name), 'utf8'))
+    .join('\n');
+
+const stylesheet = readDir(new URL('../styles/', import.meta.url));
+const genomics = readDir(new URL('../styles/genomics/', import.meta.url));
+const tokenSheet = readFileSync(
+  fileURLToPath(new URL('../styles/tokens.css', import.meta.url)),
+  'utf8',
+);
 
 interface Pair {
   light: string;
@@ -35,7 +44,7 @@ function defined<T>(value: T | undefined, what: string): T {
 
 /** The `:root` custom properties of the stylesheet under test. */
 function rootTokens(): Map<string, Pair> {
-  const block = /:root\s*\{([^}]*)\}/.exec(stylesheet);
+  const block = /:root\s*\{([^}]*)\}/.exec(tokenSheet);
   if (!block) throw new Error('stylesheet has no :root block');
   return tokens(at(block, 1));
 }

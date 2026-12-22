@@ -1,0 +1,82 @@
+/* --- The preset picker ----------------------------------------------------- */
+
+.topbar-center {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.preset-picker {
+  position: relative;
+}
+
+.preset-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 4px 12px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-xs);
+}
+
+.preset-picker-trigger:hover {
+  background: var(--paper);
+  border-color: var(--line-control);
+}
+
+.preset-picker-trigger svg {
+  color: var(--muted);
+}
+
+.picker-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-menu);
+}
+
+/* The bar loops only while the chart is computing; no step feels slower than
+   the others because the easing matches every other motion in the app. */
+.preset-menu {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: var(--sp-1);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
+  animation: menu-in 180ms var(--ease);
+}
+
+.preset-menu-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: var(--sp-3);
+  align-items: start;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-xs);
+}
+
+.preset-menu-item:hover {
+  background: var(--panel);
+}
+
+.preset-menu-item.is-active {
+  background: var(--accent-soft);
+}

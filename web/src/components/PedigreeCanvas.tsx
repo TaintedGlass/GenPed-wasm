@@ -36,6 +36,8 @@ interface Props {
   /** Optional external zoom mode control. */
   zoomMode?: boolean;
   onZoomModeChange?: (enabled: boolean) => void;
+  /** A first drag or zoom dismisses the one-time canvas hint. */
+  onInteract?: () => void;
   /**
    * A selected marker drawn beside each node. Absent means "no record in the
    * dataset", which is a different state from a no-call and is labelled as such.
@@ -131,7 +133,7 @@ export function PedigreeKey({ placeholder = false }: { placeholder?: boolean }) 
         </svg>
         twin badge (MZ shares one genotype)
       </li>
-      <li className="ped-key-shapes">square male · circle female · diamond sex not recorded · arrow selected person</li>
+      <li className="ped-key-shapes">square male · circle female · diamond sex not recorded · ring selected person</li>
     </ul>
   );
 }
@@ -150,6 +152,7 @@ export function PedigreeCanvas({
   svgRef,
   zoomMode: externalZoomMode,
   onZoomModeChange,
+  onInteract,
   markerOverlay = null,
   onNodeAction,
 }: Props) {
@@ -238,6 +241,7 @@ export function PedigreeCanvas({
     onNodeMenu,
     externalZoomMode,
     onZoomModeChange,
+    onInteract,
   });
 
   /**
@@ -381,8 +385,8 @@ export function PedigreeCanvas({
         A clinical pedigree diagram. Squares are males, circles are females, diamonds are unknown
         sex. Shaded shapes are affected, open shapes are unaffected, a dashed outline means the
         phenotype was not recorded, central dots mark known carriers, diagonal slashes mark
-        deceased individuals, a small MZ or DZ badge marks a twin pair, and the arrow marks the
-        selected person.
+        deceased individuals, a small MZ or DZ badge marks a twin pair, and the accent ring
+        marks the selected person.
       </desc>
       <defs>
         <pattern id="dot-grid" width="22" height="22" patternUnits="userSpaceOnUse">

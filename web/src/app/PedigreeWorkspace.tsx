@@ -1,18 +1,14 @@
-import type { Dispatch, SetStateAction, MutableRefObject, RefObject } from 'react';
+import { useMemo } from 'react';
 import { at } from '../utils/at';
-import { MODES } from '../types/genetics';
-import { PRESETS, type Preset } from '../engine/presets';
+import { MODES, type Person } from '../types/genetics';
+import { PRESETS } from '../engine/presets';
+import { coupleFromKey } from '../engine/relationships';
+import { layoutPedigree, type Point } from '../engine/layout';
 import { modeStatusOf } from '../utils/modeStatus';
-import type { AnalysisReport, InheritanceMode, Person } from '../types/genetics';
-import type { Point, Rect } from '../engine/layout';
-import type { FamilyTab } from '../utils/tabs';
-import type { GenomicsApi } from '../genomics/useGenomics';
-import type { SolverBackend } from '../wasm/engine';
 import { GenomicLegend } from '../components/GenomicControls';
 import { nodeMenuPatch, type NodeMenuAction } from '../components/canvas/NodeContextMenu';
 import { PedigreeCanvas, PedigreeKey } from '../components/PedigreeCanvas';
 import { WorkspaceInfo } from '../components/WorkspaceInfo';
-import type { Workspace } from '../components/WorkspaceNav';
 import {
   IconAlert,
   IconChevronDown,
@@ -25,127 +21,103 @@ import {
   IconReset,
   IconX,
 } from '../components/icons';
-import type { TabPatch } from './useChartEdits';
-
-interface Props {
-  activePreset: Preset | null;
-  activeTab: FamilyTab | null;
-  activeTabId: string | null;
-  addChild: () => void;
-  addChildOfSingleParent: (parentId: string) => void;
-  addPartner: () => void;
-  addPerson: () => void;
-  beginLinkFrom: (personId: string) => void;
-  beginTitleEdit: () => void;
-  cancelLink: () => void;
-  cancelSolve: () => void;
-  canvasHintHidden: boolean;
-  storageFailed: boolean;
-  cancelTitleEdit: () => void;
-  overrides: Record<string, Point>;
-  handleCanvasSelect: (id: string | null) => void;
-  growChartSheet: (direction: 'left' | 'right' | 'up' | 'down') => void;
-  chartNameRef: RefObject<HTMLButtonElement | null>;
-  commitChart: (patch: TabPatch, options?: { key?: string }) => void;
-  commitTitleEdit: () => void;
-  deletePerson: (id: string) => void;
-  dirty: boolean;
-  displayedEngine: SolverBackend;
-  extraCouples: [string, string][];
-  familyUnreadable: boolean;
-  focusedMode: InheritanceMode;
-  genomics: GenomicsApi;
-  isComputing: boolean;
-  linkSource: string | null;
-  linking: boolean;
-  openPreset: (preset: Preset) => void;
-  persons: Person[];
-  positions: Record<string, Point>;
-  report: AnalysisReport;
-  reportIsStale: boolean;
-  reportState: { tabId: string | null };
-  retrySolve: () => void;
-  saveActiveTab: () => void;
-  selected: Person | null;
-  selectedId: string | null;
-  setCanvasHintHidden: (value: boolean) => void;
-  setQuickAddOpen: (value: boolean) => void;
-  setTitleDraft: (value: string) => void;
-  setZoomMode: Dispatch<SetStateAction<boolean>>;
-  sheet: Rect | null;
-  solveDeadline: boolean;
-  svgRef: RefObject<SVGSVGElement | null>;
-  titleDraft: string;
-  titleEditing: boolean;
-  titleFocusReturn: MutableRefObject<boolean>;
-  titleInputRef: RefObject<HTMLInputElement | null>;
-  toggleLinkMode: () => void;
-  updatePerson: (id: string, patch: Partial<Person>, key?: string) => string | null;
-  workspace: Workspace;
-  zoomMode: boolean;
-}
+import { useSheetAutoFit } from './useSheetAutoFit';
+import { useChart } from './context/ChartContext';
+import { useSolverContext } from './context/SolverContext';
+import { useShellUiContext } from './context/ShellUiContext';
 
 /**
  * The Pedigree workspace: chart head, verdict and banners, the drawing, the
  * genotype overlay bar and the chart footer.
  */
-export function PedigreeWorkspace({
-  activePreset,
-  activeTab,
-  activeTabId,
-  addChild,
-  addChildOfSingleParent,
-  addPartner,
-  addPerson,
-  beginLinkFrom,
-  beginTitleEdit,
-  cancelLink,
-  cancelSolve,
-  canvasHintHidden,
-  storageFailed,
-  cancelTitleEdit,
-  overrides,
-  handleCanvasSelect,
-  growChartSheet,
-  chartNameRef,
-  commitChart,
-  commitTitleEdit,
-  deletePerson,
-  dirty,
-  displayedEngine,
-  extraCouples,
-  familyUnreadable,
-  focusedMode,
-  genomics,
-  isComputing,
-  linkSource,
-  linking,
-  openPreset,
-  persons,
-  positions,
-  report,
-  reportIsStale,
-  reportState,
-  retrySolve,
-  saveActiveTab,
-  selected,
-  selectedId,
-  setCanvasHintHidden,
-  setQuickAddOpen,
-  setTitleDraft,
-  setZoomMode,
-  sheet,
-  solveDeadline,
-  svgRef,
-  titleDraft,
-  titleEditing,
-  titleFocusReturn,
-  titleInputRef,
-  toggleLinkMode,
-  updatePerson,
-  workspace,
-  zoomMode,
-}: Props) {
+export function PedigreeWorkspace() {
+  const chart = useChart();
+  const solver = useSolverContext();
+  const shell = useShellUiContext();
+  const {
+    activePreset,
+    activeTab,
+    activeTabId,
+    addChild,
+    addChildOfSingleParent,
+    addPartner,
+    addPerson,
+    beginLinkFrom,
+    beginTitleEdit,
+    cancelLink,
+    cancelTitleEdit,
+    canvasHintHidden,
+    chartNameRef,
+    commitChart,
+    commitTitleEdit,
+    couples,
+    deletePerson,
+    dirty,
+    focusedMode,
+    handleCanvasSelect,
+    linkSource,
+    linking,
+    overrides,
+    persons,
+    patchTab,
+    saveActiveTab,
+    selected,
+    selectedId,
+    setCanvasHintHidden,
+    setTitleDraft,
+    setZoomMode,
+    sheet,
+    storageFailed,
+    suppressSheetFit,
+    manuallyGrown,
+    svgRef,
+    titleDraft,
+    titleEditing,
+    titleFocusReturn,
+    titleInputRef,
+    toggleLinkMode,
+    updatePerson,
+    zoomMode,
+  } = chart;
+  const {
+    report,
+    reportIsStale,
+    reportState,
+    retrySolve,
+    displayedEngine,
+    isComputing,
+    cancelSolve,
+    solveDeadline,
+  } = solver;
+  const { familyUnreadable, genomics, openPreset, setQuickAddOpen, workspace } = shell;
+
+  const extraCouples = useMemo(
+    () =>
+      couples.flatMap((key) => {
+        const pair = coupleFromKey(key);
+        return pair ? [pair] : [];
+      }),
+    [couples],
+  );
+  const autoLayout = useMemo(() => layoutPedigree(persons, extraCouples), [persons, extraCouples]);
+  const positions = useMemo(() => {
+    const merged: Record<string, Point> = Object.assign(Object.create(null), autoLayout.positions);
+    for (const [id, point] of Object.entries(overrides)) {
+      if (Object.hasOwn(merged, id)) merged[id] = point;
+    }
+    return merged;
+  }, [autoLayout, overrides]);
+  const { growChartSheet } = useSheetAutoFit({
+    activeTabId,
+    persons,
+    positions,
+    sheet,
+    patchTab,
+    commitChart,
+    suppressSheetFit,
+    manuallyGrown,
+  });
+
   const focusedReport = report.modes.find((m) => m.mode === focusedMode);
   const conflictIds = focusedReport?.conflicts ?? [];
   const compatible = report.modes.filter((m) => modeStatusOf(m) === 'Compatible').length;
@@ -201,51 +173,8 @@ export function PedigreeWorkspace({
             tabIndex={-1}
           >
           <div className="chart-head">
-            <div className="chart-owner-row">
+            <div className="chart-head-row">
               <span className="chart-owner">{activePreset?.tag ?? 'CUSTOM'}</span>
-              {/* The case's own sentence, on the owner line: the head stays two
-                  rows tall and the drawing keeps the height. */}
-              <span className="case-index">
-                {activePreset ? 'Teaching case' : 'Your chart'}
-              </span>
-              <span
-                className="case-blurb"
-                title={
-                  activePreset?.blurb ??
-                  'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'
-                }
-              >
-                {activePreset?.blurb ??
-                  'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'}
-              </span>
-              <span className={`autosave-note ${dirty || storageFailed ? 'is-dirty' : ''}`}>
-                {storageFailed
-                  ? 'Not stored: this browser refused the save'
-                  : dirty || !activeTab?.familyId
-                    ? 'Draft kept in this browser'
-                    : familyUnreadable
-                      ? 'Saved charts unreadable'
-                      : 'Saved to charts'}
-              </span>
-              <WorkspaceInfo kind="pedigree" />
-              <button
-                type="button"
-                className={`small-button save-button ${dirty ? 'is-dirty' : ''}`}
-                onClick={saveActiveTab}
-                disabled={!activeTab || (!dirty && Boolean(activeTab.familyId))}
-                title={
-                  activeTab?.familyId
-                    ? dirty
-                      ? 'Save these changes to charts'
-                      : 'Already saved to charts'
-                    : 'Save this chart to charts'
-                }
-              >
-                Save to charts
-              </button>
-            </div>
-
-            <div className="chart-name-row">
               {titleEditing ? (
                 <span className="chart-name-edit">
                 <input
@@ -319,6 +248,48 @@ export function PedigreeWorkspace({
                   <IconPencil className="chart-name-pencil" width={16} height={16} />
                 </button>
               )}
+              <span
+                className={`autosave-note ${dirty || storageFailed ? 'is-dirty' : ''}`}
+                title={
+                  storageFailed
+                    ? 'Not stored: this browser refused the save'
+                    : dirty || !activeTab?.familyId
+                      ? 'Draft kept in this browser'
+                      : familyUnreadable
+                        ? 'Saved charts unreadable'
+                        : 'Saved to charts'
+                }
+              >
+                {storageFailed
+                  ? 'Not stored'
+                  : dirty || !activeTab?.familyId
+                    ? 'Draft kept'
+                    : familyUnreadable
+                      ? 'Charts unreadable'
+                      : 'Saved'}
+              </span>
+              <WorkspaceInfo
+                kind="pedigree"
+                notes={
+                  activePreset?.blurb ??
+                  'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'
+                }
+              />
+              <button
+                type="button"
+                className={`small-button save-button ${dirty ? 'is-dirty' : ''}`}
+                onClick={saveActiveTab}
+                disabled={!activeTab || (!dirty && Boolean(activeTab.familyId))}
+                title={
+                  activeTab?.familyId
+                    ? dirty
+                      ? 'Save these changes to charts'
+                      : 'Already saved to charts'
+                    : 'Save this chart to charts'
+                }
+              >
+                Save to charts
+              </button>
               <div className="case-actions">
                 <button type="button" className="small-button" onClick={addPerson}>
                   <IconPlus /> Person
@@ -358,12 +329,9 @@ export function PedigreeWorkspace({
             </div>
           </div>
 
-          {/* One slot for everything that sits between the chart head and
-              the canvas: the verdict strip, the stale and link banners, and
-              the report's warnings — all in flow, so no banner ever covers
-              another's text or buttons, and each wraps to the height it
-              needs at any width. (They used to overlay absolutely; the
-              warnings gate below is what keeps preset loads shift-free.) */}
+          {/* One slot for the stale, link and warning banners in flow, so no
+              banner ever covers another's text or buttons. The verdict strip
+              floats inside the canvas frame instead of costing a flow row. */}
           <div className="banner-slot">
           {reportIsStale && (
             <div className="stale-banner" role="alert">
@@ -380,84 +348,6 @@ export function PedigreeWorkspace({
               </button>
             </div>
           )}
-
-          {/* The verdict line's slot is reserved even on an empty chart, so
-              loading a preset paints the same-height strip instead of moving
-              the canvas below it. The placeholder is hidden and empty: it has
-              no text for the empty-state assertions to mistake for a verdict. */}
-          <div
-            className={`verdict-strip ${persons.length < 2 ? 'is-placeholder' : ''}`}
-            {...(persons.length >= 2
-              ? {
-                  role: 'status',
-                  'aria-live': 'polite',
-                  'aria-label': 'Mode summary',
-                  'aria-busy': isComputing,
-                }
-              : { 'aria-hidden': true })}
-          >
-            {persons.length >= 2 && (
-              <>
-              {/* One line of plain counts, separated by dots: they read as
-                  text, not as three buttons. A zero carries no meaning, so it
-                  stays grey; only a count above zero earns its colour. */}
-              <p className="verdict-counts">
-                <span className={`summary-chip ${leadCount > 0 && compatible === leadCount ? 'is-lead' : ''}`}>
-                  <span className="chip-count">{isComputing ? '…' : compatible}</span> compatible
-                </span>
-                <span className="verdict-sep" aria-hidden>
-                  ·
-                </span>
-                <span className={`summary-chip ${ruledOut > 0 ? 'chip-bad' : ''}`}>
-                  <span className="chip-count">{isComputing ? '…' : ruledOut}</span> ruled out
-                </span>
-                <span className="verdict-sep" aria-hidden>
-                  ·
-                </span>
-                <span className={`summary-chip ${conditional > 0 ? 'chip-warn' : ''}`}>
-                  <span className="chip-count">{isComputing ? '…' : conditional}</span> conditional
-                </span>
-                {tooComplex > 0 && (
-                  <>
-                    <span className="verdict-sep" aria-hidden>
-                      ·
-                    </span>
-                    <span className="summary-chip chip-warn">
-                      <span className="chip-count">{isComputing ? '…' : tooComplex}</span> too complex
-                    </span>
-                  </>
-                )}
-              </p>
-              {reportIsStale && (
-                <span
-                  className="summary-chip chip-warn"
-                  title="The last analysis could not be updated"
-                >
-                  stale
-                </span>
-              )}
-              <span className="verdict-tail">
-                <span className="verdict-mode">
-                  {isComputing ? (
-                    <>
-                      Processing probability ·{' '}
-                      <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
-                    </>
-                  ) : (
-                    <>
-                      Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
-                    </>
-                  )}
-                </span>
-                {isComputing && (
-                  <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
-                    Cancel
-                  </button>
-                )}
-              </span>
-              </>
-            )}
-          </div>
 
           {linking && (
             <div className="link-banner" role="status">
@@ -515,6 +405,70 @@ export function PedigreeWorkspace({
           </div>
 
           <div className="canvas-frame">
+            {persons.length >= 2 && (
+              <div
+                className="verdict-strip"
+                role="status"
+                aria-live="polite"
+                aria-label="Mode summary"
+                aria-busy={isComputing}
+              >
+                <p className="verdict-counts">
+                  <span className={`summary-chip ${leadCount > 0 && compatible === leadCount ? 'is-lead' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : compatible}</span> compatible
+                  </span>
+                  <span className="verdict-sep" aria-hidden>
+                    ·
+                  </span>
+                  <span className={`summary-chip ${ruledOut > 0 ? 'chip-bad' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : ruledOut}</span> ruled out
+                  </span>
+                  <span className="verdict-sep" aria-hidden>
+                    ·
+                  </span>
+                  <span className={`summary-chip ${conditional > 0 ? 'chip-warn' : ''}`}>
+                    <span className="chip-count">{isComputing ? '…' : conditional}</span> conditional
+                  </span>
+                  {tooComplex > 0 && (
+                    <>
+                      <span className="verdict-sep" aria-hidden>
+                        ·
+                      </span>
+                      <span className="summary-chip chip-warn">
+                        <span className="chip-count">{isComputing ? '…' : tooComplex}</span> too complex
+                      </span>
+                    </>
+                  )}
+                </p>
+                {reportIsStale && (
+                  <span
+                    className="summary-chip chip-warn"
+                    title="The last analysis could not be updated"
+                  >
+                    stale
+                  </span>
+                )}
+                <span className="verdict-tail">
+                  <span className="verdict-mode">
+                    {isComputing ? (
+                      <>
+                        Processing probability ·{' '}
+                        <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>…
+                      </>
+                    ) : (
+                      <>
+                        Showing <strong>{MODES.find((m) => m.id === focusedMode)?.name}</strong>
+                      </>
+                    )}
+                  </span>
+                  {isComputing && (
+                    <button type="button" className="text-button verdict-cancel" onClick={cancelSolve}>
+                      Cancel
+                    </button>
+                  )}
+                </span>
+              </div>
+            )}
             <PedigreeCanvas
               key={activeTabId ?? 'none'}
               persons={persons}
@@ -555,6 +509,9 @@ export function PedigreeWorkspace({
               svgRef={svgRef}
               zoomMode={zoomMode}
               onZoomModeChange={setZoomMode}
+              onInteract={() => {
+                if (!canvasHintHidden) setCanvasHintHidden(true);
+              }}
               markerOverlay={genomics.overlay}
               onNodeAction={handleNodeAction}
             />
@@ -587,20 +544,6 @@ export function PedigreeWorkspace({
 
             {/* One line. The rest of the gesture list lives in the chart's
                 aria-label, where it does not compete with the drawing. */}
-            {persons.length > 0 && !canvasHintHidden && (
-              <div className="canvas-hint">
-                Drag a node to reposition · scroll to zoom
-                <button
-                  type="button"
-                  className="canvas-hint-dismiss"
-                  aria-label="Dismiss chart hint"
-                  title="Dismiss"
-                  onClick={() => setCanvasHintHidden(true)}
-                >
-                  <IconX />
-                </button>
-              </div>
-            )}
           </div>
 
           {genomics.overlay && (
@@ -627,9 +570,26 @@ export function PedigreeWorkspace({
                 invisible placeholder, so loading a preset does not grow the
                 footer and shrink the canvas under it. */}
             <PedigreeKey placeholder={persons.length === 0} />
+            {persons.length > 0 && !canvasHintHidden && (
+              <span className="canvas-hint">
+                Drag a node to reposition · scroll to zoom
+                <button
+                  type="button"
+                  className="canvas-hint-dismiss"
+                  aria-label="Dismiss chart hint"
+                  title="Dismiss"
+                  onClick={() => setCanvasHintHidden(true)}
+                >
+                  <IconX />
+                </button>
+              </span>
+            )}
             {/* The sheet is finite, so more room is a deliberate act: each
                 press adds a whole row or column, and undo takes it back. */}
             <div className="grow-controls" role="group" aria-label="Chart size">
+              <span className="grow-label" aria-hidden>
+                Expand sheet
+              </span>
               <button
                 type="button"
                 className="grow-btn"

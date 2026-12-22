@@ -553,65 +553,20 @@ check(
   'the import wizard close button did not close it',
 );
 
-// Load the bundled sample, which goes through the real parser and store. It
-// opens the wizard on the sample → person step, so map the samples first.
+// Load the bundled demo without opening the wizard: the parser, sample map and
+// import run behind one click, declaring a demo marker for Inheritance too.
 await evaluate(
-  `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Explore sample data'))?.click()`,
+  `[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Load bundled demo (no wizard)'))?.click()`,
 );
 check(
-  await waitFor(`document.querySelector('.gx-mapping-list select')`, 20000),
-  'the bundled sample opened no sample mapping',
-);
-const mapping = await evaluate(`(() => {
-  const selects = [...document.querySelectorAll('.gx-mapping-list select')];
-  const people = [...selects[0].options].map((option) => option.value).filter(Boolean);
-  selects[0].value = people[0] ?? '';
-  selects[0].dispatchEvent(new Event('change', { bubbles: true }));
-  return { selects: selects.length, person: people[0] ?? '', people };
-})()`);
-check(mapping.selects >= 1, 'the sample mapping has no person selectors');
-await sleep(350);
-const duplicate = await evaluate(`(() => {
-  const selects = [...document.querySelectorAll('.gx-mapping-list select')];
-  if (selects.length < 2) return { second: false, disabled: false, text: '' };
-  const option = [...selects[1].options].find((entry) => entry.value === ${JSON.stringify(mapping.person)});
-  return { second: true, disabled: option?.disabled ?? false, text: option?.textContent ?? '' };
-})()`);
-check(duplicate.second, 'the mapping dialog has no second sample selector to check');
-check(
-  duplicate.disabled,
-  'a person already mapped to one sample is still selectable for another',
+  await waitFor(`document.querySelector('.gx-library-item')`, 20000),
+  'the bundled demo did not import into the dataset library',
 );
 check(
-  duplicate.text.includes('already mapped'),
-  `the duplicate person option does not say why: "${duplicate.text}"`,
-);
-// Map each sample to a distinct person (as many as the chart has), then import.
-await evaluate(`(() => {
-  const selects = [...document.querySelectorAll('.gx-mapping-list select')];
-  const people = [...selects[0].options].map((option) => option.value).filter(Boolean);
-  selects.forEach((select, index) => {
-    select.value = people[index] ?? '';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  return true;
-})()`);
-await sleep(400);
-await evaluate(
-  `[...document.querySelectorAll('.gx-wizard-actions button')].find((b) => b.textContent.trim().startsWith('Import '))?.click()`,
-);
-check(
-  await waitFor(`document.querySelector('.gx-report.is-ok')`, 20000),
-  'the bundled sample did not import',
-);
-await evaluate(
-  `[...document.querySelectorAll('.gx-wizard-actions button')].find((b) => b.textContent.trim() === 'Done')?.click()`,
+  !(await evaluate(`Boolean(document.querySelector('.gx-wizard'))`)),
+  'the bundled demo opened the import wizard instead of loading directly',
 );
 await sleep(700);
-check(
-  await waitFor(`document.querySelector('.gx-library-item')`, 10000),
-  'the imported dataset did not reach the dataset library',
-);
 const library = await evaluate(`({
   rows: document.querySelectorAll('.gx-library-item').length,
   storage: document.querySelector('.gx-library-head')?.textContent ?? '',

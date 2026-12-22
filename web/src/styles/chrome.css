@@ -1,0 +1,135 @@
+/* ---------- Footer + toast ---------- */
+
+/* The safety notice is the one string on the page that must not be fine print. */
+.app-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 8px 16px;
+  border-top: 1px solid var(--line-strong);
+  background: var(--panel-deep);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--ink-soft);
+}
+
+.app-footer p {
+  margin: 0;
+  max-width: none;
+}
+
+.app-footer strong {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.footer-meta {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.toast {
+  position: fixed;
+  left: 20px;
+  bottom: 76px;
+  max-width: 380px;
+  /* Ink on paper in the light theme; a raised panel in the dark one, where an
+     inverted card would glare. One rule, so a dark override cannot go dead by
+     losing the cascade to the base rule below it. */
+  background: light-dark(var(--ink), var(--panel));
+  color: light-dark(var(--paper), var(--ink));
+  border: 1px solid light-dark(var(--ink), var(--line-strong));
+  border-radius: var(--r-sm);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+  pointer-events: none;
+  z-index: var(--z-toast);
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: none;
+  /* The toast overlaps the canvas on a phone, so it stays click-through: only
+     its Dismiss control accepts the pointer. Otherwise a visible notice ate
+     drags and clicks on the chart underneath it. */
+}
+
+.toast.is-error {
+  background: var(--alert);
+  color: var(--on-alert);
+}
+
+.toast .text-button {
+  margin-left: 8px;
+  padding: 2px 6px;
+  pointer-events: auto;
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.toast .text-button:hover {
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 100%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* ---------- Fatal error ---------- */
+
+.fatal-error {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
+  background: var(--ground);
+}
+
+.fatal-error-inner {
+  max-width: 560px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-top: 2px solid var(--alert);
+  padding: 24px 32px 24px;
+}
+
+.fatal-error-inner h1 {
+  margin: 0 0 8px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  letter-spacing: var(--track);
+  line-height: var(--lh-xl);
+}
+
+.fatal-error-inner p {
+  margin: 0 0 16px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--ink-soft);
+}
+
+.fatal-error-detail {
+  margin: 0 0 16px;
+  padding: var(--sp-3);
+  background: var(--alert-soft);
+  border: 1px solid var(--alert-line);
+  color: var(--alert);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fatal-error-actions {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
