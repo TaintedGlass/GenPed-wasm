@@ -805,8 +805,11 @@ const personName = (person: Person): string => person.label || person.id;
  */
 export function twinLinks(persons: Person[], couples: CouplePair[] = []): TwinLinks {
   const warnings: string[] = [];
+  // Duplicate ids are malformed, but until the refusal reaches every caller
+  // both engines must resolve them the same way: the last record wins, as in
+  // Rust's `last_by_id`.
   const byId = new Map<string, Person>();
-  for (const person of persons) if (!byId.has(person.id)) byId.set(person.id, person);
+  for (const person of persons) byId.set(person.id, person);
   const coupleKeys = new Set(
     couples
       .filter((pair) => Array.isArray(pair) && pair.length === 2)
@@ -1194,11 +1197,15 @@ function posteriorFor(
  * filter, so the two engines agree on the same payload.
  */
 function evidenceFromInput(input: PedigreeInput, persons: Person[]): MarkerEvidence[] {
-  const records = input.marker_evidence ?? [];
+  // The Wasm boundary sanitises a malformed list before Rust sees it; the
+  // reference engine must read the same payload the same way instead of
+  // throwing on a non-array or on a null record inside an array.
+  const records = Array.isArray(input.marker_evidence) ? input.marker_evidence : [];
   const known = new Set(persons.map((person) => person.id));
   const evidence: MarkerEvidence[] = [];
 
   for (const record of records) {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) continue;
     const observations = new Map<string, number>();
     for (const [id, value] of Object.entries(record.observed_dosages ?? {})) {
       if (!known.has(id) || !isDiseaseDosage(value)) continue;

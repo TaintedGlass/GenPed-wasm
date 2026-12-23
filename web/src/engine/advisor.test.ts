@@ -320,4 +320,38 @@ describe('the advisor worker client', () => {
     expect(top?.id).toBe('M');
     expect(worker.terminated).toBe(true);
   });
+
+  it('drops a wedged worker when its deadline passes instead of waiting forever', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('Worker', FakeWorker);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const advisor = await freshAdvisor();
+      const run = advisor.phenotypeAdvisor(family, [], DEFAULT_CONFIG, 'AutosomalDominant');
+      const worker = at(FakeWorker.instances, 0);
+      const expectation = expect(run).rejects.toBeInstanceOf(advisor.AdvisorDeadlineError);
+      await vi.advanceTimersByTimeAsync(advisor.ADVISOR_DEADLINE_MS);
+      await expectation;
+      expect(worker.terminated).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not let a late error from a replaced worker reject a newer request', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const advisor = await freshAdvisor();
+    const first = advisor.phenotypeAdvisor(family, [], DEFAULT_CONFIG, 'AutosomalDominant');
+    const oldWorker = at(FakeWorker.instances, 0);
+    oldWorker.fail(new Error('worker crashed'));
+    await first;
+    const second = advisor.phenotypeAdvisor(family, [], DEFAULT_CONFIG, 'AutosomalDominant');
+    const newWorker = at(FakeWorker.instances, 1);
+    const request = at(newWorker.posted, 0) as AdvisorRequest;
+    oldWorker.fail(new Error('late error from the old worker'));
+    newWorker.reply({ id: request.id, engine: 'typescript', advisor: { entries: [] } });
+    await expect(second).resolves.toEqual([]);
+    expect(newWorker.terminated).toBe(false);
+  });
 });

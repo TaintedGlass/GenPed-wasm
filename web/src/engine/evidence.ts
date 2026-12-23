@@ -89,10 +89,10 @@ export function dosageLikelihood(
 ): number {
   const expected = diseaseCopiesFor(mode, genotype);
   if (expected === null) return 1;
-  // An unreadable rate is not a perfect assay: `NaN` has no order to clamp,
-  // so it is read as the least informative rate the contract allows instead
-  // of the strongest possible evidence.
-  const error = Number.isNaN(errorRate) ? 0.5 : normaliseErrorRate(errorRate);
+  // One normalisation for every reader: `NaN` reads as 0, exactly as
+  // `normaliseErrorRate` and Rust's `normalise_error_rate` do, instead of a
+  // third value that would make a direct call disagree with both engines.
+  const error = normaliseErrorRate(errorRate);
   // The genotype itself can imply a sex the chart never recorded (`aY` is a
   // male, `AA` a female), and ploidy follows the genotype, not the label: a
   // diploid-written call at a hemizygous locus must read as the one X allele.

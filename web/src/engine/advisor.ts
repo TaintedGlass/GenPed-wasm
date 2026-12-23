@@ -269,15 +269,51 @@ function isAdvisorReport(value: unknown): value is AdvisorReport {
   );
 }
 
+/** The advisor worker did not answer within its deadline. */
+export class AdvisorDeadlineError extends Error {
+  constructor(message = 'The advisor worker exceeded its deadline.') {
+    super(message);
+    this.name = 'AdvisorDeadlineError';
+  }
+}
+
+/**
+ * How long one advisor run may take before its worker is treated as wedged.
+ *
+ * One request is up to 24 sequential exact re-solves, so this is longer than
+ * a single chart solve's deadline; it still bounds a hang that would otherwise
+ * leave the panel busy forever.
+ */
+export const ADVISOR_DEADLINE_MS = 60_000;
+
 interface PendingAdvisor {
+  worker: Worker;
   resolve: (report: AdvisorReport) => void;
   reject: (error: unknown) => void;
+  clearTimer: () => void;
 }
 
 let advisorWorkerInstance: Worker | null = null;
 let advisorWorkerUnavailable = false;
 let advisorRequestId = 0;
 const pendingAdvisor = new Map<number, PendingAdvisor>();
+
+/**
+ * Forget a worker and reject only the requests that were posted to it.
+ *
+ * A late error from a replaced worker must not reject a newer worker's
+ * request; the owner check is what keeps those apart.
+ */
+function failAdvisorWorker(worker: Worker, error: unknown): void {
+  for (const [id, pending] of [...pendingAdvisor]) {
+    if (pending.worker !== worker) continue;
+    pendingAdvisor.delete(id);
+    pending.clearTimer();
+    pending.reject(error);
+  }
+  worker.terminate();
+  if (advisorWorkerInstance === worker) advisorWorkerInstance = null;
+}
 
 /**
  * The advisor's worker, created at most once.
@@ -311,11 +347,10 @@ function advisorWorker(): Worker | null {
     };
     created.onerror = (event) => {
       // Reject everything this worker owed, then forget it so a later run can
-      // try a fresh one instead of waiting forever on a dead instance.
-      for (const pending of pendingAdvisor.values()) pending.reject(event);
-      pendingAdvisor.clear();
-      created.terminate();
-      if (advisorWorkerInstance === created) advisorWorkerInstance = null;
+      // try a fresh one instead of waiting forever on a dead instance. Only
+      // requests posted to this worker are rejected: a late error from a
+      // replaced worker must not settle a newer worker's request.
+      failAdvisorWorker(created, event);
     };
     advisorWorkerInstance = created;
   } catch (error) {
@@ -325,14 +360,39 @@ function advisorWorker(): Worker | null {
   return advisorWorkerInstance;
 }
 
-/** Post one advisor request and settle when its reply arrives. */
+/** Post one advisor request and settle when its reply arrives or its deadline passes. */
 function postAdvisorRequest(worker: Worker, request: AdvisorRequest): Promise<AdvisorReport> {
   return new Promise<AdvisorReport>((resolve, reject) => {
-    pendingAdvisor.set(request.id, { resolve, reject });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const clearTimer = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    pendingAdvisor.set(request.id, {
+      worker,
+      resolve: (report) => {
+        clearTimer();
+        resolve(report);
+      },
+      reject: (error) => {
+        clearTimer();
+        reject(error);
+      },
+      clearTimer,
+    });
+    timer = setTimeout(() => {
+      if (!pendingAdvisor.has(request.id)) return;
+      console.warn('The advisor worker exceeded its deadline; dropping it.');
+      failAdvisorWorker(worker, new AdvisorDeadlineError());
+    }, ADVISOR_DEADLINE_MS);
     try {
       worker.postMessage(request);
     } catch (error) {
+      const pending = pendingAdvisor.get(request.id);
       pendingAdvisor.delete(request.id);
+      pending?.clearTimer();
       reject(error);
     }
   });
@@ -357,7 +417,11 @@ async function solveThroughWorker(
   } catch (error) {
     // Superseded means a newer run owns the answer: re-solving here would
     // duplicate it (and the caller drops this result by request id anyway).
-    if (error instanceof AdvisorSupersededError) throw error;
+    // A deadline means the worker already wedged on this pedigree: re-running
+    // the same solves on the main thread would freeze the page instead.
+    if (error instanceof AdvisorSupersededError || error instanceof AdvisorDeadlineError) {
+      throw error;
+    }
     console.warn('The advisor worker failed; scoring on the main thread.', error);
     return solveLocally(input, mode, shortlist);
   }

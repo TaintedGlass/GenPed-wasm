@@ -127,6 +127,10 @@ describe('dosage arithmetic', () => {
     expect(normaliseErrorRate(0.9)).toBe(0.5);
     expect(normaliseErrorRate(-1)).toBe(0);
     expect(normaliseErrorRate(Number.NaN)).toBe(0);
+    // A direct call with a NaN rate goes through the same normalisation as
+    // `normaliseErrorRate` and Rust's `normalise_error_rate`: a matching call
+    // keeps mass 1 - 0 = 1 rather than a third rate in between.
+    expect(dosageLikelihood('AutosomalRecessive', 'Female', 'Aa', 1, Number.NaN)).toBe(1);
   });
 
   it('reads a diploid-written dosage at a hemizygous locus as the max admissible', () => {
@@ -343,5 +347,21 @@ describe('direct likelihood tables', () => {
     expect(withTable.modes.map((m) => m.logLikelihood)).toEqual(
       plain.modes.map((m) => m.logLikelihood),
     );
+  });
+
+  it('tolerates malformed marker_evidence like the Wasm boundary sanitises it', () => {
+    const persons = [p('C', 'Female', null)];
+    const base = {
+      schema_version: 1,
+      persons,
+      config: { ...DEFAULT_CONFIG, allele_freq_q: 0.001 },
+      target_individual_id: null,
+    };
+    for (const bad of [{}, 5, 'abc', [null], [5], [[]]] as unknown[]) {
+      const input = { ...base, marker_evidence: bad } as unknown as Parameters<
+        typeof analyzePedigree
+      >[0];
+      expect(() => analyzePedigree(input)).not.toThrow();
+    }
   });
 });

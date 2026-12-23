@@ -1251,6 +1251,19 @@ describe('twin links', () => {
     expect(links.warnings).toEqual([]);
     expect(links.pairs).toEqual([{ a: 'T1', b: 'T2', zygosity: 'MZ' }]);
   });
+
+  it('resolves duplicate ids last-wins like the Rust validator', () => {
+    const persons: Person[] = [
+      { ...p('b', 'Female', false), twin: { id: 'a', zygosity: 'MZ' } },
+      { ...p('a', 'Male', false), label: 'A1', twin: { id: 'b', zygosity: 'MZ' } },
+      { ...p('a', 'Female', false), label: 'A2' },
+    ];
+    const links = twinLinks(persons);
+    expect(links.warnings).toEqual([
+      'b is recorded as the twin of A2, but A2 does not record b as a twin.',
+      'A1 and b are recorded as monozygotic twins but have different sexes; read as dizygotic.',
+    ]);
+  });
 });
 
 describe('target modes from the payload', () => {

@@ -152,7 +152,9 @@ export function sanitiseInput(input: PedigreeInput): SolverInput {
         twin_id?: unknown;
         twin_zygosity?: unknown;
       };
-      const twinId = text(stored.twin?.id ?? stored.twin_id) || null;
+      // A nested empty id is no link, so the flat field may still name one,
+      // matching the pedigree-file reader.
+      const twinId = text(stored.twin?.id) || text(stored.twin_id) || null;
       const zygosity = stored.twin?.zygosity ?? stored.twin_zygosity;
       return {
         id: id(person.id),

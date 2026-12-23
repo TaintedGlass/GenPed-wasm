@@ -453,8 +453,12 @@ export function useSolver({
           },
           { targetOnlyOf: base },
         );
-        targetReportRef.current = { hash: selectionHash, report: next, engine };
-        apply(next, engine);
+        // The target/couple sections are always finished by the TypeScript
+        // reference engine here, not by the main thread's Wasm backend, so
+        // the composite report must name `typescript` or the footer would
+        // hide that contribution behind a Wasm label.
+        targetReportRef.current = { hash: selectionHash, report: next, engine: 'typescript' };
+        apply(next, 'typescript');
       } catch (error) {
         console.warn('The selection solve failed; keeping the last report.', error);
         markStale();

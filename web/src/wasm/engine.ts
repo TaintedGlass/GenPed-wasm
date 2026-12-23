@@ -288,8 +288,13 @@ function abandonWorker(worker: Worker): void {
  * screen instead of the main thread's backend.
  */
 export function evaluatePedigreeAsync(input: PedigreeInput): Promise<SolvedPedigree> {
-  if (input.persons.length < WORKER_THRESHOLD) {
-    return Promise.resolve({ report: evaluatePedigree(input), engine: solverBackend() });
+  // A stale or hand-built payload may carry a non-array cast; the boundary
+  // sanitises it for the Wasm path, so this pre-check must not throw first.
+  if (!Array.isArray(input?.persons) || input.persons.length < WORKER_THRESHOLD) {
+    return Promise.resolve().then(() => ({
+      report: evaluatePedigree(input),
+      engine: solverBackend(),
+    }));
   }
   const worker = getSolverWorker();
   if (!worker) {
@@ -466,5 +471,12 @@ export function evaluatePedigreeLean(
   latestLeanId = (workerRequestId += 1);
   leanCallback = onUpdate;
   const request: SolveRequest = { id: latestLeanId, input, lean: true };
-  worker.postMessage(request);
+  try {
+    worker.postMessage(request);
+  } catch (error) {
+    // A lean request is an optimisation on the way to the full solve: even a
+    // throwing post (e.g. DataCloneError) must not escape into the caller.
+    if (leanCallback === onUpdate) leanCallback = null;
+    console.warn('The lean solver request could not be posted; waiting for the full solve.', error);
+  }
 }

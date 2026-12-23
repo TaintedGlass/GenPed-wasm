@@ -314,6 +314,17 @@ describe('sanitiseInput', () => {
     ]);
   });
 
+  it('lets a flat twin id survive an empty nested twin id', () => {
+    const mixed = {
+      ...person({ id: 'A' }),
+      twin: { id: '' },
+      twin_id: 'B',
+      twin_zygosity: 'MZ',
+    } as unknown as Person;
+    const out = sanitiseInput(input({ persons: [mixed] }));
+    expect(out.persons.map((p) => [p.twin_id, p.twin_zygosity])).toEqual([['B', 'MZ']]);
+  });
+
   it('leaves a valid payload byte-identical once the twin link is on the wire', () => {
     const source = validInput();
     // The app model nests the twin link; the Rust wire still reads the flat
