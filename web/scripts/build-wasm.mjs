@@ -11,6 +11,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,9 +20,9 @@ const webRoot = resolve(here, '..');
 const crateRoot = resolve(webRoot, '../solver-core');
 const outDir = resolve(webRoot, 'src/wasm/generated');
 
-function run(command, args, cwd) {
+function run(command, args, cwd, env) {
   process.stdout.write(`> ${command} ${args.join(' ')}\n`);
-  execFileSync(command, args, { cwd, stdio: 'inherit' });
+  execFileSync(command, args, { cwd, stdio: 'inherit', env: env ?? process.env });
 }
 
 /** True when `command` resolves to an executable entry on PATH. */
@@ -40,10 +41,20 @@ if (!existsSync(resolve(crateRoot, 'Cargo.toml'))) {
 
 // The wasm build is the library alone: `--no-default-features` drops `cli`,
 // so the native binary (which needs file I/O) is never compiled for wasm32.
+//
+// Remap Cargo's home to a fixed prefix so embedded dependency panic paths
+// (the absolute registry directory) are identical on every machine. Without
+// it the committed-bundle CI diff could never match a build from another
+// checkout (/home/runner vs /home/sou).
+const cargoHome = process.env.CARGO_HOME ?? resolve(homedir(), '.cargo');
+const rustflags = [process.env.RUSTFLAGS, `--remap-path-prefix=${cargoHome}=/cargo`]
+  .filter(Boolean)
+  .join(' ');
 run(
   'cargo',
   ['build', '--release', '--target', 'wasm32-unknown-unknown', '--no-default-features'],
   crateRoot,
+  { ...process.env, RUSTFLAGS: rustflags },
 );
 
 const wasmFile = resolve(

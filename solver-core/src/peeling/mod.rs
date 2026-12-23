@@ -1345,7 +1345,7 @@ mod tests {
 
         // Each marginal equals what one bucket elimination per query
         // produces: the path this family used to fall back to.
-        for v in 0..person_count {
+        for (v, row) in calibration.beliefs.iter().enumerate() {
             let keep = HashSet::from([v]);
             let mut issues = NumericIssues::default();
             let query = eliminate(
@@ -1359,7 +1359,7 @@ mod tests {
             let query = query.expect("the query fits the cap");
             assert!(!issues.degraded);
             for (s, &want) in query.table.iter().enumerate() {
-                let got = calibration.beliefs[v][s];
+                let got = row[s];
                 assert!(
                     (got - want).abs() <= 1e-12 * want.abs().max(1.0),
                     "{v}/{s}: {got} vs {want}"
