@@ -11,6 +11,8 @@
   background: var(--paper);
 }
 
+/* Flat instructions on the canvas paper: .canvas-frame is the single card
+   surface, so this block adds no border, fill, or radius of its own. */
 .canvas-empty-inner {
   max-width: 380px;
   width: 100%;

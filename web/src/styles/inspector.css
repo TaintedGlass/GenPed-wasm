@@ -869,11 +869,11 @@
   color: var(--warn);
 }
 
-/* One empty-state pattern: a quiet bordered card with muted copy, sitting at
-   the top of the region it explains (canvas, Inspector panel, saved-chart
-   rail). The canvas card centres horizontally within the drawing area; the
-   rail cards follow their headings at the same 16px gap instead of floating
-   mid-column. */
+/* One empty-state pattern for the Inspector panel and saved-chart rail: a
+   quiet bordered card with muted copy, sitting at the top of the region it
+   explains. The rail cards follow their headings at the same 16px gap
+   instead of floating mid-column. The empty chart is intentionally flat: its
+   canvas frame is the single card surface, so it does not use this class. */
 .empty-state,
 p.empty-note {
   border: 1px solid var(--line);

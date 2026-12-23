@@ -537,7 +537,7 @@ export function PedigreeWorkspace() {
             />
             {persons.length === 0 && (
               <div className="canvas-empty">
-                <div className="empty-state canvas-empty-inner">
+                <div className="canvas-empty-inner">
                   <h2>This chart is empty</h2>
                   <p>
                     Start from a teaching case, or build a family yourself. The chart stays in
