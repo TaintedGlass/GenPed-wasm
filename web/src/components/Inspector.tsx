@@ -108,11 +108,24 @@ export function Inspector({
     onSelect(id);
   };
   const [railSection, setRailSection] = useState<RailSection>('person');
+  /** The selection the rail last reacted to, so tab switches do not scroll. */
+  const lastSelectedId = useRef<string | null>(selected?.id ?? null);
 
-  // A new selection is a new question: put the rail back at its top and on the
-  // person, instead of leaving the answer 1,300px above the viewport.
+  // A new selection from outside updates the active section in place instead
+  // of throwing the reader out of the model screen or genotype table. The
+  // person editor still starts at the top of the rail, because it is a fresh
+  // form; the other sections keep their scroll position.
   useEffect(() => {
-    if (!selected?.id) return;
+    const id = selected?.id ?? null;
+    const selectionChanged = id !== lastSelectedId.current;
+    lastSelectedId.current = id;
+    if (!selectionChanged) return;
+    if (!id) {
+      // Clearing the selection must not lose the reader's section, and a rail
+      // choice that went nowhere must not suppress the next outside scroll.
+      fromRail.current = false;
+      return;
+    }
     if (fromRail.current) {
       // Choosing someone from the model screen or the genotype table should
       // not throw the reader out of the section they are reading, nor scroll
@@ -120,9 +133,10 @@ export function Inspector({
       fromRail.current = false;
       return;
     }
-    railRef.current?.scrollTo({ top: 0 });
-    setRailSection('person');
-  }, [selected?.id]);
+    if (railSection === 'person') {
+      railRef.current?.scrollTo({ top: 0 });
+    }
+  }, [selected?.id, railSection]);
 
   // Spoken selection changes, kept apart from the visible person line: a
   // live region wrapped around the editable name re-reads the whole person
