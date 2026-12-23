@@ -55,8 +55,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          # Same floor as CI: vitest 5 needs ^22.12 || ^24 || >=26.
-          node-version: 22.12
+          # Same Node line as CI: modern LTS, see ci.yml for why not the 22.12 floor.
+          node-version: 26
 
       - uses: actions/configure-pages@v5
 
