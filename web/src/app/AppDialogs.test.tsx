@@ -134,7 +134,15 @@ function SavePromptHarness({
   );
 }
 
-describe('the save prompt', () => {
+function renderDialogs(overrides: ContextOverrides = {}) {
+  return render(
+    <Providers values={contextValues(overrides)}>
+      <AppDialogs />
+    </Providers>,
+  );
+}
+
+ describe('the save prompt', () => {
   it('asks before dropping unsaved edits', () => {
     render(<SavePromptHarness />);
     expect(screen.getByRole('dialog', { name: 'Save your changes?' })).toBeDefined();
@@ -179,5 +187,58 @@ describe('the save prompt', () => {
     await user.click(screen.getByRole('button', { name: 'Save to charts' }));
     expect(saveTabAsFamily).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('tab-count').textContent).toBe('tabs: 0');
+  });
+});
+
+describe('the inline notice', () => {
+  it('renders a success notice as a polite status in flow, not a fixed toast', () => {
+    renderDialogs({ shell: { notice: { text: '3 people added.', kind: 'ok' } } });
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('3 people added.');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.className).toContain('inline-notice');
+    expect(status.className).not.toContain('toast');
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(status.closest('.main-column-banners')).toBeNull();
+  });
+
+  it('renders an error notice as an assertive alert whose Dismiss clears the notice', async () => {
+    const user = userEvent.setup();
+    const setNotice = vi.fn();
+    renderDialogs({
+      shell: {
+        notice: { text: 'Could not save the chart.', kind: 'error' },
+        setNotice,
+      },
+    });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Could not save the chart.');
+    expect(alert.getAttribute('aria-live')).toBe('assertive');
+    expect(alert.className).toContain('inline-notice');
+    expect(alert.className).toContain('is-error');
+    expect(document.querySelector('.toast')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(setNotice).toHaveBeenCalledTimes(1);
+    expect(setNotice).toHaveBeenCalledWith(null);
+  });
+
+  it('portals the notice into the main-column banners host when present', () => {
+    const host = document.createElement('div');
+    host.className = 'main-column-banners';
+    document.body.append(host);
+    try {
+      const { unmount } = renderDialogs({
+        shell: { notice: { text: 'Saved to charts.', kind: 'ok' } },
+      });
+      const status = screen.getByRole('status');
+      expect(status.textContent).toContain('Saved to charts.');
+      expect(status.closest('.main-column-banners')).toBe(host);
+      expect(host.textContent).toContain('Saved to charts.');
+      expect(document.querySelector('.toast')).toBeNull();
+      unmount();
+    } finally {
+      host.remove();
+    }
   });
 });

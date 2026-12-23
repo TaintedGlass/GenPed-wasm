@@ -1,4 +1,5 @@
-import { lazy, Suspense, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CommandPalette } from '../components/CommandPalette';
 import { QuickAdd } from '../components/QuickAdd';
 import { ShortcutsDialog } from '../components/ShortcutsDialog';
@@ -8,6 +9,7 @@ import { emptyChartState } from '../utils/tabs';
 import { quickAddPersonRefusal } from './importChart';
 import { isCoarsePointer } from './dom';
 import type { QuickAddResult } from '../utils/quickAdd';
+import type { Notice } from './notice';
 import { AppFooter } from './AppChrome';
 import { WorkspaceRestoreDialog } from './WorkspaceRestoreDialog';
 import { useChart } from './context/ChartContext';
@@ -19,8 +21,40 @@ const GenomicImport = lazy(() =>
 );
 
 /**
+ * The shell's notice, in the reserved banner row above the chart instead of a
+ * fixed overlay that would cover chart nodes and controls. It portals into
+ * `.main-column-banners` when that host exists and otherwise stays an in-flow
+ * element in its own place (jsdom, or a shell without the banner row).
+ */
+function InlineNotice({ notice, onDismiss }: { notice: Notice | null; onDismiss: () => void }) {
+  const [host, setHost] = useState<Element | null>(null);
+
+  useEffect(() => {
+    setHost(document.querySelector('.main-column-banners'));
+  }, []);
+
+  if (!notice) return null;
+  const isError = notice.kind === 'error';
+  const content = (
+    <div
+      className={`inline-notice ${isError ? 'is-error' : 'is-ok'}`}
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+    >
+      <p>{notice.text}</p>
+      {isError && (
+        <button type="button" className="text-button" onClick={onDismiss}>
+          Dismiss
+        </button>
+      )}
+    </div>
+  );
+  return host ? createPortal(content, host) : content;
+}
+
+/**
  * Every shell overlay: the import wizard, command palette, quick add,
- * link dialog, unsaved-changes prompt, rename dialog and the toast.
+ * link dialog, unsaved-changes prompt, rename dialog and the inline notice.
  */
 export function AppDialogs() {
   const chart = useChart();
@@ -387,20 +421,7 @@ export function AppDialogs() {
         onConfirm={confirmRestore}
       />
 
-      <div
-        className={`toast ${notice ? 'is-visible' : ''} ${
-          notice?.kind === 'error' ? 'is-error' : ''
-        }`}
-        role={notice?.kind === 'error' ? 'alert' : 'status'}
-        aria-live={notice?.kind === 'error' ? 'assertive' : 'polite'}
-      >
-        {notice?.text}
-        {notice?.kind === 'error' && (
-          <button type="button" className="text-button" onClick={() => setNotice(null)}>
-            Dismiss
-          </button>
-        )}
-      </div>
+      <InlineNotice notice={notice} onDismiss={() => setNotice(null)} />
     </>
   );
 }

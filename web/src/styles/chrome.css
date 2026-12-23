@@ -1,4 +1,4 @@
-/* ---------- Footer + toast ---------- */
+/* ---------- Footer + inline notice ---------- */
 
 /* The safety notice is the one string on the page that must not be fine print. */
 .app-footer {
@@ -39,50 +39,48 @@
   white-space: nowrap;
 }
 
-.toast {
-  position: fixed;
-  left: 20px;
-  bottom: 76px;
-  max-width: 380px;
-  /* Ink on paper in the light theme; a raised panel in the dark one, where an
-     inverted card would glare. One rule, so a dark override cannot go dead by
-     losing the cascade to the base rule below it. */
-  background: light-dark(var(--ink), var(--panel));
-  color: light-dark(var(--paper), var(--ink));
-  border: 1px solid light-dark(var(--ink), var(--line-strong));
-  border-radius: var(--r-sm);
+/* The notice sits in normal flow in the reserved banner row (see
+   `.main-column-banners`), so it never covers the chart or its controls. */
+.inline-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  min-width: 0;
+  max-width: 100%;
   padding: var(--sp-2) var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line));
+  border-radius: var(--r-sm);
+  background: var(--ok-soft);
+  color: var(--ok);
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
-  pointer-events: none;
-  z-index: var(--z-toast);
 }
 
-.toast.is-visible {
-  opacity: 1;
-  transform: none;
-  /* The toast overlaps the canvas on a phone, so it stays click-through: only
-     its Dismiss control accepts the pointer. Otherwise a visible notice ate
-     drags and clicks on the chart underneath it. */
+.inline-notice p {
+  flex: 1 1 12rem;
+  min-width: min(12rem, 100%);
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
-.toast.is-error {
-  background: var(--alert);
-  color: var(--on-alert);
+.inline-notice.is-error {
+  border-color: var(--alert-line);
+  background: var(--alert-soft);
+  color: var(--alert);
 }
 
-.toast .text-button {
-  margin-left: 8px;
+.inline-notice .text-button {
+  flex: 0 0 auto;
+  margin-left: auto;
   padding: 2px 6px;
-  pointer-events: auto;
   color: inherit;
   border-color: color-mix(in srgb, currentColor 45%, transparent);
+  white-space: nowrap;
 }
 
-.toast .text-button:hover {
+.inline-notice .text-button:hover {
   color: inherit;
   border-color: color-mix(in srgb, currentColor 100%, transparent);
   background: color-mix(in srgb, currentColor 12%, transparent);
