@@ -29,8 +29,9 @@ this is every capability, as the app implements it.
   group at the top. Right-click a row for rename, pin and delete; the menu floats above the chart
   so it is never clipped.
 - **Chart name** — in the chart header the chart name is a plain underlined line. Click
-  it (or double-click, or press F2) to rename; a long name scrolls sideways under the wheel instead
-  of pushing the layout, and *Save to charts* sits at the right edge of the chart header.
+  it (or double-click, or press F2) to rename; a long name truncates with an ellipsis and keeps
+  the rename pencil visible (the full name stays in the tooltip and the rename popover), and
+  *Save to charts* follows the name, with the case actions filling the row.
 - **Choosing a preset is not an edit.** Opening a teaching case fills the current chart without
   writing anything to the library, so skimming through the cases leaves the list clean. A chart
   with unsaved edits asks before it is replaced, closed or overwritten.
@@ -45,9 +46,9 @@ this is every capability, as the app implements it.
   and opposite recorded sexes downgrade MZ to DZ.
 - **Open a chart file** — the *Open* button in the top bar (or Ctrl/Cmd+K → *Open a chart file*)
   loads a pedigree JSON or PED file after validation.
-- **Undo / redo** — the top-bar buttons next to *Commands* (and Ctrl+Z / Ctrl+Y) undo and redo every
-  chart change: people, relationships, children, sliders, node positions, model settings, the chart
-  name and a loaded preset. One drag or slider pull is a single step.
+- **Undo / redo** — the top-bar undo and redo buttons, right of the GenPed logo (and Ctrl+Z / Ctrl+Y),
+  undo and redo every chart change: people, relationships, children, sliders, node positions, model
+  settings, the chart name and a loaded preset. One drag or slider pull is a single step.
 - **Arbitrary linking** — parent selects and *Link people* connect existing nodes across generations,
   including multiple partners and consanguineous or incestuous loops. When two people are selected
   the app asks whether they are partners, the parents of a new baby, or one parent of a child whose
