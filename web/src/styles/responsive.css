@@ -1,7 +1,9 @@
 /* ---------- Responsive ---------- */
 
 .main-column {
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  /* The compact summary is display:none above 840, so it must not reserve a
+     fourth row alongside the chart host and drawing. */
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .compact-analysis-summary {
@@ -181,6 +183,10 @@
 }
 
 @media (max-width: 840px) {
+  .main-column {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+
   html,
   body,
   #root {
@@ -407,15 +413,71 @@
 
 }
 
-/* The phone, 460px and below (390 is the design width). The layout is already
-   one column here; what is left to do is stop the furniture above the drawing
-   from eating the first screen. Nothing is hidden that carries an action: the
-   brand loses its decorative subtitle, the teaching-case blurb keeps two lines
-   at the small size, and the action row is tightened until its four controls
-   share one line. Every target keeps its 24px floor. */
+/* The phone, 460px and below (390 is the design width). The bar has two
+   compact rows: identity/workspaces, then icon-forward actions. Text labels
+   stay available to assistive technology while secondary file actions move
+   into the phone overflow. Every target keeps at least its 24px floor. */
 @media (max-width: 460px) {
   .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'left center'
+      'actions actions';
     gap: var(--sp-2);
+  }
+
+  .topbar-left {
+    grid-area: left;
+  }
+
+  .topbar-center {
+    grid-area: center;
+    justify-content: flex-end;
+  }
+
+  .topbar-actions {
+    grid-area: actions;
+    width: 100%;
+    margin-left: 0;
+    flex-wrap: nowrap;
+    gap: var(--sp-1);
+  }
+
+  .open-wrap--desktop {
+    display: none;
+  }
+
+  .open-wrap--phone {
+    display: block;
+  }
+
+  .topbar-actions .preset-picker-trigger {
+    justify-content: center;
+    width: 32px;
+    min-width: 32px;
+    min-height: 34px;
+    padding: 6px;
+    gap: 0;
+  }
+
+  /* Icon-only phone triggers retain their full accessible labels. */
+  .topbar-actions .preset-picker-trigger > span,
+  .topbar-more-trigger > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .topbar-center .workspace-picker-trigger {
+    min-height: 34px;
+    padding: 6px 8px;
   }
 
   .brand {
@@ -425,10 +487,6 @@
   /* The mark and the name are the identity; the subtitle is decoration. */
   .brand-text span {
     display: none;
-  }
-
-  .topbar-actions {
-    gap: var(--sp-1);
   }
 
   .topbar-actions .text-button {
@@ -499,6 +557,15 @@
     padding: var(--sp-1);
   }
 
+  .chart-zoom,
+  .grow-controls {
+    flex-wrap: wrap;
+  }
+
+  .grow-label {
+    display: none;
+  }
+
   .verdict-strip {
     gap: 4px 8px;
     padding: 8px 0;
@@ -517,6 +584,50 @@
   .summary-chip.is-lead .chip-count {
     font-size: var(--fs-sm);
     line-height: var(--lh-sm);
+  }
+}
+
+/* Coarse pointers get a 44px physical target while the icon and dense desktop
+   presentation stay small. :root keeps these floors ahead of later-imported
+   density modules without changing the existing 24px baseline assertions. */
+@media (pointer: coarse) {
+  :root .topbar-history .icon-button,
+  :root .icon-button,
+  :root .rail-tabs button,
+  :root .chart-zoom .small-button,
+  :root .grow-btn,
+  :root .canvas-hint-dismiss,
+  :root .info-button,
+  :root .mode-row,
+  :root details.mode-detail > summary.mode-detail-summary,
+  :root .individual-pick,
+  :root .individual-selector select,
+  :root .compact-summary-open,
+  :root .topbar-more-trigger,
+  :root .chart-actions-trigger,
+  :root .chart-actions-menu button,
+  :root .topbar-menu button,
+  :root .preset-picker-trigger,
+  :root .palette-trigger,
+  :root .topbar-actions .text-button,
+  :root .chart-head-row .small-button,
+  :root .chart-head-row .case-actions .small-button,
+  :root .small-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  :root .icon-button,
+  :root .grow-btn,
+  :root .canvas-hint-dismiss,
+  :root .info-button {
+    display: inline-grid;
+    place-items: center;
+  }
+
+  :root .info-button {
+    width: 44px;
+    height: 44px;
   }
 }
 

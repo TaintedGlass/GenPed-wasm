@@ -11,7 +11,7 @@
 }
 
 /* One compact 32px header row: owner tag, editable chart name, status,
-   help/case notes, Save and the four chart actions. */
+   help/case notes, Save and the primary/overflow chart actions. */
 .chart-head-row {
   display: flex;
   align-items: center;
@@ -52,6 +52,58 @@
 
 .chart-head-row .case-actions .small-button {
   padding: 4px 7px;
+}
+
+.chart-actions-overflow {
+  position: relative;
+  display: inline-flex;
+}
+
+.chart-actions-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--z-menu);
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 208px;
+  padding: var(--sp-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--shadow-ink) 50%, transparent);
+  animation: menu-in 160ms var(--ease);
+}
+
+.chart-actions-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-soft);
+  text-align: left;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  white-space: nowrap;
+}
+
+.chart-actions-menu button svg {
+  flex: 0 0 auto;
+}
+
+.chart-actions-menu button:hover,
+.chart-actions-menu button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chart-actions-menu button.is-active {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .chart-head-row .small-button {

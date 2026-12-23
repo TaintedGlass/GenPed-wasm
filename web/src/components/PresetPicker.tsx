@@ -46,7 +46,7 @@ export function PresetPicker({ activePresetId, onOpen }: Props) {
         aria-haspopup="menu"
         onClick={() => setOpen((value) => !value)}
       >
-        Teaching cases
+        <span>Teaching cases</span>
         <IconChevronDown width={16} height={16} />
       </button>
       {open && (

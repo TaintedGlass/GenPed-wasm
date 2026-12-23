@@ -249,7 +249,18 @@ try {
     },
     {
       name: 'quick add',
-      open: `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Quick add')?.click()`,
+      open: `(async () => {
+        const trigger = document.querySelector('.chart-actions-trigger');
+        if (trigger?.getAttribute('aria-expanded') !== 'true') trigger?.click();
+        for (let i = 0; i < 20; i += 1) {
+          const item = [...document.querySelectorAll('.chart-actions-menu [role="menuitem"]')]
+            .find((b) => b.textContent.trim() === 'Quick add');
+          if (item) { item.click(); return; }
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        [...document.querySelectorAll('.case-actions button')]
+          .find((b) => b.textContent.trim() === 'Quick add')?.click();
+      })()`,
     },
   ];
   for (const dialog of dialogs) {
@@ -265,6 +276,12 @@ try {
       `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
     );
     await waitFor(page, '!document.querySelector(".family-modal")', 5000);
+    if (
+      dialog.name === 'quick add' &&
+      !(await waitFor(page, '!document.querySelector(".chart-actions-menu")', 5000))
+    ) {
+      failures.push('quick add left the chart actions menu open');
+    }
     await pause(150);
   }
 

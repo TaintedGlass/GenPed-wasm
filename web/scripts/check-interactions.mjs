@@ -574,8 +574,14 @@ check(
 const linkAttempt = await evaluate(`
   (async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    [...document.querySelectorAll('.case-actions button')]
-      .find((b) => b.textContent.includes('Link people'))?.click();
+    const trigger = document.querySelector('.chart-actions-trigger');
+    if (trigger?.getAttribute('aria-expanded') !== 'true') trigger?.click();
+    await sleep(100);
+    const linkItem = [...document.querySelectorAll('.chart-actions-menu [role="menuitem"]')]
+      .find((b) => b.textContent.includes('Link people'));
+    const fallback = [...document.querySelectorAll('.case-actions button')]
+      .find((b) => b.textContent.includes('Link people'));
+    (linkItem ?? fallback)?.click();
     await sleep(250);
     const all = [...document.querySelectorAll('.ped-node')];
     all[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));

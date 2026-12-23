@@ -191,6 +191,10 @@
   position: relative;
 }
 
+.open-wrap--phone {
+  display: none;
+}
+
 .topbar-menu {
   position: absolute;
   right: 0;

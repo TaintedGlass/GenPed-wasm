@@ -5,13 +5,13 @@ import { PRESETS } from '../engine/presets';
 import { coupleFromKey } from '../engine/relationships';
 import { layoutPedigree, type Point } from '../engine/layout';
 import { modeStatusOf } from '../utils/modeStatus';
+import { ChartActionsMenu } from '../components/ChartActionsMenu';
 import { GenomicLegend } from '../components/GenomicControls';
 import { nodeMenuPatch, type NodeMenuAction } from '../components/canvas/NodeContextMenu';
 import { PedigreeCanvas, PedigreeKey } from '../components/PedigreeCanvas';
 import { WorkspaceInfo } from '../components/WorkspaceInfo';
 import {
   IconAlert,
-  IconBolt,
   IconCheck,
   IconChevronDown,
   IconChevronLeft,
@@ -20,7 +20,6 @@ import {
   IconLink,
   IconPencil,
   IconPlus,
-  IconReset,
   IconX,
 } from '../components/icons';
 import { useSheetAutoFit } from './useSheetAutoFit';
@@ -261,40 +260,24 @@ export function PedigreeWorkspace() {
                 </span>
               </span>
               <div className="case-actions">
-                <button type="button" className="small-button" onClick={addPerson}>
+                <button
+                  type="button"
+                  className="small-button primary-button"
+                  onClick={addPerson}
+                >
                   <IconPlus /> Person
                 </button>
-                <button
-                  type="button"
-                  className="small-button"
-                  onClick={() => setQuickAddOpen(true)}
-                  title="Type a whole family, one person per line"
-                >
-                  <IconBolt /> Quick add
-                </button>
-                <button
-                  type="button"
-                  className={`small-button ${linking ? 'is-active' : ''}`}
-                  aria-pressed={linking}
-                  onClick={toggleLinkMode}
-                  title="Click two people to connect them as partners"
-                >
-                  <IconLink />{' '}
-                  {linking ? 'Cancel link mode' : 'Link people'}
-                </button>
-                <button
-                  type="button"
-                  className="small-button"
-                  onClick={() => {
+                <ChartActionsMenu
+                  onQuickAdd={() => setQuickAddOpen(true)}
+                  linking={linking}
+                  onToggleLink={toggleLinkMode}
+                  onAutoLayout={() => {
                     // Nothing to reset: pushing an identical snapshot made
                     // Ctrl+Z look broken.
                     if (Object.keys(overrides).length === 0) return;
                     commitChart({ overrides: {} }, { key: 'layout' });
                   }}
-                  title="Return every node to the computed layout"
-                >
-                  <IconReset /> Auto layout
-                </button>
+                />
               </div>
             </div>
             {titleEditing && (
