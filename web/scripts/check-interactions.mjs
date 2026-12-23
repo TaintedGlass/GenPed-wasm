@@ -484,14 +484,15 @@ const motherChange = await evaluate(`
     [...document.querySelectorAll('.segmented button')]
       .find((b) => b.textContent.trim() === 'Male')?.click();
     await sleep(400);
-    // A refused edit prints inline under the editor; older paths still toast.
+    // A refused edit prints inline under the editor; other paths show the
+    // shell's inline error notice in the banner row.
     const toast =
       document.querySelector('.form-error')?.textContent?.trim() ||
-      document.querySelector('.toast')?.textContent?.trim() ||
+      document.querySelector('.inline-notice.is-error')?.textContent?.trim() ||
       '';
     const isError =
       Boolean(document.querySelector('.form-error')) ||
-      Boolean(document.querySelector('.toast')?.classList.contains('is-error'));
+      Boolean(document.querySelector('.inline-notice.is-error'));
     return {
       toast,
       isError,
@@ -581,8 +582,9 @@ const linkAttempt = await evaluate(`
     await sleep(300);
     all[all.length - 1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await sleep(400);
-    const toast = document.querySelector('.toast')?.textContent?.trim() ?? '';
-    const isError = document.querySelector('.toast')?.classList.contains('is-error');
+    const notice = document.querySelector('.inline-notice');
+    const toast = notice?.textContent?.trim() ?? '';
+    const isError = notice?.classList.contains('is-error') ?? false;
     return { toast, isError };
   })()
 `);
@@ -590,7 +592,7 @@ check(
   linkAttempt.isError && linkAttempt.toast.includes('cannot reproduce'),
   `linking two males was not refused: "${linkAttempt.toast}"`,
 );
-// The refusal must be real, not an empty toast from a failed setup.
+// The refusal must be real, not an empty notice from a failed setup.
 check(
   linkAttempt.toast.length > 10,
   `the link refusal produced no message: "${linkAttempt.toast}"`,
