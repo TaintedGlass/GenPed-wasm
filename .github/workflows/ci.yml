@@ -180,7 +180,9 @@ jobs:
 
       - name: Start the preview server
         run: |
-          bunx vite preview --port 4173 --strictPort &
+          # Bind IPv4 explicitly: the runner's localhost can resolve to ::1,
+          # which the 127.0.0.1 health check and browser checks cannot reach.
+          bunx vite preview --port 4173 --strictPort --host 127.0.0.1 &
           for i in $(seq 1 60); do
             if curl -fsS -o /dev/null http://127.0.0.1:4173/; then break; fi
             sleep 1
