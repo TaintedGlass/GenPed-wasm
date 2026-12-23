@@ -1,6 +1,6 @@
 # GenPed — pedigree workbench
 
-<!-- Live demo: add the GitHub Pages URL here once the remote is set and the first Pages deploy completes. -->
+**Live demo:** <https://taintedglass.github.io/GenPed-wasm/>
 
 ![GenPed focusing a ruled-out model: the conflict ring on the chart, then the explanation](docs/img/conflict-attribution.gif)
 
@@ -82,7 +82,7 @@ exchange for keeping the UI responsive while a large pedigree solves. See
 
 ## Screenshots
 
-![GenPed showing a consanguineous cousin-loop case with a de novo allele, the compact header, the collapsed saved-charts rail, the six-model posterior rail with active assumptions and the selected-person inspector](docs/img/workbench.png)
+![GenPed workbench showing a consanguineous cousin-loop case with a de novo allele: the pedigree canvas with the conflict ring and model-status strip, and the Models rail with active assumptions, all six posterior probabilities, the conflict call and the selected person's inheritance analysis](docs/img/workbench.png)
 
 ## Run it
 
@@ -120,8 +120,8 @@ launches everything with a double-click.
 The app deploys to GitHub Pages through `.github/workflows/pages.yml`, which
 builds `web/` and publishes it once CI succeeds on `master` (or on manual
 dispatch). The one repository setting it needs: **Settings → Pages → Source:
-GitHub Actions**. Once the first deploy completes, add the live URL under the
-title (the file has a comment marking the spot).
+GitHub Actions**. After the first successful deploy the site is live at the
+demo URL linked under the title.
 
 ## Evidence
 

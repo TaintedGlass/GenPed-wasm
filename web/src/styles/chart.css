@@ -86,10 +86,11 @@
   text-align: center;
 }
 
-/* The name is a plain underlined line, not a white input. Long names scroll
-   sideways under the wheel instead of pushing the Save button around. It is a
-   real button: the rename action is clickable and keyboard-reachable without a
-   hand-written role. */
+/* The name is a plain underlined line, not a white input. Long names truncate
+   with an ellipsis instead of pushing the Save button around; the pencil stays
+   pinned and the full name remains in the tooltip and the rename popover. It is
+   a real button: the rename action is clickable and keyboard-reachable without
+   a hand-written role. */
 .chart-name-scroll {
   display: inline-flex;
   align-items: center;
@@ -97,10 +98,8 @@
   flex: 0 1 auto;
   min-width: 0;
   max-width: min(100%, 620px);
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: hidden;
   white-space: nowrap;
-  scrollbar-width: none;
   margin: 0;
   padding: 2px 0 4px;
   font-family: inherit;
@@ -122,10 +121,6 @@
   color: var(--muted);
 }
 
-.chart-name-scroll::-webkit-scrollbar {
-  display: none;
-}
-
 .chart-name-scroll:hover,
 .chart-name-scroll:focus-visible,
 .chart-name-scroll.is-editing {
@@ -133,6 +128,10 @@
 }
 
 .chart-name-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
