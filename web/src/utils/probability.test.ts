@@ -9,6 +9,12 @@ describe('probability formatting', () => {
     expect(formatProbability(0.5)).toBe('50%');
   });
 
+  it('does not round a probability below one up to a full 100%', () => {
+    expect(formatProbability(0.99995)).toBe('>99.99%');
+    expect(formatProbability(0.99999)).toBe('>99.99%');
+    expect(formatProbability(1)).toBe('100%');
+  });
+
   it('does not round small genetic rates away to zero', () => {
     expect(formatProbability(1e-4)).toBe('0.01%');
     expect(formatProbability(1e-5)).toBe('1.0×10⁻³%');

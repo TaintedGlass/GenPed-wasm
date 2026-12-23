@@ -806,7 +806,7 @@ export function InheritanceWorkspace({
                   </span>
                   <button
                     type="button"
-                    className={declared ? 'text-button' : 'small-button'}
+                    className="small-button"
                     title={
                       declared
                         ? `Stop reading ${marker.label} as evidence`

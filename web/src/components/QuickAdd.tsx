@@ -26,7 +26,9 @@ export function QuickAdd({ open, persons, onClose, onAdd }: Props) {
   // Focus without scrolling: the modal locks the body at its current scroll,
   // and a native autofocus can drag a scrolled page back to the top.
   useEffect(() => {
-    if (open) areaRef.current?.focus({ preventScroll: true });
+    if (!open) return;
+    setText('');
+    areaRef.current?.focus({ preventScroll: true });
   }, [open]);
   if (!open) return null;
 

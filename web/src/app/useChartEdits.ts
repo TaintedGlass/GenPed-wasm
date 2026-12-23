@@ -64,8 +64,10 @@ export function useChartEdits({
 
   const applySnapshot = (tabId: string, snapshot: Snapshot) => {
     // The snapshot is a whole view, sheet included: undoing a deliberate
-    // grow keeps the smaller paper, so the auto-fit skips this render.
-    suppressSheetFit.current = true;
+    // grow keeps the smaller paper, so the auto-fit skips this render. A null
+    // sheet was never fitted (e.g. a preset loaded before the people arrived),
+    // so let the auto-fit give the restored cast its real paper.
+    suppressSheetFit.current = snapshot.sheet !== null;
     setTabsNow((current) =>
       current.map((tab) => {
         if (tab.id !== tabId) return tab;

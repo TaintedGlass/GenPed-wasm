@@ -130,10 +130,10 @@ function datasetFingerprint(
   meta: { name: string; sampleMap: Record<string, string> },
 ): string {
   const byPerson = sampleByPerson(meta.sampleMap);
-  const parts = [meta.name];
+  const parts = [meta.name, applied.format, applied.assembly ?? ''];
   for (const marker of applied.markers) {
     parts.push(
-      `${marker.id}|${marker.chromosome}|${marker.position}|${marker.ref ?? ''}|${marker.alt ?? ''}|${marker.gene ?? ''}`,
+      `${marker.id}|${marker.rsid ?? ''}|${marker.chromosome}|${marker.position}|${marker.ref ?? ''}|${marker.alt ?? ''}|${marker.gene ?? ''}|${marker.assembly ?? ''}`,
     );
   }
   for (const call of applied.calls) {

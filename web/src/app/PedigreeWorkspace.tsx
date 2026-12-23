@@ -205,86 +205,34 @@ export function PedigreeWorkspace() {
           <div className="chart-head">
             <div className="chart-head-row">
               <span className="chart-owner">{activePreset?.tag ?? 'CUSTOM'}</span>
-              {titleEditing ? (
-                <span className="chart-name-edit">
-                <input
-                  ref={titleInputRef}
-                  id="chart-name"
-                  className="chart-name-input"
-                  value={titleDraft}
-                  placeholder="Untitled chart"
-                  maxLength={120}
-                  aria-label="Chart name"
-                  onChange={(event) => setTitleDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      titleFocusReturn.current = true;
-                      commitTitleEdit();
-                    } else if (event.key === 'Escape') {
-                      event.preventDefault();
-                      titleFocusReturn.current = true;
-                      cancelTitleEdit();
-                    }
-                  }}
-                  onBlur={commitTitleEdit}
-                />
-                <button
-                  type="button"
-                  className="small-button"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    titleFocusReturn.current = true;
-                    commitTitleEdit();
-                  }}
-                >
-                  Done
-                </button>
-                <button
-                  type="button"
-                  className="small-button"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    titleFocusReturn.current = true;
-                    cancelTitleEdit();
-                  }}
-                >
-                  Cancel
-                </button>
-                </span>
-              ) : (
-                <button
-                  ref={chartNameRef}
-                  type="button"
-                  className="chart-name-scroll"
-                  title={`${activeTab?.title || 'Untitled chart'} — click to rename`}
-                  aria-label={`Chart name: ${activeTab?.title || 'Untitled chart'}. Click to rename.`}
-                  onClick={beginTitleEdit}
-                  onContextMenu={(event) => {
+              <button
+                ref={chartNameRef}
+                type="button"
+                className={`chart-name-scroll ${titleEditing ? 'is-editing' : ''}`}
+                title={`${activeTab?.title || 'Untitled chart'} — click to rename`}
+                aria-label={`Chart name: ${activeTab?.title || 'Untitled chart'}. Click to rename.`}
+                aria-expanded={titleEditing}
+                onMouseDown={(event) => {
+                  if (titleEditing) event.preventDefault();
+                }}
+                onClick={beginTitleEdit}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  beginTitleEdit();
+                }}
+                onDoubleClick={beginTitleEdit}
+                onKeyDown={(event) => {
+                  if (event.key === 'F2') {
                     event.preventDefault();
                     beginTitleEdit();
-                  }}
-                  onDoubleClick={beginTitleEdit}
-                  onKeyDown={(event) => {
-                    if (event.key === 'F2') {
-                      event.preventDefault();
-                      beginTitleEdit();
-                    }
-                  }}
-                >
-                  <span className="chart-name-text">
-                    {activeTab?.title || 'Untitled chart'}
-                  </span>
-                  <IconPencil className="chart-name-pencil" width={16} height={16} />
-                </button>
-              )}
-              <WorkspaceInfo
-                kind="pedigree"
-                notes={
-                  activePreset?.blurb ??
-                  'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'
-                }
-              />
+                  }
+                }}
+              >
+                <span className="chart-name-text">
+                  {activeTab?.title || 'Untitled chart'}
+                </span>
+                <IconPencil className="chart-name-pencil" width={16} height={16} />
+              </button>
               <span className="save-wrap">
                 <button
                   type="button"
@@ -349,6 +297,56 @@ export function PedigreeWorkspace() {
                 </button>
               </div>
             </div>
+            {titleEditing && (
+              <div className="chart-name-edit" role="dialog" aria-label="Edit chart name">
+                <input
+                  ref={titleInputRef}
+                  id="chart-name"
+                  className="chart-name-input"
+                  value={titleDraft}
+                  placeholder="Untitled chart"
+                  maxLength={120}
+                  aria-label="Chart name"
+                  onChange={(event) => setTitleDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      titleFocusReturn.current = true;
+                      commitTitleEdit();
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      titleFocusReturn.current = true;
+                      cancelTitleEdit();
+                    }
+                  }}
+                  onBlur={commitTitleEdit}
+                />
+                <div className="chart-name-actions">
+                  <button
+                    type="button"
+                    className="small-button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      titleFocusReturn.current = true;
+                      commitTitleEdit();
+                    }}
+                  >
+                    Done
+                  </button>
+                  <button
+                    type="button"
+                    className="small-button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      titleFocusReturn.current = true;
+                      cancelTitleEdit();
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* One slot for the stale, link and warning banners in flow, so no
@@ -425,6 +423,7 @@ export function PedigreeWorkspace() {
           )}
           </div>
 
+          <div className="canvas-stage">
           <div className="canvas-frame">
             {persons.length >= 2 && (
               <div
@@ -565,6 +564,17 @@ export function PedigreeWorkspace() {
 
             {/* One line. The rest of the gesture list lives in the chart's
                 aria-label, where it does not compete with the drawing. */}
+          </div>
+          <div className="canvas-info">
+            <WorkspaceInfo
+              kind="pedigree"
+              placement="above"
+              notes={
+                activePreset?.blurb ??
+                'Draw a family, mark phenotypes, and compare six Mendelian models side by side.'
+              }
+            />
+          </div>
           </div>
 
           {genomics.overlay && (

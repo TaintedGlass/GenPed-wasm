@@ -188,11 +188,11 @@ export function useWorkbenchLeases({
     // may have saved the family, or an undo may have revived its workbench.
     // Only the lease used to be re-checked, so a revived family could lose its
     // attachment.
-    const plan = (tabsNow: FamilyTab[], opened: boolean) =>
+    const plan = (tabsNow: FamilyTab[], opened: boolean, familiesNow = familiesRef.current) =>
       planRelease({
         workbenchId,
         tabs: tabsNow,
-        families: familiesRef.current,
+        families: familiesNow,
         persistedFamilies: storage ? readFamilyHolders(storage) : [],
         history: [...histories.current.values()],
         justSaved,
@@ -200,7 +200,7 @@ export function useWorkbenchLeases({
         leased: stillLeasedByOther(),
         opened,
       });
-    const before = plan(next.tabs, false);
+    const before = plan(next.tabs, false, next.families);
     if (before === 'skip') {
       cancelReleaseRetry(workbenchId);
       return;

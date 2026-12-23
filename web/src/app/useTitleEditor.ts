@@ -82,7 +82,7 @@ export function useTitleEditor({
 
 
   const beginTitleEdit = () => {
-    if (!activeTab) return;
+    if (!activeTab || titleEditing) return;
     titleCancel.current = false;
     titleFinishing.current = false;
     titleFocusReturn.current = false;

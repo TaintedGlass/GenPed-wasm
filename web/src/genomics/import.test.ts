@@ -530,9 +530,27 @@ describe('parseGenomicFile: annotation-only repeats in a long table', () => {
     );
     if (!outcome.ok) throw new Error(outcome.error);
     expect(at(outcome.result.markers, 0).gene).toBe('CFTR');
-    // The earlier call was read before the gene was stated, so it keeps none;
-    // the point is that the later row was not dropped.
-    expect(outcome.result.calls.map((call) => call.gene)).toEqual([null, 'CFTR']);
+    // A later row's annotation also fills earlier calls, so gene filters and
+    // per-person gene summaries see one annotation for the marker.
+    expect(outcome.result.calls.map((call) => call.gene)).toEqual(['CFTR', 'CFTR']);
+  });
+
+  it('resolves an allele-less repeat after a merged row supplies the alleles', () => {
+    // The merged marker gets a new variant key; the old allele-less key must
+    // not keep pointing at the pre-merge marker, or the third row cannot use
+    // the coordinate fallback to resolve 0/1 against the stored alleles.
+    const outcome = parseGenomicFile(
+      'marker,chromosome,position,ref,alt,gene,individual,genotype\n' +
+        'rs1,1,100,,,,p1,\n' +
+        'rs1,1,100,G,T,CFTR,p2,0/1\n' +
+        'rs3,1,100,,,,p3,0/1\n',
+    );
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.result.markers).toHaveLength(1);
+    expect(outcome.result.calls.map((call) => call.sample)).toEqual(['p1', 'p2', 'p3']);
+    expect(outcome.result.calls.map((call) => call.markerId)).toEqual(['rs1', 'rs1', 'rs1']);
+    expect(outcome.result.calls.map((call) => call.gene)).toEqual(['CFTR', 'CFTR', 'CFTR']);
+    expect(outcome.result.calls.map((call) => callGenotype(call))).toEqual([null, 'GT', 'GT']);
   });
 
   it('warns but keeps the call when two rows state different annotation', () => {

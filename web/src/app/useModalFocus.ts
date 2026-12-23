@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { at } from '../utils/at';
 import { familySelector } from '../utils/selector';
 import { lockBodyScroll, pickRestoreTarget } from '../utils/dialogFocus';
+import { isCoarsePointer } from './dom';
 
 interface Options {
   pendingAction: boolean;
@@ -108,11 +109,16 @@ export function useModalFocus({
       document.querySelector<HTMLElement>('.family-modal[role="dialog"]');
     const opened = shellDialog();
     if (opened && !opened.contains(document.activeElement)) {
-      opened
-        .querySelector<HTMLElement>(
+      const controls = [
+        ...opened.querySelectorAll<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-        )
-        ?.focus();
+        ),
+      ];
+      const coarse = isCoarsePointer();
+      const first = controls.find(
+        (control) => !(coarse && control.hasAttribute('data-coarse-focus-skip')),
+      ) ?? at(controls, 0);
+      first?.focus();
     }
 
     const onKeyDown = (event: KeyboardEvent) => {

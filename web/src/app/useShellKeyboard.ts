@@ -159,17 +159,7 @@ export function useShellKeyboard({
 
       // A dialog owns the keyboard while it is open. (Escape is handled
       // above; the palette and the import wizard have their own keys.)
-      if (
-        pendingAction ||
-        renameTarget ||
-        linkTarget ||
-        importOpen ||
-        paletteOpen ||
-        shortcutsOpen ||
-        workspaceDialogOpen
-      ) {
-        return;
-      }
+      if (modalOpen || workspaceDialogOpen) return;
       if (event.key === '?') {
         event.preventDefault();
         setShortcutsOpen(true);

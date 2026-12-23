@@ -808,7 +808,7 @@ pub fn peel(
                         if value == f64::NEG_INFINITY {
                             0.0
                         } else {
-                            (value - log_z).exp()
+                            (value - log_z).exp() * z
                         },
                     );
                 }

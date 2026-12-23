@@ -6,7 +6,7 @@
   padding: 0 0 2px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 0;
-  /* The help popover below positions against the header, not its button. */
+  /* The rename popover positions against the header, not its title button. */
   position: relative;
 }
 
@@ -26,8 +26,7 @@
   flex: 0 0 auto;
 }
 
-.chart-head-row .chart-name-scroll,
-.chart-head-row .chart-name-edit {
+.chart-head-row .chart-name-scroll {
   flex: 1 1 120px;
   min-width: 0;
   max-width: none;
@@ -37,13 +36,6 @@
   font-size: var(--fs-lg);
   line-height: var(--lh-lg);
   padding: 1px 0 2px;
-}
-
-.chart-head-row .chart-name-input {
-  flex: 0 1 340px;
-  min-width: 100px;
-  font-size: var(--fs-lg);
-  line-height: var(--lh-lg);
 }
 
 .chart-head-row .save-button {
@@ -64,33 +56,6 @@
 
 .chart-head-row .small-button {
   min-height: 26px;
-}
-
-/* The header's (i) is a help popover, not a tooltip on a 24px anchor. Anchored
-   to the button it ran ~300px under the Inspector (which clipped the text) and
-   it covered the Save button in the name row. Instead it opens below the whole
-   header, right-aligned to the workspace edge and never wider than the column,
-   so it stays inside the main column at every width. */
-.chart-head .info-tip {
-  position: static;
-}
-
-.chart-head .info-tip:has(.info-panel)::after {
-  /* The old bridge kept hover alive across the 8px gap under the button; at the
-     header's foot it would only be a click-eating strip over the row below. */
-  display: none;
-}
-
-.chart-head .info-panel {
-  top: calc(100% + 8px);
-  right: 0;
-  /* The workspace edge is the boundary that matters in the chart header. */
-  left: auto;
-  /* 400px keeps the pedigree help short enough to read without scrolling on a
-     1024-wide screen; 100% stops it leaving a narrow main column. */
-  width: min(400px, 100%);
-  /* Cap by the viewport from the header's foot instead of the button room. */
-  max-height: 60vh;
 }
 
 /* The preset menu's blurb is a small-screen clamp: from 1200 it has the width
@@ -162,7 +127,8 @@
 }
 
 .chart-name-scroll:hover,
-.chart-name-scroll:focus-visible {
+.chart-name-scroll:focus-visible,
+.chart-name-scroll.is-editing {
   border-bottom-color: var(--accent);
 }
 
@@ -170,34 +136,69 @@
   white-space: nowrap;
 }
 
+/* The rename editor: a translucent floating dropdown under the header, not
+   inline controls that shift the toolbar when editing starts. */
 .chart-name-edit {
-  display: inline-flex;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--z-popover);
+  display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-width: 0;
-  flex: 0 1 auto;
+  width: min(520px, 100%);
+  padding: var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 18px 40px -18px color-mix(in srgb, var(--shadow-ink) 60%, transparent),
+    0 1px 0 color-mix(in srgb, var(--paper) 70%, transparent) inset;
+  animation: menu-in 160ms var(--ease);
 }
 
 .chart-name-input {
-  flex: 0 1 540px;
-  min-width: 120px;
-  padding: 2px 0 4px;
-  font-size: var(--fs-xl);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: var(--fs-md);
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: var(--lh-xl);
+  line-height: var(--lh-md);
   color: var(--ink);
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line-strong);
-  border-radius: 0;
+  background: color-mix(in srgb, var(--paper) 62%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xs);
   outline: none;
 }
 
 .chart-name-input:focus-visible {
-  border-bottom-color: var(--accent);
+  border-color: var(--accent);
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+
+.chart-name-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.chart-name-actions .small-button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 0;
+}
+
+.chart-name-actions .small-button:first-child {
+  border-radius: var(--r-xs) 0 0 var(--r-xs);
+}
+
+.chart-name-actions .small-button:last-child {
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  margin-left: -1px;
 }
 
 /* The save button is always present, so it needs a resting state: quiet
@@ -346,15 +347,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
-  flex-wrap: nowrap;
+  gap: var(--sp-2) var(--sp-3);
+  flex-wrap: wrap;
   padding: 2px 0;
   border-top: 1px solid var(--line);
   margin-top: 0;
 }
 
-/* The key and the size controls share one line: the key may wrap its own items
-   but it never claims a whole row and pushes the controls down. */
+/* The key wraps its own items and shares a line with the controls when they
+   fit; in a squeezed main column the footer wraps onto another line instead
+   of collapsing the legend or pushing the controls out of view. */
 .chart-footer .ped-key {
   flex: 1 1 auto;
   min-width: 0;

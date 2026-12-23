@@ -288,6 +288,21 @@ export function useChartFiles({
   const shareLink = async () => {
     setExportOpen(false);
     try {
+      const blockers = pedigreeExportBlockers(persons);
+      if (blockers.length > 0) {
+        setNotice({
+          text: `This chart cannot be shared: ${blockers[0] ?? 'it cannot be exported.'}`,
+          kind: 'error',
+        });
+        return;
+      }
+      if (typeof CompressionStream === 'undefined' || typeof TextEncoder === 'undefined') {
+        setNotice({
+          text: 'This browser cannot compress share links. Use Export → Pedigree JSON instead.',
+          kind: 'error',
+        });
+        return;
+      }
       const base = `${window.location.origin}${window.location.pathname}`;
       const url = await shareUrlForChart(base, persons, config, couples);
       if (!url) {

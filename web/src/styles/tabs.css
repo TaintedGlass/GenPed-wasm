@@ -369,7 +369,7 @@ details.mode-detail > summary.mode-detail-summary::-webkit-details-marker {
   cursor: pointer;
 }
 
-.family-context-menu button:hover {
+.family-context-menu button:hover:not(:disabled) {
   background: var(--accent-soft);
 }
 

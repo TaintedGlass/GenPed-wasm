@@ -115,7 +115,7 @@
   color: var(--ink-soft);
 }
 
-.text-button:hover {
+.text-button:hover:not(:disabled) {
   color: var(--ink);
   border-color: var(--line-strong);
   background: var(--panel);
@@ -204,12 +204,9 @@
   z-index: var(--z-menu);
   display: grid;
   gap: var(--sp-1);
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
   animation: menu-in 180ms var(--ease);
-}
-
-.open-menu {
-  left: 0;
-  right: auto;
 }
 
 .export-section-label {

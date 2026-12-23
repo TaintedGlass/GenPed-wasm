@@ -66,8 +66,9 @@ export function AppShell() {
   const { railCollapsed, toggleRail } = useLibraryRail(families.length, familyUnreadable);
 
   const declareDemoMarker = (markerId: string) => {
+    const declared = activeTab?.declaredMarkers ?? [];
     if (
-      evidence.requests.some(
+      declared.some(
         (entry) =>
           entry.markerId === markerId ||
           entry.haplotype?.members.some((member) => member.markerId === markerId),
@@ -81,7 +82,7 @@ export function AppShell() {
       errorRate: 0.001,
       minQuality: 0,
     };
-    setDeclaredMarkers([...evidence.requests, declaration]);
+    setDeclaredMarkers([...declared, declaration]);
   };
 
   return (

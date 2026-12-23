@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PresetPicker } from '../components/PresetPicker';
 import { ThemeMenu } from '../components/ThemeMenu';
 import { WorkspaceNav } from '../components/WorkspaceNav';
+import { useMenuKeyboard } from '../utils/menuKeys';
 import {
   IconChevronDown,
   IconDownload,
@@ -53,6 +54,14 @@ export function AppTopBar() {
   const [openMenu, setOpenMenu] = useState(false);
   const openWrapRef = useRef<HTMLDivElement | null>(null);
   const openTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const openMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useMenuKeyboard({
+    open: openMenu,
+    onClose: () => setOpenMenu(false),
+    menuRef: openMenuRef,
+    triggerRef: openTriggerRef,
+  });
 
   useEffect(() => {
     if (!openMenu) return;
@@ -157,7 +166,8 @@ export function AppTopBar() {
             </button>
             {openMenu && (
               <div
-                className="topbar-menu open-menu"
+                ref={openMenuRef}
+                className="topbar-menu"
                 role="menu"
                 aria-labelledby="open-trigger"
                 onClick={(event) => event.stopPropagation()}
@@ -209,7 +219,7 @@ export function AppTopBar() {
             {exportOpen && (
               <div
                 ref={exportMenuRef}
-                className="export-menu"
+                className="export-menu topbar-menu"
                 role="menu"
                 aria-labelledby="export-trigger"
                 onClick={(event) => event.stopPropagation()}

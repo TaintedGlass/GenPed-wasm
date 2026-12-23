@@ -26,6 +26,10 @@
     font-size: var(--fs-lg);
     line-height: var(--lh-lg);
   }
+
+  .chart-head-row {
+    flex-wrap: wrap;
+  }
 }
 
 /* In the squeezed desktop band the full search label leaves the centered
@@ -102,12 +106,6 @@
     flex-wrap: wrap;
     row-gap: var(--sp-1);
   }
-
-  @media (min-width: 841px) {
-    .chart-head-row {
-      flex-wrap: nowrap;
-    }
-  }
 }
 
 /* 841–1120 the main column is squeezed between rail and inspector: at 841 the
@@ -164,6 +162,12 @@
      to two extra lines and pushed the chart footer below the fold. The shapes
      are already visible in the drawing, so drop the sentence here. */
   .chart-footer .ped-key-shapes {
+    display: none;
+  }
+
+  /* The drag hint plus the grow controls leave no room for the legend in this
+     band; the gesture list is already in the chart's aria-label. */
+  .chart-footer .canvas-hint {
     display: none;
   }
 }
@@ -250,6 +254,10 @@
     justify-content: flex-start;
   }
 
+  .canvas-stage {
+    flex: none;
+  }
+
   .canvas-frame {
     flex: none;
     height: clamp(300px, 46vh, 56vh);
@@ -288,6 +296,14 @@
     border-top: 0;
     overflow: visible;
     scroll-padding-top: 88px;
+  }
+
+  /* With the page scrolling under a sticky top bar, sticky heads inside the
+     inspector would sit at the top of the viewport behind that bar. Let them
+     scroll with the panel content instead. */
+  .inspector .rail-head,
+  .inspector .panel-head {
+    position: static;
   }
 
   .inspector .panel {
@@ -381,8 +397,7 @@
     gap: var(--sp-1);
   }
 
-  .chart-head-row .chart-name-scroll,
-  .chart-head-row .chart-name-edit {
+  .chart-head-row .chart-name-scroll {
     flex: 1 1 120px;
   }
 

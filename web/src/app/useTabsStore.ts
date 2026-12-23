@@ -79,14 +79,19 @@ export function useTabsStore({
       const caseId = readCasePresetId(window.location.search);
       const preset = caseId ? PRESETS.find((entry) => entry.id === caseId) : undefined;
       if (preset) {
-        const tab = makeTab(presetChartState(preset), {
-          title: preset.name,
-          presetId: preset.id,
-        });
-        // A stored strip keeps its tabs; a fresh/empty boot adopts the case as
-        // its one tab instead of leaving an Untitled chart beside it.
-        tabs = read.status !== 'ok' || read.tabs.length === 0 ? [tab] : [...tabs, tab];
-        initialActiveTabId = tab.id;
+        const existing = tabs.find((tab) => tab.presetId === preset.id);
+        if (existing) {
+          initialActiveTabId = existing.id;
+        } else {
+          const tab = makeTab(presetChartState(preset), {
+            title: preset.name,
+            presetId: preset.id,
+          });
+          // A stored strip keeps its tabs; a fresh/empty boot adopts the case as
+          // its one tab instead of leaving an Untitled chart beside it.
+          tabs = read.status !== 'ok' || read.tabs.length === 0 ? [tab] : [...tabs, tab];
+          initialActiveTabId = tab.id;
+        }
       }
     }
     return {
@@ -353,6 +358,10 @@ export function useTabsStore({
       onStorageRefused();
       return false;
     }
+    // The write carries whatever local edit armed the suppression, so the
+    // next storage event starts from a clean slate; leaving localEdit true
+    // here would disable suppression for every later merge.
+    mergeWriteBack.current = { baseRaw: null, origin: null, localEdit: false };
     // What storage now holds is the new sync point: its order is the next
     // flush's reference, and a held-back draft stays "known" so it is not
     // mistaken for a tab opened since the last write or published back over

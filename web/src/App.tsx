@@ -498,6 +498,7 @@ export default function App() {
     openSavedFamily,
     persons,
     activeTabId,
+    overrides,
     patchTab,
     recentCommandIds,
     setRecentCommandIds,

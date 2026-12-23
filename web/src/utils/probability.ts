@@ -37,7 +37,12 @@ export function formatProbability(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   if (value <= 0) return '0%';
   const pct = value * 100;
-  if (pct >= 0.1) return `${Number(pct.toFixed(2))}%`;
+  if (pct >= 0.1) {
+    const rounded = Number(pct.toFixed(2));
+    // A probability below one that rounds to 100% must not claim certainty.
+    if (value < 1 && rounded >= 100) return '>99.99%';
+    return `${rounded}%`;
+  }
   if (pct >= 0.01) return `${trimNumber(pct.toPrecision(2))}%`;
   const [mantissa, exponent] = pct.toExponential(1).split('e');
   return `${mantissa ?? '0'}×10${superscript(Number(exponent ?? 0))}%`;

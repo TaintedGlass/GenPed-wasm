@@ -51,14 +51,8 @@
   margin-left: auto;
 }
 
-/* Near the left edge of a 320 phone the menu's right anchor pushes it off
-   screen (it measured x=-9.2). Below 380 anchor it to the trigger's left. */
+/* Below 380 the modal's minimum width still has to give. */
 @media (max-width: 380px) {
-  .theme-menu {
-    right: auto;
-    left: 0;
-  }
-
   .family-modal {
     min-width: 0;
   }

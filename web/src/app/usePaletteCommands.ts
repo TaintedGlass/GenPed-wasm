@@ -35,6 +35,7 @@ interface Options {
   openSavedFamily: (family: SavedFamily) => void;
   persons: Person[];
   activeTabId: string | null;
+  overrides: Record<string, unknown>;
   patchTab: (tabId: string, patch: TabPatch) => void;
   recentCommandIds: string[];
   setRecentCommandIds: Dispatch<SetStateAction<string[]>>;
@@ -71,6 +72,7 @@ export function usePaletteCommands({
   openSavedFamily,
   persons,
   activeTabId,
+  overrides,
   patchTab,
   recentCommandIds,
   setRecentCommandIds,
@@ -94,7 +96,15 @@ export function usePaletteCommands({
     },
     { id: 'save', group: 'Chart', label: 'Save to charts', hint: 'Ctrl+S', run: saveActiveTab },
     { id: 'link', group: 'Chart', label: linking ? 'Cancel link mode' : 'Link people', run: toggleLinkMode },
-    { id: 'layout', group: 'Chart', label: 'Reset to the automatic layout', run: () => commitChart({ overrides: {} }, { key: 'layout' }) },
+    {
+      id: 'layout',
+      group: 'Chart',
+      label: 'Reset to the automatic layout',
+      run: () => {
+        if (Object.keys(overrides).length === 0) return;
+        commitChart({ overrides: {} }, { key: 'layout' });
+      },
+    },
     { id: 'undo', group: 'Chart', label: 'Undo', hint: 'Ctrl+Z', run: undo },
     { id: 'redo', group: 'Chart', label: 'Redo', hint: 'Ctrl+Y', run: redo },
     { id: 'ws-pedigree', group: 'View', label: 'Show the Pedigree workspace', hint: 'Alt+1', run: () => setWorkspace('Pedigree') },

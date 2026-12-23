@@ -346,6 +346,7 @@ export function AppDialogs() {
               <span>Chart name</span>
               <input
                 autoFocus={!isCoarsePointer()}
+                data-coarse-focus-skip
                 value={renameName}
                 maxLength={120}
                 onChange={(event) => {

@@ -133,10 +133,10 @@ function isOptionalString(value: unknown): boolean {
  * Deliberately terse: the caller prefixes the dataset and row, so a 250k-call
  * backup does not build a message string per row just to throw it away.
  */
-function callProblem(raw: unknown): string | null {
+function callProblem(raw: unknown, allowEmptyScope = false): string | null {
   if (!isRecord(raw)) return 'is not a call record';
   if (typeof raw.id !== 'string' || !raw.id) return 'has no id';
-  if (typeof raw.scope !== 'string' || !raw.scope) return 'has no scope';
+  if (typeof raw.scope !== 'string' || (!allowEmptyScope && !raw.scope)) return 'has no scope';
   if (typeof raw.markerId !== 'string' || !raw.markerId) return 'names no marker';
   if (typeof raw.individualId !== 'string' || !raw.individualId) return 'names no individual';
   if (typeof raw.chromosome !== 'string') return 'has no chromosome';
@@ -168,9 +168,12 @@ function rowsProblem(
   rows: unknown,
   kind: 'call' | 'marker',
   label: string,
+  allowEmptyScope = false,
 ): string | null {
   if (!Array.isArray(rows)) return `${label} has no ${kind} rows`;
-  const check = kind === 'call' ? callProblem : markerProblem;
+  const check = kind === 'call'
+    ? (row: unknown) => callProblem(row, allowEmptyScope)
+    : markerProblem;
   for (let index = 0; index < rows.length; index += 1) {
     const problem = check(rows[index]);
     if (problem) {
@@ -236,10 +239,10 @@ function datasetProblem(raw: unknown, index: number): string | null {
   if (markersIssue) return `${markersIssue}.`;
   if (raw.chartRows !== undefined) {
     const chart = raw.chartRows;
-    if (!isRecord(chart) || typeof chart.scope !== 'string' || !chart.scope) {
+    if (!isRecord(chart) || typeof chart.scope !== 'string') {
       return `${label} has malformed chart rows (no scope).`;
     }
-    const chartCalls = rowsProblem(chart.calls, 'call', `${label}, chart rows`);
+    const chartCalls = rowsProblem(chart.calls, 'call', `${label}, chart rows`, true);
     if (chartCalls) return `${chartCalls}.`;
     const chartMarkers = rowsProblem(chart.markers, 'marker', `${label}, chart rows`);
     if (chartMarkers) return `${chartMarkers}.`;

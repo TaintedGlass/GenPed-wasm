@@ -307,22 +307,84 @@ details[open].gx-catalogue-genes > summary::after {
   flex-wrap: wrap;
 }
 
-/* The markers-on-this-page list: a coordinate id is one long token, so the
-   row wraps and the label button may break it instead of widening the page. */
-.ev-page-markers li {
-  flex-wrap: wrap;
+/* The markers-on-this-page list: fixed columns so marker, annotation and
+   action line up from row to row. The marker id is one long token, so the
+   label and annotation wrap instead of widening the page. */
+.gx-declared.ev-page-markers {
+  width: min(100%, 560px);
+  gap: 0;
 }
 
-.ev-page-markers .text-button {
+.gx-declared.ev-page-markers li {
+  display: grid;
+  grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 104px;
+  align-items: center;
+  column-gap: var(--sp-3);
+  min-height: 36px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+.gx-declared.ev-page-markers li:last-child {
+  border-bottom: 0;
+}
+
+.ev-page-markers li > .text-button,
+.ev-page-markers li > .small-button {
   min-width: 0;
   max-width: 100%;
+}
+
+.ev-page-markers li > .text-button:first-child {
+  justify-content: flex-start;
   text-align: left;
   overflow-wrap: anywhere;
+  padding: 0 4px;
 }
 
 .ev-page-markers .gx-muted {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.ev-page-markers li > button:last-child {
+  width: 100%;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--sp-2);
+}
+
+@media (max-width: 600px) {
+  .gx-declared.ev-page-markers {
+    width: 100%;
+  }
+
+  .gx-declared.ev-page-markers li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+    padding: 6px 0;
+  }
+
+  .ev-page-markers li > .text-button:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .ev-page-markers li > .gx-muted {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .ev-page-markers li > button:last-child {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: auto;
+    min-width: 88px;
+  }
 }
 
 .ev-marker-anchor:focus-visible {

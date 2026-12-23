@@ -55,7 +55,7 @@
   flex: 0 0 auto;
 }
 
-.small-button:hover {
+.small-button:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent-line);

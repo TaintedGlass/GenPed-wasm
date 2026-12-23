@@ -174,7 +174,13 @@ export function useLibraryActions({
     // because an undo can land on any of them.
     const history = histories.current.get(tab.id);
     if (history) {
-      const withBaseline = (entry: Snapshot): Snapshot => ({ ...entry, baseline });
+      // The save binds the tab to the stored family; undo/redo must keep that
+      // identity or undoing a post-save edit would detach it into a draft.
+      const withBaseline = (entry: Snapshot): Snapshot => ({
+        ...entry,
+        baseline,
+        familyId: stored.id,
+      });
       histories.current.set(tab.id, {
         ...history,
         past: history.past.map(withBaseline),

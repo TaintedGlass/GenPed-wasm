@@ -15,6 +15,7 @@ import { at } from '../utils/at';
 import {
   canonicalHeader,
   detectDelimiter,
+  leadingCommentHeader,
   MAX_IMPORT_CALLS,
   MAX_IMPORT_ROWS,
   MAX_IMPORT_SAMPLES,
@@ -181,11 +182,14 @@ function tableText(text: string, delimiter?: '\t' | ','): TableText | null {
   }
 
   // The user's explicit choice wins over detection when the caller knows it.
+  const delimiterForTable = delimiter ?? detectDelimiter(text);
+  const rescued = leadingCommentHeader(text, delimiterForTable);
   const { records, truncated } = splitRecords(
-    text,
-    delimiter ?? detectDelimiter(text),
+    rescued ? rescued.rest : text,
+    delimiterForTable,
     MAX_IMPORT_ROWS + 1,
   );
+  if (rescued) records.unshift(rescued.cells);
   // Comments are already dropped by `splitRecords`; a quoted `#` row is data.
   const headerIndex = records.findIndex((record) =>
     record.some((cell) => cell.trim() !== ''),
@@ -860,6 +864,16 @@ function applyTableMapping(
         ? `The sample column “${merged.sample}” was mapped without a genotype column and was ignored. Map a genotype column too, or map sample columns instead.`
         : `The genotype column “${merged.genotype}” was mapped without a sample column and was ignored. Map a sample column too.`,
     );
+  }
+  if (layout === 'wide') {
+    const ignoredCallFields = (['status', 'quality'] as const).filter(
+      (field) => index[field] !== null,
+    );
+    if (ignoredCallFields.length > 0) {
+      warnings.push(
+        `The header ${countWord(ignoredCallFields.length, 'column')} ${ignoredCallFields.join(', ')} ${ignoredCallFields.length === 1 ? 'names a call field' : 'name call fields'}, but a wide table writes calls in sample columns; ${ignoredCallFields.length === 1 ? 'it was' : 'they were'} ignored.`,
+      );
+    }
   }
 
   const cell = (row: string[], column: number | null): string =>

@@ -356,6 +356,20 @@
   height: 10px;
 }
 
+/* An info button pinned to the chart's bottom-right opens its panel upward so
+   the panel stays inside the viewport. */
+.info-tip--above:has(.info-panel)::after {
+  top: auto;
+  bottom: 100%;
+}
+
+.info-tip--above .info-panel {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: auto;
+  right: 0;
+}
+
 .info-panel {
   position: absolute;
   top: calc(100% + 8px);

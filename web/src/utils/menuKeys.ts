@@ -69,6 +69,11 @@ export function useMenuKeyboard({
     if (!open) return;
     const menu = menuRef.current;
     const items = itemsOf(menu);
+    let hadFocus = false;
+    const noteFocus = () => {
+      hadFocus = true;
+    };
+    menu?.addEventListener('focusin', noteFocus);
     items[0]?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -94,10 +99,15 @@ export function useMenuKeyboard({
     menu?.addEventListener('keydown', onKeyDown);
     return () => {
       menu?.removeEventListener('keydown', onKeyDown);
+      menu?.removeEventListener('focusin', noteFocus);
       // A close that did not come from a key (scroll, resize, an outside
-      // click) unmounts the menu with focus still inside it: hand focus back
-      // to the trigger instead of letting it drop to <body>.
-      if (menu?.contains(document.activeElement)) triggerRef?.current?.focus();
+      // click) unmounts the menu with focus inside it: by the time this cleanup
+      // runs the item is gone and activeElement has dropped to <body>. Hand
+      // focus back to the trigger unless another control already took it.
+      const active = document.activeElement;
+      if (hadFocus && (!active || active === document.body)) {
+        triggerRef?.current?.focus();
+      }
     };
   }, [open, menuRef, triggerRef]);
 }

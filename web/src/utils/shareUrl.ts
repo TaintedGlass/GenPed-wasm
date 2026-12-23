@@ -104,7 +104,11 @@ export async function shareUrlForChart(
 ): Promise<string | null> {
   const token = await encodeChartShare(persons, config, couples);
   if (!token) return null;
-  const base = originPath.split('#')[0]?.replace(/\?case=[^&]*&?/g, '') ?? originPath;
+  const withoutHash = originPath.split('#')[0] ?? originPath;
+  const [pathname, query] = withoutHash.split('?');
+  if (!query) return `${withoutHash}${token}`;
+  const kept = query.split('&').filter((part) => part && part.split('=')[0] !== 'case');
+  const base = kept.length ? `${pathname}?${kept.join('&')}` : pathname;
   return `${base}${token}`;
 }
 

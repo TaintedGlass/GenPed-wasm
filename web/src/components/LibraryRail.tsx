@@ -74,7 +74,7 @@ export function LibraryRail({
   useEffect(() => {
     if (!menu) return;
     const close = (event: Event) => {
-      if (menuRef.current?.contains(event.target as Node)) return;
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
       setMenu(null);
     };
     document.addEventListener('pointerdown', close, true);

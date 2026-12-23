@@ -15,12 +15,11 @@ fn run(args: &[&str], stdin: &str) -> (i32, String, String) {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the binary is built by cargo for this test");
-    child
+    let _ = child
         .stdin
         .take()
         .expect("stdin was piped")
-        .write_all(stdin.as_bytes())
-        .expect("write stdin");
+        .write_all(stdin.as_bytes());
     let out = child.wait_with_output().expect("wait for genped");
     (
         out.status

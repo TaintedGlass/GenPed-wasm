@@ -667,7 +667,6 @@ function markerFrom(parts: {
     assembly: parts.assembly,
   };
 }
-
 /**
  * True when two rows describe the same variant: same place, same alleles.
  *
@@ -722,13 +721,23 @@ function mergeAnnotation(
     if (first && next && first !== next) conflicts.push(field);
     return first ?? next;
   };
+  const pickAllele = (field: 'ref' | 'alt'): string | null => {
+    const first = stored[field];
+    const next = incoming[field];
+    if (first && next && first.toUpperCase() !== next.toUpperCase()) conflicts.push(field);
+    return first ?? next;
+  };
   const merged = {
     ...stored,
+    ref: pickAllele('ref'),
+    alt: pickAllele('alt'),
     gene: pick('gene'),
     rsid: pick('rsid'),
     assembly: pick('assembly'),
   };
   const changed =
+    merged.ref !== stored.ref ||
+    merged.alt !== stored.alt ||
     merged.gene !== stored.gene ||
     merged.rsid !== stored.rsid ||
     merged.assembly !== stored.assembly;
@@ -837,8 +846,8 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
   const calls: ParsedImport['calls'] = [];
   const seenMarkers = new Map<string, Marker>();
   // Every variant kept so far, by identity: the collision scan below is then
-  // one Set lookup instead of rescanning every prior marker per row.
-  const seenVariants = new Set<string>();
+  // one Map lookup instead of rescanning every prior marker per row.
+  const seenVariants = new Map<string, Marker>();
   // One call per marker/sample pair, but a repeated sample column may still
   // carry a real genotype after a missing one: the first non-missing wins.
   const callIndexByKey = new Map<string, number>();
@@ -930,10 +939,21 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
       }
       marker = { ...marker, id: candidate };
       disambiguated += 1;
+      seenMarkers.set(marker.id, marker);
+      seenVariants.set(variantKey(marker), marker);
+      markers.push(marker);
+    } else {
+      const sameVariant = seenVariants.get(variantKey(marker));
+      if (sameVariant) {
+        // Same locus and alleles under another id: read against the stored
+        // marker instead of duplicating the variant and its calls.
+        marker = sameVariant;
+      } else {
+        seenMarkers.set(marker.id, marker);
+        seenVariants.set(variantKey(marker), marker);
+        markers.push(marker);
+      }
     }
-    seenMarkers.set(marker.id, marker);
-    seenVariants.add(variantKey(marker));
-    markers.push(marker);
 
     const format = (cells[8] ?? '').split(':');
     const gtIndex = format.indexOf('GT');
@@ -1029,7 +1049,14 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
       callIndexByKey.set(key, calls.length);
       calls.push(
         parsedCall(
-          { markerId: marker.id, sample, quality, chromosome, position, gene },
+          {
+            markerId: marker.id,
+            sample,
+            quality,
+            chromosome: marker.chromosome,
+            position: marker.position,
+            gene: marker.gene,
+          },
           resolution,
         ),
       );
@@ -1073,7 +1100,7 @@ function parseVcf(text: string, options: ImportOptions): ParseOutcome {
  * to the splitter. A quoted line is already kept by the splitter, so it is not
  * handled here.
  */
-function leadingCommentHeader(
+export function leadingCommentHeader(
   text: string,
   delimiter: string,
 ): { cells: string[]; line: number; rest: string } | null {
@@ -1210,6 +1237,9 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
   // Where each stored call sits in `calls`, so a repeat can replace a
   // non-observational cell with a real genotype instead of being dropped.
   const callIndexByKey = new Map<string, number>();
+  // Calls grouped by marker: filling a marker's gene onto its calls touches
+  // only that marker's rows instead of rescanning every call in the file.
+  const callIndicesByMarker = new Map<string, number[]>();
   // One entry per distinct person, in file order: a repeated header name names
   // the same sample, and the call key already keeps only its first call.
   const samples = longFormat
@@ -1329,13 +1359,27 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
         );
       }
       if (merged.marker !== storedMarker) {
+        const previousVariant = variantKey(storedMarker);
+        const nextVariant = variantKey(merged.marker);
         markerById.set(merged.marker.id, merged.marker);
-        markerByVariant.set(variantKey(merged.marker), merged.marker);
+        if (previousVariant !== nextVariant) markerByVariant.delete(previousVariant);
+        markerByVariant.set(nextVariant, merged.marker);
         const markerIndex = markerIndexById.get(merged.marker.id);
         if (markerIndex === undefined) {
           throw new Error(`Marker ${merged.marker.id} has no stored index`);
         }
         markers[markerIndex] = merged.marker;
+        if (merged.marker.gene && merged.marker.gene !== storedMarker.gene) {
+          const markerCalls = callIndicesByMarker.get(merged.marker.id);
+          if (markerCalls) {
+            for (const c of markerCalls) {
+              const call = at(calls, c);
+              if (call.gene === null) {
+                calls[c] = { ...call, gene: merged.marker.gene };
+              }
+            }
+          }
+        }
         // A kept repeat stating an assembly is as good a default as a first
         // row: later rows without one must agree with this marker.
         if (statedAssembly === null && merged.marker.assembly !== null) {
@@ -1430,7 +1474,11 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       }
       if (resolution.unrecognised) unrecognised += 1;
       if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
-      callIndexByKey.set(key, calls.length);
+      const callIndex = calls.length;
+      callIndexByKey.set(key, callIndex);
+      const markerCalls = callIndicesByMarker.get(marker.id);
+      if (markerCalls) markerCalls.push(callIndex);
+      else callIndicesByMarker.set(marker.id, [callIndex]);
       calls.push(
         parsedCall(
           {
@@ -1484,7 +1532,11 @@ function parseTable(text: string, options: ImportOptions): ParseOutcome {
       }
       if (resolution.unrecognised) unrecognised += 1;
       if (calls.length >= limits.calls) return { ok: false, error: tooManyCalls(limits.calls) };
-      callIndexByKey.set(key, calls.length);
+      const callIndex = calls.length;
+      callIndexByKey.set(key, callIndex);
+      const markerCalls = callIndicesByMarker.get(marker.id);
+      if (markerCalls) markerCalls.push(callIndex);
+      else callIndicesByMarker.set(marker.id, [callIndex]);
       calls.push(
         parsedCall(
           {

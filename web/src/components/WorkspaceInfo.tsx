@@ -13,9 +13,11 @@ interface Props {
   kind: keyof typeof WORKSPACE_HELP;
   /** Optional chart/case note folded into the same help popover. */
   notes?: string;
+  /** Open the panel above the button when it sits near the bottom of the screen. */
+  placement?: 'below' | 'above';
 }
 
-export function WorkspaceInfo({ kind, notes }: Props) {
+export function WorkspaceInfo({ kind, notes, placement = 'below' }: Props) {
   const help = WORKSPACE_HELP[kind];
   const [open, setOpen] = useState(false);
   /** Opened by a click rather than hover: then it stays until dismissed. */
@@ -31,7 +33,11 @@ export function WorkspaceInfo({ kind, notes }: Props) {
   const show = () => {
     const box = tip.current?.getBoundingClientRect();
     if (box) {
-      setRoom(Math.max(160, Math.round(window.innerHeight - box.bottom - 24)));
+      setRoom(
+        placement === 'above'
+          ? Math.max(160, Math.round(box.top - 24))
+          : Math.max(160, Math.round(window.innerHeight - box.bottom - 24)),
+      );
       const width = Math.min(360, window.innerWidth * 0.86);
       const maxLeft = window.innerWidth - width - 12;
       setOffset(Math.min(Math.max(12, box.left), Math.max(12, maxLeft)) - box.left);
@@ -46,7 +52,7 @@ export function WorkspaceInfo({ kind, notes }: Props) {
 
   return (
     <div
-      className="info-tip"
+      className={`info-tip ${placement === 'above' ? 'info-tip--above' : ''}`}
       ref={tip}
       onMouseEnter={show}
       onMouseLeave={() => {

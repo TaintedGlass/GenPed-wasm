@@ -121,7 +121,7 @@ export function NodeContextMenu({ menu, person, onClose, onAction, triggerRef }:
   useEffect(() => {
     if (!menu) return;
     const close = (event: Event) => {
-      if (menuRef.current?.contains(event.target as Node)) return;
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
       onClose();
     };
     document.addEventListener('pointerdown', close, true);

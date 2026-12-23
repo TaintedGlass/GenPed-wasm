@@ -51,6 +51,7 @@
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   min-height: 32px;
+  max-width: 100%;
   color: transparent;
 }
 
