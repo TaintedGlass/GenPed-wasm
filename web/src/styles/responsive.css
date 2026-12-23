@@ -1,5 +1,13 @@
 /* ---------- Responsive ---------- */
 
+.main-column {
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+
+.compact-analysis-summary {
+  display: none;
+}
+
 @media (max-width: 1320px) {
   :root {
     --rail-w: 226px;
@@ -72,7 +80,7 @@
   /* Keep the saved-chart rail as a column under the logo. The three columns
      simply tighten instead of turning the rail into a full-width row. */
   .shell {
-    grid-template-columns: var(--rail-w) minmax(0, 1fr) 288px;
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) 320px;
   }
 
 
@@ -224,6 +232,80 @@
       'inspector'
       'library';
     min-height: 0;
+  }
+
+  .compact-analysis-summary {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-size: var(--fs-sm);
+    line-height: var(--lh-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .compact-summary-head,
+  .compact-summary-result,
+  .compact-summary-posterior {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .compact-summary-head {
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+
+  .compact-summary-person {
+    min-width: 0;
+    font-weight: 700;
+  }
+
+  .compact-summary-open {
+    min-height: 32px;
+  }
+
+  .compact-summary-result {
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .compact-summary-mode {
+    min-width: 0;
+  }
+
+  .compact-summary-updating {
+    color: var(--ink-soft);
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
+  }
+
+  .compact-summary-posterior {
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  .compact-summary-posterior-label {
+    display: block;
+    color: var(--ink-soft);
+  }
+
+  .compact-summary-posterior strong {
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: var(--fs-md);
+    line-height: var(--lh-md);
+  }
+
+  .compact-summary-note {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    line-height: var(--lh-xs);
   }
 
   /* An empty library still renders as a slim bar: the head stays reachable

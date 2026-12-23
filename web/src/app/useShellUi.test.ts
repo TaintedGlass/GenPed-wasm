@@ -96,6 +96,17 @@ describe('useLibraryRail', () => {
     expect(result.current.railCollapsed).toBe(false);
   });
 
+  it.each([0, 5])('auto-collapses with %i saved charts when requested', (savedCharts) => {
+    const { result } = renderHook(() => useLibraryRail(savedCharts, false, true));
+    expect(result.current.railCollapsed).toBe(true);
+  });
+
+  it('lets an explicitly stored expanded rail override automatic collapse', () => {
+    window.localStorage.setItem(RAIL_STORAGE_KEY, 'expanded');
+    const { result } = renderHook(() => useLibraryRail(0, false, true));
+    expect(result.current.railCollapsed).toBe(false);
+  });
+
   it('lets an explicit choice win over the count and persists it', () => {
     const { result, rerender, unmount } = renderHook(
       ({ count }: { count: number }) => useLibraryRail(count),

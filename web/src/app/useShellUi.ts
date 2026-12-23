@@ -233,9 +233,9 @@ export function writeRailPreference(
  * An unreadable library counts as "unknown", not as empty: collapsing would
  * hide the only place that explains what happened.
  */
-export function useLibraryRail(savedCharts: number, unreadable = false) {
+export function useLibraryRail(savedCharts: number, unreadable = false, autoCollapsed = false) {
   const [preference, setPreference] = useState<boolean | null>(() => readRailPreference());
-  const railCollapsed = preference ?? (savedCharts < 2 && !unreadable);
+  const railCollapsed = preference ?? ((savedCharts < 2 || autoCollapsed) && !unreadable);
 
   useEffect(() => {
     if (preference !== null) writeRailPreference(preference);
