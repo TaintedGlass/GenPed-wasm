@@ -81,9 +81,34 @@ export async function decodeChartShare(hash: string): Promise<PedigreeFile | nul
     const stream = new Blob([compressed as unknown as BlobPart])
       .stream()
       .pipeThrough(new DecompressionStream('deflate-raw'));
-    const text = await new Response(stream).text();
-    if (text.length > SHARE_DECOMPRESSED_LIMIT) return null;
-    return parsePedigreeFile(text);
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    const parts: string[] = [];
+    let length = 0;
+    try {
+      // Enforce the cap while reading, not after Response.text() has already
+      // materialised a compression bomb. Count decoded text rather than UTF-8
+      // bytes so this has exactly the old character-limit semantics even when
+      // a multibyte character spans two input chunks.
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        length += chunk.length;
+        if (length > SHARE_DECOMPRESSED_LIMIT) {
+          await reader.cancel();
+          return null;
+        }
+        parts.push(chunk);
+      }
+      const finalChunk = decoder.decode();
+      length += finalChunk.length;
+      if (length > SHARE_DECOMPRESSED_LIMIT) return null;
+      parts.push(finalChunk);
+    } finally {
+      reader.releaseLock();
+    }
+    return parsePedigreeFile(parts.join(''));
   } catch {
     return null;
   }

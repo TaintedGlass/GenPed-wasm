@@ -118,7 +118,14 @@ export function useChartFiles({
           (tab) =>
             tab.title === title &&
             !tab.familyId &&
-            sameImportedContent(tab.persons, tab.couples, state.persons, state.couples),
+            sameImportedContent(
+              tab.persons,
+              tab.couples,
+              state.persons,
+              state.couples,
+              tab.config,
+              state.config,
+            ),
         );
         if (alreadyOpen) {
           selectTab(alreadyOpen.id);

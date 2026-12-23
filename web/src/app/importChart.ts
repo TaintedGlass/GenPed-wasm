@@ -1,5 +1,5 @@
 import { coupleKey } from '../engine/relationships';
-import type { Person } from '../types/genetics';
+import type { Person, SolverConfig } from '../types/genetics';
 import { MAX_STORED_PERSONS, personCapRefusal } from '../utils/families';
 
 /**
@@ -54,13 +54,17 @@ export function quickAddPersonRefusal(existingCount: number, addedCount: number)
  *
  * F8: dedup used to match an open tab by title alone, so a *different* file
  * that happened to share a name was silently discarded. The fingerprint
- * covers the content the import creates — ids and labels included, since a
+ * covers the content the import creates: ids and labels included, since a
  * relabelled chart is a different chart to the genomic workbench and to the
- * solver — and the state built from the import never differs from the
- * fingerprint by anything the fingerprint omits: overrides start empty and
- * the config is clamped from the file, so neither is compared.
+ * solver, and the complete solver config, since editing only a probability
+ * still changes the file. Overrides are omitted because every import starts
+ * with an empty layout; a changed config is not.
  */
-export function importedChartFingerprint(persons: Person[], couples: string[]): string {
+export function importedChartFingerprint(
+  persons: Person[],
+  couples: string[],
+  config: SolverConfig,
+): string {
   const rows = persons.map((person) => [
     person.id,
     person.label,
@@ -86,18 +90,31 @@ export function importedChartFingerprint(persons: Person[], couples: string[]): 
     return a && b ? coupleKey(a, b) : key;
   });
   links.sort();
-  return JSON.stringify({ persons: rows, couples: links });
+  return JSON.stringify({
+    persons: rows,
+    couples: links,
+    // An ordered tuple avoids making the answer depend on object key order.
+    config: [
+      config.penetrance,
+      config.phenocopy_rate,
+      config.de_novo_rate,
+      config.allele_freq_q,
+      config.founder_inbreeding,
+    ],
+  });
 }
 
-/** Whether two casts are the same imported content (see the fingerprint). */
+/** Whether two charts have the same imported people, links and solver settings. */
 export function sameImportedContent(
   leftPersons: Person[],
   leftCouples: string[],
   rightPersons: Person[],
   rightCouples: string[],
+  leftConfig: SolverConfig,
+  rightConfig: SolverConfig,
 ): boolean {
   return (
-    importedChartFingerprint(leftPersons, leftCouples) ===
-    importedChartFingerprint(rightPersons, rightCouples)
+    importedChartFingerprint(leftPersons, leftCouples, leftConfig) ===
+    importedChartFingerprint(rightPersons, rightCouples, rightConfig)
   );
 }

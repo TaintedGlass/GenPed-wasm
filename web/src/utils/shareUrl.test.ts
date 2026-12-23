@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, type Person } from '../types/genetics';
 import {
   decodeChartShare,
@@ -76,6 +76,43 @@ describe('chart share links', () => {
       father_id: null,
     }));
     expect(await encodeChartShare(huge, DEFAULT_CONFIG)).toBeNull();
+  });
+
+  it('stops pulling decompressed chunks as soon as the text cap is exceeded', async () => {
+    const chunk = new TextEncoder().encode(' '.repeat(100_000));
+    let reads = 0;
+    let cancellations = 0;
+    class FakeDecompressionStream {
+      readable: ReadableStream<Uint8Array>;
+      writable: WritableStream<Uint8Array>;
+      constructor() {
+        this.readable = new ReadableStream<Uint8Array>({
+          pull: (controller) => {
+            reads += 1;
+            if (reads > 8) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(chunk);
+          },
+          cancel: () => {
+            cancellations += 1;
+          },
+        });
+        this.writable = new WritableStream<Uint8Array>();
+      }
+    }
+    vi.stubGlobal('DecompressionStream', FakeDecompressionStream);
+    try {
+      expect(await decodeChartShare('#v1=AAAA')).toBeNull();
+      // Two chunks fit, the third crosses the cap. Piping may prefetch, but
+      // the reader must cancel rather than consume the whole eight-chunk body.
+      expect(cancellations).toBe(1);
+      expect(reads).toBeGreaterThan(2);
+      expect(reads).toBeLessThan(9);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('builds a full URL and strips query/hash state from the base', async () => {

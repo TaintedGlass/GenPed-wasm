@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { at } from './utils/at';
-import type { Person } from './types/genetics';
+import { DEFAULT_CONFIG, type Person } from './types/genetics';
 import { pickRestoreTarget } from './utils/dialogFocus';
 import { emptyChartState, mergeTabsFromStorage, tabsToWrite, type FamilyTab } from './utils/tabs';
 import {
@@ -59,27 +59,40 @@ describe('import dedup by content, not by title alone (F8)', () => {
     const first = [person('A'), person('B')];
     const differentCast = [person('A'), person('B'), person('C')];
     const sameCountDifferentAffect = [person('A', { affected: true }), person('B')];
-    expect(sameImportedContent(first, [], differentCast, [])).toBe(false);
-    expect(sameImportedContent(first, [], sameCountDifferentAffect, [])).toBe(false);
+    expect(sameImportedContent(first, [], differentCast, [], DEFAULT_CONFIG, DEFAULT_CONFIG)).toBe(false);
+    expect(sameImportedContent(first, [], sameCountDifferentAffect, [], DEFAULT_CONFIG, DEFAULT_CONFIG)).toBe(false);
   });
 
   it('ignores person order and couple order for the same cast', () => {
     const persons = [person('A'), person('B'), person('C', { mother_id: 'A', father_id: 'B' })];
     const shuffled = [at(persons, 2), at(persons, 0), at(persons, 1)];
-    expect(sameImportedContent(persons, ['A|B'], shuffled, ['B|A'])).toBe(true);
+    expect(sameImportedContent(persons, ['A|B'], shuffled, ['B|A'], DEFAULT_CONFIG, DEFAULT_CONFIG)).toBe(true);
   });
 
   it('distinguishes an id relabelling from the same people', () => {
     const persons = [person('A'), person('B')];
     const relabelled = [person('X', { label: 'A' }), person('Y', { label: 'B' })];
-    expect(sameImportedContent(persons, [], relabelled, [])).toBe(false);
+    expect(sameImportedContent(persons, [], relabelled, [], DEFAULT_CONFIG, DEFAULT_CONFIG)).toBe(false);
   });
 
   it('gives equal fingerprints to the same content and different ones otherwise', () => {
     const persons = [person('A'), person('B')];
-    expect(importedChartFingerprint(persons, [])).toBe(importedChartFingerprint([...persons], []));
-    expect(importedChartFingerprint(persons, [])).not.toBe(
-      importedChartFingerprint([person('A')], []),
+    expect(importedChartFingerprint(persons, [], DEFAULT_CONFIG)).toBe(
+      importedChartFingerprint([...persons], [], DEFAULT_CONFIG),
+    );
+    expect(importedChartFingerprint(persons, [], DEFAULT_CONFIG)).not.toBe(
+      importedChartFingerprint([person('A')], [], DEFAULT_CONFIG),
+    );
+  });
+
+  it('treats a changed solver config as different content for an unchanged cast', () => {
+    const persons = [person('A')];
+    const original = { ...DEFAULT_CONFIG };
+    const changed = { ...original, penetrance: 0.25, allele_freq_q: 0.2 };
+    expect(sameImportedContent(persons, [], [...persons], [], original, original)).toBe(true);
+    expect(sameImportedContent(persons, [], persons, [], original, changed)).toBe(false);
+    expect(importedChartFingerprint(persons, [], original)).not.toBe(
+      importedChartFingerprint(persons, [], changed),
     );
   });
 
@@ -98,7 +111,7 @@ describe('import dedup by content, not by title alone (F8)', () => {
       father_id: null,
       generation: null,
     };
-    expect(sameImportedContent([bare], [], [explicit], [])).toBe(true);
+    expect(sameImportedContent([bare], [], [explicit], [], DEFAULT_CONFIG, DEFAULT_CONFIG)).toBe(true);
   });
 });
 
