@@ -37,6 +37,9 @@ bun install
 CI installs with `bun install --frozen-lockfile`, so keep `web/bun.lock` committed. The Rust
 dependencies need no separate install step; `cargo` reads `solver-core/Cargo.lock`.
 
+`npm` is a working alternative to the declared package manager: `cd web && npm install`, then
+`npx vite` for the dev server (or `npm run build`, `npm run test`).
+
 ## Run the app
 
 From `web/`:

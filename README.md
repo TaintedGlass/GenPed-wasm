@@ -1,5 +1,7 @@
 # GenPed — pedigree workbench
 
+[![CI](https://github.com/TaintedGlass/GenPed-wasm/actions/workflows/ci.yml/badge.svg)](https://github.com/TaintedGlass/GenPed-wasm/actions/workflows/ci.yml)
+
 **Live demo:** <https://taintedglass.github.io/GenPed-wasm/>
 
 ![GenPed focusing a ruled-out model: the conflict ring on the chart, then the explanation](docs/img/conflict-attribution.gif)
@@ -90,6 +92,8 @@ exchange for keeping the UI responsive while a large pedigree solves. See
 cd web && bun install && bun run dev   # the app
 cd solver-core && cargo test           # the solver's own suite
 ```
+
+`npm` works too even though `web/package.json`'s `packageManager` names Bun: `cd web && npm install`, then `npx vite` (or `npm run test`, `npm run build`).
 
 Run the checks from `web/`:
 
