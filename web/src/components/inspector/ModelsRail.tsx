@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
   AnalysisReport,
+  IndividualPosterior,
   InheritanceMode,
   MarkerEvidenceRecord,
   Person,
@@ -17,6 +18,19 @@ import {
   StatusChip,
 } from './common';
 import { modeStatusOf } from '../../utils/modeStatus';
+
+/**
+ * The genotype label(s) for a person under a model, without repeating the raw
+ * percentages that already appear in the focused genotype readout. The full
+ * distribution stays in the row's tooltip and accessibility label.
+ */
+function genotypeLabels(entry: IndividualPosterior | undefined): string {
+  if (!entry) return '—';
+  const nonzero = entry.posteriors.filter((g) => g.prob > 0).sort((a, b) => b.prob - a.prob);
+  if (nonzero.length === 0) return 'no possible genotype';
+  const shown = nonzero.filter((g) => g.prob >= 0.0005);
+  return (shown.length > 0 ? shown : nonzero.slice(0, 1)).map((g) => g.label).join(' · ');
+}
 
 interface Props {
   /** Whether the models rail is the visible section. */
@@ -290,7 +304,7 @@ export function ModelsRail({
           </div>
         )}
         <div className="models-summary" aria-live="polite">
-          <span>Posterior share with equal priors · not a disease probability.</span>
+          <span>Model posterior · equal priors · not a disease probability.</span>
           <details className="models-info">
             <summary aria-label="About model posteriors">?</summary>
             <div className="models-info-panel">
@@ -309,6 +323,16 @@ export function ModelsRail({
               </p>
             </div>
           </details>
+        </div>
+        {/* Column header for the matrix: the model posterior is a whole-pedigree
+            share with equal priors, and the tail chip is a compatibility
+            verdict, not the row's selection state. */}
+        <div className="mode-matrix-head">
+          <span className="mode-matrix-head-model">Model</span>
+          <span className="mode-matrix-head-verdict">Verdict</span>
+          <span className="mode-matrix-head-posterior">
+            Model posterior · equal priors
+          </span>
         </div>
         <ul className="mode-list">
           {orderedModes.map((mode) => {
@@ -345,11 +369,25 @@ export function ModelsRail({
                     {selected && (
                       <span className={`mode-person ${isConflict ? 'is-conflict' : ''}`}>
                         <span className="mode-person-name">{selected.label}</span>
-                        <span className="mode-person-genotype">
-                          {genotypeSummary(personEntry)}
-                          {marginalisesSex(selected)
-                            ? ' · sex unknown: both readings weighed'
-                            : ''}
+                        <span
+                          className="mode-person-genotype"
+                          title={`Genotype distribution for ${selected.label} under ${modeName}: ${genotypeSummary(personEntry)}`}
+                        >
+                          {/* The row carries the genotype label only; the raw
+                              percentages belong to the focused genotype readout
+                              and stay available to assists through the
+                              visually hidden text and tooltip. */}
+                          <span className="mode-person-genotype-label" aria-hidden>
+                            {genotypeLabels(personEntry)}
+                          </span>
+                          <span className="visually-hidden">
+                            {' '}genotype distribution {genotypeSummary(personEntry)}
+                          </span>
+                          {marginalisesSex(selected) && (
+                            <span className="mode-person-sex-note">
+                              {' '}· sex unknown: both readings weighed
+                            </span>
+                          )}
                         </span>
                         {isConflict && <span className="tag tag-risk">conflict</span>}
                       </span>
@@ -448,7 +486,7 @@ export function ModelsRail({
                   <span className="status status-neutral">Not screened</span>
                 )}
                 <span className="mode-detail-posterior" title="Model posterior: this model's share of the pedigree evidence, with equal priors. Not a disease probability.">
-                  posterior {hasEvidence && modeReport ? formatPercent(focusedPosterior) : '—'}
+                  model posterior {hasEvidence && modeReport ? formatPercent(focusedPosterior) : '—'}
                 </span>
               </span>
               <span className="mode-detail-summary-hint" />
@@ -494,7 +532,14 @@ export function ModelsRail({
           {selected && (
             <div className="person-readout">
               <div className="person-readout-head">
-                <span>{selected.label} under this model</span>
+                <div className="person-readout-label">
+                  <span className="person-readout-title">
+                    Genotype distribution for {selected.label} under this model
+                  </span>
+                  <span className="person-readout-scope">
+                    Most likely genotype(s) for this person
+                  </span>
+                </div>
                 {/* An absent report entry is not the same answer as a
                     distribution whose every posterior is zero: say "not
                     computed yet" until a report for this selection exists. */}
@@ -571,7 +616,14 @@ export function ModelsRail({
             </div>
           )}
           <div className="posterior-readout">
-            <span>Pedigree posterior given this family</span>
+            <div className="posterior-readout-heading">
+              <span className="posterior-readout-title">
+                Model posterior given this pedigree
+              </span>
+              <span className="posterior-readout-qualifier">
+                Not a disease probability
+              </span>
+            </div>
             <strong>{hasEvidence && modeReport ? formatPercent(focusedPosterior) : '—'}</strong>
           </div>
           <p className="footnote">

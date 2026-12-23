@@ -81,6 +81,46 @@
   gap: 3px;
 }
 
+/* The matrix's column header shares the row's column geometry so Verdict sits
+   above the status chip and the posterior label ends above the values. The
+   header is two compact lines; the six rows keep their existing density. */
+.mode-matrix-head {
+  display: grid;
+  grid-template-columns: 24px minmax(120px, 1fr) 24px 40px;
+  column-gap: var(--sp-2);
+  row-gap: 1px;
+  align-items: baseline;
+  /* Match the row's 1px transparent border so the columns line up exactly. */
+  border: 1px solid transparent;
+  padding: 0 var(--sp-2);
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  line-height: var(--lh-2xs);
+  letter-spacing: var(--track-label);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.mode-matrix-head-model {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  justify-self: start;
+  color: var(--muted);
+}
+
+.mode-matrix-head-verdict {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
+}
+
+.mode-matrix-head-posterior {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  justify-self: end;
+}
+
 /* One column set for all six rows: code, name, verdict column. The bar spans
    the whole row on its own line, so the six bars share one scale and a long
    status chip can never shorten one of them. */
@@ -159,7 +199,10 @@
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
+  /* The model posterior is the matrix's primary value; the per-person
+     genotype label on the focused row is secondary to it. */
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .mode-posterior-label {
@@ -197,8 +240,13 @@
 }
 
 .mode-row.is-focused {
-  background: var(--paper);
+  /* Selection is neutral chrome, never the accent or a verdict colour. */
+  background: var(--panel);
   border-color: var(--line-control);
+}
+
+.mode-row.is-focused .mode-name {
+  font-weight: 600;
 }
 
 .mode-code {
@@ -210,7 +258,8 @@
 }
 
 .mode-row.is-focused .mode-code {
-  color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .mode-body {
@@ -271,7 +320,7 @@
 }
 
 .mode-person-name {
-  color: var(--accent);
+  color: var(--ink);
   font-weight: 600;
   flex: none;
 }
@@ -296,6 +345,15 @@
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal;
+  color: var(--muted);
+}
+
+.mode-person-genotype-label {
+  color: var(--ink-soft);
+}
+
+.mode-person-sex-note {
+  color: var(--muted);
 }
 
 .mode-person.is-conflict .mode-person-genotype {
@@ -314,20 +372,44 @@
 
 .person-readout-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--sp-2);
+  gap: var(--sp-1) var(--sp-2);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: var(--ink-soft);
 }
 
+.person-readout-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 170px;
+}
+
+.person-readout-title {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.person-readout-scope {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  color: var(--muted);
+}
+
 .person-genotypes {
+  min-width: 0;
   font-family: var(--mono);
   font-size: var(--fs-xs);
   line-height: var(--lh-xs);
   color: var(--ink);
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .person-genotypes.is-empty {
@@ -452,9 +534,10 @@
 
 .posterior-readout {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--sp-2);
+  gap: var(--sp-1) var(--sp-2);
   margin-top: 12px;
   padding-top: 8px;
   border-top: 1px dashed var(--line);
@@ -463,7 +546,41 @@
   color: var(--muted);
 }
 
+.posterior-readout-heading {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.posterior-readout-title {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Plain-language qualifier: readable size and contrast, not a muted micro
+   footnote. */
+.posterior-readout-qualifier {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 1px 6px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-xs);
+  background: var(--warn-soft);
+  color: var(--warn-deep);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .posterior-readout strong {
+  flex: 0 0 auto;
   font-family: var(--mono);
   /* A data value, not a heading: it keeps its 17px even though the section
      heading above it is now smaller. */
