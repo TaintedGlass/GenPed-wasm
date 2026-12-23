@@ -19,6 +19,22 @@ import {
 
 export type SolverBackend = 'wasm' | 'typescript' | 'loading';
 
+/**
+ * Why the Wasm solver is genuinely unavailable, if it is.
+ *
+ * This is failure state, not provenance: a healthy Wasm load can still name
+ * the TypeScript engine for a composite report whose target sections were
+ * refined on the main thread, and that must not look like a load failure.
+ */
+export type SolverFailureReason = 'load-failed' | 'wasm-retired';
+
+let failureReason: SolverFailureReason | null = null;
+
+/** The recorded Wasm failure, or null when the module is loaded and healthy. */
+export function solverFailureReason(): SolverFailureReason | null {
+  return failureReason;
+}
+
 interface WasmModule {
   default: (input?: RequestInfo | URL | Response | BufferSource | WebAssembly.Module) => Promise<
     unknown
@@ -56,12 +72,14 @@ export async function loadSolver(): Promise<SolverBackend> {
       await loaded.default();
       module = loaded;
       backend = 'wasm';
+      failureReason = null;
     } catch (error) {
       console.warn(
         'The Wasm solver could not be loaded; using the TypeScript reference engine.',
         error,
       );
       backend = 'typescript';
+      failureReason = 'load-failed';
     }
     return backend;
   })();
@@ -93,6 +111,7 @@ export function evaluatePedigree(input: PedigreeInput): AnalysisReport {
     // rest of the session.
     backend = 'typescript';
     module = null;
+    failureReason = 'wasm-retired';
   }
   return analyzeWithTypeScript(input);
 }
@@ -440,6 +459,7 @@ function leanLocally(input: PedigreeInput): LeanUpdate {
     }
     backend = 'typescript';
     module = null;
+    failureReason = 'wasm-retired';
   }
   return { engine: 'typescript', ...analyzePedigreeLean(input) };
 }

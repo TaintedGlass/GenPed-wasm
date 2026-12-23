@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisReport, ModeReport } from '../types/genetics';
 import { EMPTY_REPORT } from './report';
-import { mergeLeanReport } from './useSolver';
+import { solverFailureReason } from '../wasm/engine';
+import { compositeEngine, mergeLeanReport } from './useSolver';
 
 const baseMode: ModeReport = {
   mode: 'AutosomalDominant',
@@ -27,6 +28,19 @@ const baseMode: ModeReport = {
   strictFeasible: false,
   currentFeasible: true,
 };
+
+describe('compositeEngine', () => {
+  it('names the weaker engine without implying a failure', () => {
+    expect(compositeEngine('typescript', 'wasm')).toBe('typescript');
+    expect(compositeEngine('wasm', 'typescript')).toBe('typescript');
+    expect(compositeEngine('wasm', 'wasm')).toBe('wasm');
+    expect(compositeEngine('loading', 'wasm')).toBe('wasm');
+    expect(compositeEngine('loading', 'loading')).toBe('loading');
+    // A TypeScript target composite over a healthy Wasm load leaves the
+    // boundary's failure state clear.
+    expect(solverFailureReason()).toBeNull();
+  });
+});
 
 describe('mergeLeanReport', () => {
   it('builds a lean-only report before the first full solve', () => {

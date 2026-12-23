@@ -9,11 +9,13 @@ import {
   evaluatePedigreeLean,
   loadSolver,
   solverBackend,
+  solverFailureReason,
   SolverDeadlineError,
   SolverSupersededError,
   WORKER_THRESHOLD,
   type LeanUpdate,
   type SolverBackend,
+  type SolverFailureReason,
 } from '../wasm/engine';
 import { clearSolveFailure, isReportStale, markSolveFailed, NO_SOLVE_FAILURE } from '../utils/solveDisplay';
 import { modeFactsFromStatus } from '../utils/modeStatus';
@@ -32,6 +34,22 @@ interface Options {
 
 /** Pedigrees at or above this size paint a lean summary before the full report. */
 export const LEAN_FIRST_THRESHOLD = 20;
+
+/**
+ * Name the engine behind a report that may be a composite.
+ *
+ * The base solve may come from the worker while the target sections are
+ * finished on the TypeScript reference engine on the main thread. That is
+ * provenance only: name the weaker engine so a TypeScript contribution is
+ * never hidden behind a Wasm label, without treating it as a solver failure.
+ */
+export function compositeEngine(engine: SolverBackend, main: SolverBackend): SolverBackend {
+  return engine === 'typescript' || main === 'typescript'
+    ? 'typescript'
+    : engine === 'wasm' || main === 'wasm'
+      ? 'wasm'
+      : 'loading';
+}
 
 /**
  * Merge a lean summary into a report (a full one for the same chart, or an
@@ -114,13 +132,23 @@ export function useSolver({
   selectedId,
   targetPartnerId,
 }: Options) {
-  const [backend, setBackend] = useState<SolverBackend>(solverBackend());
+  const [backend, setBackend] = useState<SolverBackend>(() => solverBackend());
+  const [solverFailure, setSolverFailure] = useState<SolverFailureReason | null>(() =>
+    solverFailureReason(),
+  );
+  /** Mirror the boundary's current backend and failure state into React. */
+  const syncSolverState = () => {
+    setBackend(solverBackend());
+    setSolverFailure(solverFailureReason());
+  };
   useEffect(() => {
     let cancelled = false;
     const load = () => {
       if (cancelled) return;
-      void loadSolver().then((resolved) => {
-        if (!cancelled) setBackend(resolved);
+      void loadSolver().then(() => {
+        if (cancelled) return;
+        setBackend(solverBackend());
+        setSolverFailure(solverFailureReason());
       });
     };
     // Fetch and compile the Wasm solver once the browser is idle, instead of
@@ -348,13 +376,7 @@ export function useSolver({
       // while the target sections are finished on the main thread. Name the
       // weaker engine, so a TypeScript contribution is never hidden behind a
       // Wasm label (the two agree numerically, but the footer must not lie).
-      const main = solverBackend();
-      const named: SolverBackend =
-        engine === 'typescript' || main === 'typescript'
-          ? 'typescript'
-          : engine === 'wasm' || main === 'wasm'
-            ? 'wasm'
-            : 'loading';
+      const named = compositeEngine(engine, solverBackend());
       let done = false;
       const commit = () => {
         // Both the frame and the timer below call this; the first one wins and
@@ -483,7 +505,7 @@ export function useSolver({
       if (persons.length >= WORKER_THRESHOLD) {
         void evaluatePedigreeAsync(baseInput)
           .then((solved) => {
-            setBackend(solverBackend());
+            syncSolverState();
             store(solved.report, solved.engine);
           })
           .catch((error) => {
@@ -494,7 +516,7 @@ export function useSolver({
       } else {
         try {
           const next = evaluatePedigree(baseInput);
-          setBackend(solverBackend());
+          syncSolverState();
           store(next, solverBackend());
         } catch (error) {
           console.warn('The solver failed; keeping the last report.', error);
@@ -516,6 +538,7 @@ export function useSolver({
           },
           applyLean,
         );
+        syncSolverState();
       } catch (error) {
         console.warn('The lean solver failed; waiting for the full solve.', error);
       }
@@ -570,6 +593,7 @@ export function useSolver({
     report,
     reportIsStale,
     displayedEngine,
+    solverFailure,
     reportMatchesSelection,
     isComputing,
     retrySolve,

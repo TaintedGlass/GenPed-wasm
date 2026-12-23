@@ -5,7 +5,7 @@ import { createContext, useContext } from 'react';
 import type { AnalysisReport, ModeStatus } from '../../types/genetics';
 import type { DeclaredEvidence, DeclaredMarker } from '../../genomics/declaredEvidence';
 import type { DosageTable } from '../../genomics/markerEvidence';
-import type { SolverBackend } from '../../wasm/engine';
+import type { SolverBackend, SolverFailureReason } from '../../wasm/engine';
 
 export interface SolverReportState {
   tabId: string | null;
@@ -21,6 +21,8 @@ export interface SolverContextValue {
   reportMatchesSelection: boolean;
   reportState: { tabId: string | null };
   displayedEngine: SolverBackend;
+  /** Non-null only when the Wasm solver actually failed to load or was retired. */
+  solverFailure: SolverFailureReason | null;
   isComputing: boolean;
   retrySolve: () => void;
   cancelSolve: () => void;

@@ -15,13 +15,14 @@ import { DEFAULT_CONFIG } from '../types/genetics';
 import { normaliseReport } from './sanitise';
 import { at } from '../utils/at';
 
-const { evaluate, evaluateLean } = vi.hoisted(() => ({
+const { evaluate, evaluateLean, loadModule } = vi.hoisted(() => ({
   evaluate: vi.fn(),
   evaluateLean: vi.fn(),
+  loadModule: vi.fn(),
 }));
 
 vi.mock('./generated/solver_core.js', () => ({
-  default: vi.fn(async () => undefined),
+  default: () => loadModule(),
   evaluate_pedigree: (payload: string) => evaluate(payload),
   evaluate_pedigree_lean: (payload: string) => evaluateLean(payload),
 }));
@@ -116,6 +117,8 @@ function usableReport(logLikelihood: unknown = -1): unknown {
 beforeEach(() => {
   evaluate.mockReset();
   evaluateLean.mockReset();
+  loadModule.mockReset();
+  loadModule.mockResolvedValue(undefined);
   FakeWorker.instances = [];
   vi.stubGlobal('Worker', FakeWorker);
 });
@@ -696,6 +699,63 @@ describe('the Wasm boundary', () => {
     const error = await solving;
     expect(error).toBeInstanceOf(engine.SolverDeadlineError);
     expect(worker.terminated).toBe(true);
+  });
+
+  it('records a failure only when the module fails to load', async () => {
+    loadModule.mockRejectedValueOnce(new Error('blocked'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const engine = await freshEngine();
+    expect(engine.solverBackend()).toBe('typescript');
+    expect(engine.solverFailureReason()).toBe('load-failed');
+    // Loading again after the rejection reports the same failed state.
+    expect(await engine.loadSolver()).toBe('typescript');
+    expect(engine.solverFailureReason()).toBe('load-failed');
+  });
+
+  it('has no failure reason after a healthy load and Wasm solve', async () => {
+    const engine = await freshEngine();
+    expect(engine.solverBackend()).toBe('wasm');
+    expect(engine.solverFailureReason()).toBeNull();
+    evaluate.mockReturnValue(JSON.stringify(usableReport(-1)));
+    engine.evaluatePedigree(input());
+    expect(engine.solverBackend()).toBe('wasm');
+    expect(engine.solverFailureReason()).toBeNull();
+  });
+
+  it('records retirement when the Wasm module returns unusable results', async () => {
+    const engine = await freshEngine();
+    expect(engine.solverFailureReason()).toBeNull();
+    evaluate.mockReturnValue(JSON.stringify({ nonsense: true }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    engine.evaluatePedigree(input());
+    expect(engine.solverBackend()).toBe('typescript');
+    expect(engine.solverFailureReason()).toBe('wasm-retired');
+    expect(await engine.loadSolver()).toBe('typescript');
+    expect(engine.solverFailureReason()).toBe('wasm-retired');
+  });
+
+  it('records retirement when the Wasm lean summary is unusable', async () => {
+    vi.stubGlobal('Worker', undefined);
+    const engine = await freshEngine();
+    evaluateLean.mockReturnValue('{}');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    engine.evaluatePedigreeLean(input(), () => {});
+    expect(engine.solverBackend()).toBe('typescript');
+    expect(engine.solverFailureReason()).toBe('wasm-retired');
+  });
+
+  it('does not mark a TypeScript target refinement of a healthy Wasm solve as a failure', async () => {
+    const engine = await freshEngine();
+    evaluate.mockReturnValue(JSON.stringify(usableReport(-1)));
+    engine.evaluatePedigree(input());
+    const base = analyzePedigree(input());
+    const refined = analyzePedigree(
+      { ...input(), target_individual_id: 'A' },
+      { targetOnlyOf: base },
+    );
+    expect(refined.modes.length).toBeGreaterThan(0);
+    expect(engine.solverBackend()).toBe('wasm');
+    expect(engine.solverFailureReason()).toBeNull();
   });
 
   it('reports the current backend when loaded again after the module is retired', async () => {

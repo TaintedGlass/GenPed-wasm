@@ -1,8 +1,8 @@
 // A headless-Chrome check of the built app.
 //
-// Verifies that the page renders, the Wasm solver loads (rather than falling
-// back to the TypeScript engine), the chart draws, and the mode matrix is
-// populated. Run against the production preview server.
+// Verifies that the page renders, the Wasm asset loads successfully, the
+// solver footer reports an honest settled engine, the chart draws, and the
+// mode matrix is populated. Run against the production preview server.
 //
 // The browser is driven over the DevTools protocol directly, so the project
 // needs no browser-automation dependency.
@@ -188,22 +188,60 @@ try {
   const tabCount = await page.evaluate('document.querySelectorAll(".tab").length');
   if (tabCount < 1) failures.push('the tab strip shows no tabs');
 
-  // The Wasm module loads asynchronously, so wait for the footer to settle on
-  // one of the two backends before judging it.
+  // The Wasm module loads asynchronously, and a selected target can honestly
+  // name the TypeScript engine for its composite report, so accept either
+  // settled footer and reject only the loading placeholder.
   const settled = await waitFor(
     page,
-    `(document.querySelector(".footer-meta")?.textContent ?? "").includes("Wasm solver")`,
+    `(() => {
+      const footer = document.querySelector(".footer-meta")?.textContent ?? "";
+      return footer.includes("Wasm solver") || footer.includes("TypeScript engine");
+    })()`,
     20000,
   );
-  if (!settled) failures.push('the Wasm solver never took over');
+  if (!settled) failures.push('the solver footer never settled on a backend');
 
   const footer = await page.evaluate('document.querySelector(".footer-meta")?.textContent ?? ""');
-  if (!footer.includes('Wasm solver')) {
-    failures.push(`the solver fell back to the reference engine: "${footer.trim()}"`);
+  const footerSettled =
+    footer.includes('Wasm solver') || footer.includes('TypeScript engine');
+  if (!footerSettled || footer.includes('loading solver')) {
+    failures.push(`the solver footer does not name a settled engine: "${footer.trim()}"`);
   }
 
+  // A genuine load failure (or Wasm retirement) is the only thing allowed to
+  // show the muted fallback banner; composite provenance must not.
   const fallbackBanner = await page.evaluate('Boolean(document.querySelector(".banner-muted"))');
-  if (fallbackBanner) failures.push('the fallback banner is visible');
+  if (fallbackBanner) failures.push('the solver load-failure banner is visible');
+
+  // Confirm the Wasm asset itself actually loaded: an honest TypeScript footer
+  // for a target refinement is fine only when the module was fetched cleanly.
+  const wasmResource = await page.evaluate(`
+    (() => {
+      const entries = performance.getEntriesByType("resource").filter((entry) => {
+        const name = entry.name.split("?")[0];
+        return name.includes("genped_solver_core_bg") || name.endsWith(".wasm");
+      });
+      const entry = entries[entries.length - 1];
+      if (!entry) return null;
+      return {
+        name: entry.name,
+        responseStatus: entry.responseStatus,
+        transferSize: entry.transferSize,
+        decodedBodySize: entry.decodedBodySize,
+      };
+    })()
+  `);
+  const wasmLoaded =
+    wasmResource !== null &&
+    (wasmResource.responseStatus === 200 ||
+      (wasmResource.transferSize === 0 && wasmResource.decodedBodySize > 0));
+  if (!wasmLoaded) {
+    failures.push(
+      wasmResource === null
+        ? 'the Wasm asset was never requested'
+        : `the Wasm asset did not load successfully: ${JSON.stringify(wasmResource)}`,
+    );
+  }
 
   // The genotype distribution lives on its own rail section.
   await page.evaluate(

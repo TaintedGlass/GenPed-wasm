@@ -86,7 +86,7 @@ export function PedigreeWorkspace() {
     reportIsStale,
     reportState,
     retrySolve,
-    displayedEngine,
+    solverFailure,
     isComputing,
     cancelSolve,
     solveDeadline,
@@ -409,14 +409,14 @@ export function PedigreeWorkspace() {
             </div>
           )}
 
-          {displayedEngine === 'typescript' && (
+          {solverFailure !== null && (
             <div className="banner banner-muted" role="status">
               <IconAlert />
               <div>
                 <p>
-                  The compiled solver could not be loaded, so the TypeScript reference engine is
-                  answering instead. The results are identical — the two engines are checked
-                  against each other on every build.
+                  {solverFailure === 'load-failed'
+                    ? 'The compiled solver could not be loaded, so the TypeScript reference engine is answering instead. The results are identical — the two engines are checked against each other on every build.'
+                    : 'The compiled solver stopped producing usable results, so the TypeScript reference engine is answering instead. The results are identical — the two engines are checked against each other on every build.'}
                 </p>
               </div>
             </div>
