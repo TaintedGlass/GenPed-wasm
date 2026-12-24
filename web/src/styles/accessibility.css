@@ -181,9 +181,6 @@
     display: none;
   }
 
-  .toast {
-    bottom: 44px;
-  }
 }
 
 /* A short window on a phone: the wrapped bar keeps a real vertical padding

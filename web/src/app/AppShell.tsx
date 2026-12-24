@@ -4,7 +4,6 @@ import { emptyChartState } from '../utils/tabs';
 import { chartTitlesByWorkbench, heldWorkbenches } from '../utils/workbench';
 import { IconAlert, IconChevronLeft, IconChevronRight } from '../components/icons';
 import { TabStrip } from '../components/TabStrip';
-import { CompactAnalysisSummary } from '../components/CompactAnalysisSummary';
 import { LibraryRail } from '../components/LibraryRail';
 import { InspectorColumn } from './InspectorColumn';
 import { PedigreeWorkspace } from './PedigreeWorkspace';
@@ -33,15 +32,8 @@ export function AppShell() {
   const solver = useSolverContext();
   const shell = useShellUiContext();
   const { activeTab, activeTabId, persons, focusedMode, selectedId, patchTab } = chart;
-  const {
-    report,
-    isComputing,
-    evidence,
-    dosageByMarker,
-    weighByQuality,
-    setWeighByQuality,
-    setDeclaredMarkers,
-  } = solver;
+  const { report, evidence, dosageByMarker, weighByQuality, setWeighByQuality, setDeclaredMarkers } =
+    solver;
   const {
     families,
     familyUnreadable,
@@ -69,38 +61,27 @@ export function AppShell() {
     setImportOpen,
   } = shell;
 
-  const selectedPerson = persons.find((person) => person.id === selectedId) ?? null;
-  const [compactLayout, setCompactLayout] = useState(() =>
+  // In the squeezed desktop band, collapse the library rail automatically so
+  // the drawing and inspector retain a readable width. An explicit choice
+  // still wins (see `useLibraryRail`).
+  const [squeezedDesktop, setSqueezedDesktop] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 1120px)').matches
+      ? window.matchMedia('(min-width: 841px) and (max-width: 1120px)').matches
       : false,
   );
-
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(max-width: 1120px)');
-    const updateCompactLayout = () => setCompactLayout(media.matches);
-    updateCompactLayout();
-    media.addEventListener?.('change', updateCompactLayout);
-    return () => media.removeEventListener?.('change', updateCompactLayout);
+    const media = window.matchMedia('(min-width: 841px) and (max-width: 1120px)');
+    const update = () => setSqueezedDesktop(media.matches);
+    update();
+    media.addEventListener?.('change', update);
+    return () => media.removeEventListener?.('change', update);
   }, []);
-
-  // The saved-chart rail folds away on a small library and follows an
-  // explicit choice once the user toggles it (see `useLibraryRail`).
   const { railCollapsed, toggleRail } = useLibraryRail(
     families.length,
     familyUnreadable,
-    compactLayout && workspace === 'Pedigree',
+    squeezedDesktop && workspace === 'Pedigree',
   );
-
-  const focusAnalysis = () => {
-    document.querySelector('.inspector')?.scrollIntoView?.({ block: 'start' });
-    const selectedRailTab = document.querySelector(
-      '.rail-tabs button[aria-pressed="true"]',
-    ) as HTMLElement | null;
-    const firstRailTab = document.querySelector('.rail-tabs button') as HTMLElement | null;
-    (selectedRailTab ?? firstRailTab)?.focus();
-  };
 
   const declareDemoMarker = (markerId: string) => {
     const declared = activeTab?.declaredMarkers ?? [];
@@ -126,7 +107,7 @@ export function AppShell() {
     <div
       className={`shell ${workspace === 'Pedigree' ? '' : 'is-wide'}${
         railCollapsed ? ' is-rail-collapsed' : ''
-      }${compactLayout ? ' is-compact-shell' : ''}`}
+      }`}
     >
       {/*
         The rail's grid slot. It carries the `library` area and is hidden by
@@ -242,16 +223,6 @@ export function AppShell() {
             setTabs(nextTabs);
           }}
         />
-
-        {persons.length > 0 && (
-          <CompactAnalysisSummary
-            selected={selectedPerson}
-            focusedMode={focusedMode}
-            report={report}
-            isComputing={isComputing}
-            onOpenAnalysis={focusAnalysis}
-          />
-        )}
 
         <div
           className="workspace-host"

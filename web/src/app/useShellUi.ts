@@ -226,9 +226,10 @@ export function writeRailPreference(
  * The saved-chart rail's fold state.
  *
  * Without an explicit choice the rail follows the library: it starts
- * collapsed while fewer than two charts are saved, and opens once a second one
- * arrives. Once the user toggles it, the stored choice wins over the count, so
- * a deliberately collapsed rail does not pop open on every save.
+ * collapsed while fewer than two charts are saved, or when a squeezed desktop
+ * layout asks for more drawing room (`autoCollapsed`), and opens once a second
+ * one arrives. Once the user toggles it, the stored choice wins over those
+ * defaults, so a deliberately collapsed rail does not pop open on every save.
  *
  * An unreadable library counts as "unknown", not as empty: collapsing would
  * hide the only place that explains what happened.

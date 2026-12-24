@@ -55,23 +55,12 @@ export function AppTopBar() {
   const openWrapRef = useRef<HTMLDivElement | null>(null);
   const openTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openMenuRef = useRef<HTMLDivElement | null>(null);
-  const [phoneOpenMenu, setPhoneOpenMenu] = useState(false);
-  const phoneOpenWrapRef = useRef<HTMLDivElement | null>(null);
-  const phoneOpenTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const phoneOpenMenuRef = useRef<HTMLDivElement | null>(null);
 
   useMenuKeyboard({
     open: openMenu,
     onClose: () => setOpenMenu(false),
     menuRef: openMenuRef,
     triggerRef: openTriggerRef,
-  });
-
-  useMenuKeyboard({
-    open: phoneOpenMenu,
-    onClose: () => setPhoneOpenMenu(false),
-    menuRef: phoneOpenMenuRef,
-    triggerRef: phoneOpenTriggerRef,
   });
 
   useEffect(() => {
@@ -92,25 +81,6 @@ export function AppTopBar() {
       window.removeEventListener('keydown', closeKey);
     };
   }, [openMenu]);
-
-  useEffect(() => {
-    if (!phoneOpenMenu) return;
-    const closePointer = (event: PointerEvent) => {
-      if (phoneOpenWrapRef.current?.contains(event.target as Node)) return;
-      setPhoneOpenMenu(false);
-    };
-    const closeKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      setPhoneOpenMenu(false);
-      phoneOpenTriggerRef.current?.focus();
-    };
-    document.addEventListener('pointerdown', closePointer, true);
-    window.addEventListener('keydown', closeKey);
-    return () => {
-      document.removeEventListener('pointerdown', closePointer, true);
-      window.removeEventListener('keydown', closeKey);
-    };
-  }, [phoneOpenMenu]);
 
   return (
     <>
@@ -176,7 +146,7 @@ export function AppTopBar() {
             <IconSearch />
             <span>Search commands…</span>
           </button>
-          <div className="open-wrap open-wrap--desktop" ref={openWrapRef}>
+          <div className="open-wrap" ref={openWrapRef}>
             <button
               ref={openTriggerRef}
               type="button"
@@ -186,7 +156,6 @@ export function AppTopBar() {
               aria-haspopup="menu"
               onClick={() => {
                 setExportOpen(false);
-                setPhoneOpenMenu(false);
                 setOpenMenu((open) => !open);
               }}
               title="Open a pedigree chart file or restore a workspace backup"
@@ -229,59 +198,6 @@ export function AppTopBar() {
               </div>
             )}
           </div>
-          <div className="open-wrap open-wrap--phone" ref={phoneOpenWrapRef}>
-            <button
-              ref={phoneOpenTriggerRef}
-              type="button"
-              className="text-button with-icon topbar-more-trigger"
-              aria-label="More actions"
-              aria-expanded={phoneOpenMenu}
-              aria-haspopup="menu"
-              onClick={() => {
-                setExportOpen(false);
-                setOpenMenu(false);
-                setPhoneOpenMenu((open) => !open);
-              }}
-              title="Open a pedigree chart file or restore a workspace backup"
-            >
-              <IconOpen />
-              <span>More actions</span>
-              <IconChevronDown width={14} height={14} />
-            </button>
-            {phoneOpenMenu && (
-              <div
-                ref={phoneOpenMenuRef}
-                className="topbar-menu topbar-more-menu"
-                role="menu"
-                aria-label="More actions"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setPhoneOpenMenu(false);
-                    onOpenFile();
-                  }}
-                >
-                  Open chart file…
-                  <span>JSON or PED chart file</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setPhoneOpenMenu(false);
-                    onRestoreBackup();
-                  }}
-                  disabled={backupBusy}
-                >
-                  Restore workspace backup…
-                  <span>merge a workspace backup file</span>
-                </button>
-              </div>
-            )}
-          </div>
           <ThemeMenu preference={theme} onChange={changeTheme} />
           <div className="export-wrap">
             <button
@@ -294,7 +210,6 @@ export function AppTopBar() {
               onClick={(event) => {
                 event.stopPropagation();
                 setOpenMenu(false);
-                setPhoneOpenMenu(false);
                 setExportOpen((open) => !open);
               }}
             >

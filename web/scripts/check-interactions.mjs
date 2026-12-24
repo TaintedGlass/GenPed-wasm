@@ -193,10 +193,11 @@ await evaluate(
   'document.querySelector(".preset-menu-item")?.dispatchEvent(new MouseEvent("click", {bubbles:true}))',
 );
 await waitFor('document.querySelectorAll(".ped-node").length >= 3');
-await waitFor(
-  '(document.querySelector(".footer-meta")?.textContent ?? "").includes("Wasm solver")',
+const solverSettled = await waitFor(
+  '(() => { const footer = document.querySelector(".footer-meta")?.textContent ?? ""; return footer.includes("Wasm solver") || footer.includes("TypeScript engine"); })()',
   20000,
 );
+check(solverSettled, 'the solver footer never settled on a backend');
 
 // --- 1. Zoom mode -----------------------------------------------------------
 // The default view is the chart's fit view (fit-to-content at load; the pill

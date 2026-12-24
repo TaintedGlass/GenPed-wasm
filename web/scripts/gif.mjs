@@ -177,9 +177,9 @@ try {
   );
   await waitFor(page, 'document.querySelectorAll(".ped-node").length > 0', 20000);
   await sleep(900);
-  // Let the transient "Loaded …" toast clear so it does not sit over the
-  // legend in the captured frames.
-  await waitFor(page, '!document.querySelector(".toast.is-visible")', 12000);
+  // Let the transient "Loaded …" confirmation clear so it does not sit over
+  // the legend in the captured frames.
+  await waitFor(page, '!document.querySelector(".inline-notice")', 12000);
 
   const shoot = async (name) => {
     await page.send('Page.bringToFront');

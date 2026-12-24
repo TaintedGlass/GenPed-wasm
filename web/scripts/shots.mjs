@@ -421,8 +421,8 @@ try {
         else if (!(await waitFor(page, 'document.querySelector(".family-list .family-name")', 5000))) {
           failures.push('--save: the saved chart never appeared in the library rail');
         }
-        // The confirmation toast sits over the canvas legend: let it time out.
-        await waitFor(page, '!document.querySelector(".toast.is-visible")', 8000);
+        // The inline confirmation clears from the banner row before capture.
+        await waitFor(page, '!document.querySelector(".inline-notice")', 8000);
       }
 
       if (models) {
