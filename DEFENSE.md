@@ -55,8 +55,7 @@ Sex is read through the parental role first: a person recorded only as a mother 
 For one model $M$ and fixed $\theta$, the solver builds the factorized joint weight
 
 $$
-P(\mathbf G,\mathbf P,\mathbf E\mid M,\theta)
-=
+P(\mathbf G,\mathbf P,\mathbf E\mid M,\theta) =
 \prod_i b_i(G_i\mid G_{m(i)},G_{f(i)})^{\kappa_i}
 \;
 \prod_i w_i(P_i\mid G_i)
@@ -153,7 +152,7 @@ The solver assumes or excludes the following. These are modelling boundaries, no
 - **No polygenic background, quantitative trait, or continuous phenotype.**
 - **No imprinting or somatic/germline mosaicism.** One genotype per person and no parent-of-origin effect.
 - **No mutational model beyond a symmetric per-transmission flip.** No recurrent expansion, mutational spectrum, or parent-age effect.
-- **No population structure beyond the single founder-$F$ parameter**, and no migration, selection, or assortative mating.
+- **No population structure beyond the single founder $F$ parameter**, and no migration, selection, or assortative mating.
 - **No parameter uncertainty or model averaging.** Point values are supplied by the user; equal model priors are a reporting convention, not empirical estimates.
 - **No unrecorded-phenotype mechanism.** Unrecorded is simply uninformative.
 - **No genotype error on phenotype calls.** Errors are modelled only for marker calls, through the stated error model.
@@ -178,8 +177,7 @@ The joint weight is a product of **local factors**: a founder prior touches one 
 Variable elimination makes the idea precise. To eliminate person $v$, take every current factor whose scope contains $v$, multiply them, and sum over $v$'s genotype space:
 
 $$
-\psi_v(\mathbf G_{U(v)\setminus\{v\}})
-=
+\psi_v(\mathbf G_{U(v)\setminus\{v\}}) =
 \sum_{g\in\mathcal G_M(s_v)}
 \prod_{\psi\in\Phi_v}\psi(\mathbf G_{U(v)\setminus\{v\}},g),
 $$
@@ -231,9 +229,9 @@ Variable elimination is therefore the general form of peeling:
 
 The order changes the cost, not the answer. Minimum-size ordering is a heuristic to delay table growth. On a loop, a good order can still keep the frontier small; a dense network of overlapping loops raises the induced width and can exceed the memory cap. That failure is reported as `TooComplex`, never hidden as a plausible-looking number.
 
-### 4.3 The founder-$F$ distinction
+### 4.3 The founder $F$ distinction
 
-If the common ancestor is **drawn**, the loop is in the graph and variable elimination integrates it. If the shared ancestor is **not drawn**, or the founder population itself is inbred, there is no loop to sum over; that is what the optional founder-$F$ parameter is for. For example, the child of two full siblings ($F=1/4$ for that mating, $q=0.1$) has recessive genotype probability $q^2+Fq(1-q)=0.0325$ from the drawn transmissions, not the unrelated $q^2=0.01$. Setting a founder-$F$ term for the same drawn coancestry on top would double-count it.
+If the common ancestor is **drawn**, the loop is in the graph and variable elimination integrates it. If the shared ancestor is **not drawn**, or the founder population itself is inbred, there is no loop to sum over; that is what the optional founder $F$ parameter is for. For example, the child of two full siblings ($F=1/4$ for that mating, $q=0.1$) has recessive genotype probability $q^2+Fq(1-q)=0.0325$ from the drawn transmissions, not the unrelated $q^2=0.01$. Setting a founder $F$ term for the same drawn coancestry on top would double-count it.
 
 The first-cousin case in `validation/external/cases.json` is a loop case and is compared against both the independent enumerator and `pedprobr`'s loop handling.
 
@@ -304,7 +302,7 @@ Do not claim more than the table above supports. In particular:
 The relevant distinction is not who typed every character. It is **who set the scientific problem, specified and checked the model and evidence, and is accountable for the claims**. On that distinction, my declaration is:
 
 - **I originated GenPed and set its scope and intended use.** The teaching/exploration purpose, the six-model comparison, the local-first browser design, and the "not a clinical device" boundary are my decisions.
-- **I directed and verified the mathematics and model assumptions.** I specified the genotype spaces, founder priors, transmission/mutation rules, phenotype and marker likelihoods, the founder-$F$ versus drawn-loop distinction, and the limits of the model. I checked the formulas and their consequences.
+- **I directed and verified the mathematics and model assumptions.** I specified the genotype spaces, founder priors, transmission/mutation rules, phenotype and marker likelihoods, the founder $F$ versus drawn-loop distinction, and the limits of the model. I checked the formulas and their consequences.
 - **I chose the algorithm direction.** The reason for peeling is to avoid assigning every genotype combination; the reason for variable elimination is that tree-only peeling is not valid once consanguinity closes a loop. I directed the replacement of the capped enumerator with a factor-graph/clique-tree solver and accepted its exactness and refusal conditions.
 - **I set the validation contract and accepted the evidence.** I decided what would count as a check (independent enumerator, hand solutions, `pedprobr` overlap), what comparisons mattered, what limitations had to be stated, and when a claim was allowed. I verified that the numbers and boundaries matched what I was willing to defend.
 - **I designed and directed the UI/UX and scientific safeguards.** The pedigree notation, model comparison workflow, explicit strict-versus-current verdicts, conflict ring and explanations, carrier/offspring panels, equal-prior posterior wording, "not clinical" messages, and observed-versus-inferred distinctions are my product decisions.
@@ -337,7 +335,7 @@ Because the exact sum grows as $|G|^N$: $3^{20}\approx3.5$ billion assignments f
 Consanguinity closes loops. A loop has two paths between parts of the graph, so a single upward/downward message cannot summarise the shared ancestry; evidence would be double-counted or correlations lost. Variable elimination sums shared people out while keeping a factor over the frontier; it is exact on the cyclic graph. The clique tree is built from the same elimination order, so loops only widen cliques.
 
 **Why not just put the inbreeding coefficient $F$ on the child of cousins?**
-Because the common ancestors are drawn, so the loop already carries the shared ancestry. Adding $F$ there double-counts it. The founder-$F$ option is for inbreeding in the founders themselves, where no ancestor is drawn.
+Because the common ancestors are drawn, so the loop already carries the shared ancestry. Adding $F$ there double-counts it. The founder $F$ option is for inbreeding in the founders themselves, where no ancestor is drawn.
 
 **Is "exact" without qualification?**
 Exact for the stated model, up to floating-point arithmetic, when the solve completes. A table over 8 million entries is refused as `TooComplex`; linear underflow/overflow triggers a log-space rerun. It is not an exact method for arbitrary pedigree size or arbitrary induced width.
