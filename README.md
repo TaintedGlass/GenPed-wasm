@@ -232,6 +232,7 @@ Actions**.
 ## Contributors
 
 - **TaintedGlass** — project author and maintainer.
+- **CommandCode** — AI coding agent: maintains git pushes and pull-request audits.
 - **OpenCode** — AI coding assistant: implementation, documentation, and CI maintenance under the author's direction.
 
 ## More
