@@ -71,7 +71,7 @@ first-cousin consanguineous loop (so pedprobr's loop handling is exercised
 too). That yields **53 field comparisons** (the marginal likelihood for
 autosomal dominant/recessive and X-linked dominant/recessive, plus the
 target's genotype posterior): all within the `1e-9` tolerance, largest
-observed difference `3.5e-18`, 23 of the 53 fields non-zero on at least one
+observed difference `1.1e-16`, 23 of the 53 fields non-zero on at least one
 side. For example, on `XLR_affected_son` pedprobr gives XLR `z =
 0.0009980010000000001` and the mother `Aa` with probability 1, matching the
 solver.
@@ -110,9 +110,9 @@ python3 validation/external/compare.py            # enumerator + closed forms
 python3 validation/external/compare.py --pedprobr  # + pedprobr, needs R
 ```
 
-144 field comparisons across 13 cases (91 against the enumerator and closed
+143 field comparisons across 13 cases (90 against the enumerator and closed
 forms, 53 against pedprobr), all within 1e-9: every mode's marginal likelihood
-(exact agreement to ~1e-18), the target's genotype posterior, and 6
+(agreement to within `1.1e-16`), the target's genotype posterior, and 6
 closed-form values. Exit code 0.
 
 Cases cover a trio, a recessive case skipping a generation, X-linked recessive

@@ -178,9 +178,11 @@ the tests run without a Rust toolchain. After changing `solver-core/`, rebuild w
    check passing. UI changes should keep the existing accessibility behaviour (keyboard
    operation, visible focus, text labels beside colour) and the observed/inferred distinction
    the app is built around (see [docs/architecture.md](docs/architecture.md#product-and-design-principles)).
-3. Run the checks above locally. CI has three jobs: Web (typecheck, test, coverage, fixture diff,
-   schema, build), Rust solver core (fmt, clippy, test, wasm target build), and Wasm bundle
-   (build, committed-bundle diff, app build, Chrome checks).
+3. Run the checks above locally. CI has four jobs: Web (typecheck, test, coverage, fixture diff,
+   schema, build), Rust solver core (fmt, clippy, test, wasm target build), External validation
+   (independent Python enumerator and closed forms), and Wasm bundle (build, committed-bundle
+   diff, app build, Chrome checks). The R `pedprobr` comparison is run separately with the pinned
+   environment in `validation/external/r-env.nix`.
 4. Open a PR against `master`. The history follows Conventional Commits
    (`feat:`, `fix:`, `perf:`, `refactor:`, `docs:`, `chore:`), so use that shape for the title.
 5. A merge to `master` is a release: add or update tests with the change, and give a bug fix a
