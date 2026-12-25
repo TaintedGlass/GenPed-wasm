@@ -229,6 +229,11 @@ The app is a static Vite build in `web/dist`. The GitHub Pages workflow in
 manual dispatch. The repository setting it requires is **Settings → Pages → Source: GitHub
 Actions**.
 
+## Contributors
+
+- **TaintedGlass** — project author and maintainer.
+- **OpenCode** — AI coding assistant: implementation, documentation, and CI maintenance under the author's direction.
+
 ## More
 
 - [docs/features.md](docs/features.md) — full feature inventory
