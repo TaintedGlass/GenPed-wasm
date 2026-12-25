@@ -14,7 +14,7 @@ fixtures the TypeScript suite generates, so a solver change usually touches both
 |---|---|---|
 | [Bun](https://bun.sh/) | 1.4.5 | `packageManager` in `web/package.json`; CI pins the same version. Installs and runs the web workspace. |
 | Node.js | `^22.12.0 \|\| ^24.0.0 \|\| >=26.0.0` | `engines` in `web/package.json` (Vite/Vitest floor). The `scripts/*.mjs` browser checks also run as `node` and use the global `WebSocket`, which needs Node 22+. |
-| Rust | stable, MSRV 1.81 | `rust-version` in `solver-core/Cargo.toml`. |
+| Rust | stable, MSRV 1.81; CI pins 1.100.1 | `rust-version` in `solver-core/Cargo.toml`. CI pins 1.100.1 because the committed Wasm bundle is byte-compared; adopt a new Rust release together with a rebuilt bundle. |
 | Chrome or Chromium | optional | Only for the browser checks, which drive headless Chrome over the DevTools protocol. |
 
 Only needed if you rebuild the committed Wasm bundle:

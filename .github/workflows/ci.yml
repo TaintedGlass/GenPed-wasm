@@ -83,7 +83,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned: the committed Wasm bundle is byte-compared, so a newer Rust
+      # release must be adopted deliberately together with a rebuilt bundle.
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
           # The wasm build below needs the target even though the tests do not.
@@ -119,7 +121,7 @@ jobs:
           # for `str | None` annotations and imports only the stdlib.
           python-version: "3.14"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -153,7 +155,7 @@ jobs:
           # (global WebSocket, Node ≥22); see the web job.
           node-version: 22.12
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: wasm32-unknown-unknown
 
